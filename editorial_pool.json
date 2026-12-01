@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-02T00:15:01+06:00",
+  "generated_at": "2026-12-02T00:20:33+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,10 @@
   },
   "topics": [
     {
-      "score": 51.1,
+      "score": 50.2,
       "base_score": 32.5,
-      "recency_score": 98.8,
-      "age_minutes": 2.2,
+      "recency_score": 95.7,
+      "age_minutes": 7.8,
       "newest_source_timestamp": 1796148768.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -98,7 +98,7 @@
         "https://vk.ru/wall-50738246_3996150"
       ],
       "prediction": {
-        "priority_score": 61.6,
+        "priority_score": 60.6,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -135,7 +135,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 98.8,
+          "freshness": 95.7,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -152,9 +152,121 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 51.1,
+          "analyzer_score": 50.2,
           "viral_score": 3.5,
           "editorial_score": 61.4
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 33.8,
+      "base_score": 9.0,
+      "recency_score": 97.7,
+      "age_minutes": 4.2,
+      "newest_source_timestamp": 1796148980.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "omsk24online",
+          "id": 872161,
+          "date": "2026-12-02 00:16:20",
+          "timestamp": 1796148980,
+          "text": "В НАШЕМ КАНАЛЕ МАХ РАЗЫГРЫВАЕМ БИЛЕТЫ В ЛОЖУ О4 НА МАТЧ «АВАНГАРДА» И ДЖЕРСИ! \n \nMAX: https://max.ru/channel_VOmske/AaIid3eBJoE",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-108620298_872161",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "В НАШЕМ КАНАЛЕ МАХ РАЗЫГРЫВАЕМ БИЛЕТЫ В ЛОЖУ О4 НА МАТЧ «АВАНГАРДА» И ДЖЕРСИ! \n \nMAX: https://max.ru/channel_VOmske/AaIid3eBJoE",
+      "primary_source": "omsk24online",
+      "primary_url": "https://vk.ru/wall-108620298_872161",
+      "source_urls": [
+        "https://vk.ru/wall-108620298_872161"
+      ],
+      "prediction": {
+        "priority_score": 47.5,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 44.1,
+        "training_samples_1h": 617,
+        "training_samples_3h": 568,
+        "predicted_engagement_1h": 0.00861,
+        "predicted_engagement_3h": 0.008337,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.009841,
+            "engagement_3h": 0.010355,
+            "priority_score": 46.9,
+            "training_samples_1h": 302,
+            "training_samples_3h": 279
+          },
+          "zhest": {
+            "engagement_1h": 0.006673,
+            "engagement_3h": 0.004982,
+            "priority_score": 30.6,
+            "training_samples_1h": 315,
+            "training_samples_3h": 289
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 97.7,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 33.8,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
         }
       },
       "editor_status": "🟢 В РАБОТУ",
