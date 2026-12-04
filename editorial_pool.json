@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T01:31:06+06:00",
+  "generated_at": "2026-12-05T02:26:03+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,10 @@
   },
   "topics": [
     {
-      "score": 50.6,
+      "score": 42.1,
       "base_score": 32.5,
-      "recency_score": 97.2,
-      "age_minutes": 5.1,
+      "recency_score": 66.7,
+      "age_minutes": 60.0,
       "newest_source_timestamp": 1796412362.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -98,7 +98,7 @@
         "https://t.me/kdomsk/14692"
       ],
       "prediction": {
-        "priority_score": 61.1,
+        "priority_score": 50.6,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -135,7 +135,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 97.2,
+          "freshness": 66.7,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -152,7 +152,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 50.6,
+          "analyzer_score": 42.1,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -162,10 +162,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 48.3,
+      "score": 39.7,
       "base_score": 32.5,
-      "recency_score": 88.8,
-      "age_minutes": 20.1,
+      "recency_score": 58.3,
+      "age_minutes": 75.0,
       "newest_source_timestamp": 1796411462.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -210,7 +210,7 @@
         "https://t.me/omskinform_news/19573"
       ],
       "prediction": {
-        "priority_score": 58.2,
+        "priority_score": 47.7,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -247,7 +247,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 88.8,
+          "freshness": 58.3,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -264,7 +264,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 48.3,
+          "analyzer_score": 39.7,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -274,10 +274,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 23.6,
+      "score": 15.1,
       "base_score": 11.4,
-      "recency_score": 55.1,
-      "age_minutes": 80.7,
+      "recency_score": 24.6,
+      "age_minutes": 135.7,
       "newest_source_timestamp": 1796407823.0,
       "viral_score": 3.5,
       "editorial_score": 19.4,
@@ -296,8 +296,8 @@
       "opinion_detected": false,
       "advertising_detected": false,
       "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
       "members": [
         {
           "source": "omsk_live",
@@ -322,8 +322,8 @@
         "https://vk.ru/wall-80052011_4989543"
       ],
       "prediction": {
-        "priority_score": 46.6,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "priority_score": 36.1,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 10.0,
         "eligible": true,
         "exclusion_reason": null,
@@ -359,7 +359,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 55.1,
+          "freshness": 24.6,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -376,15 +376,15 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 23.6,
+          "analyzer_score": 15.1,
           "viral_score": 3.5,
           "editorial_score": 19.4
         }
       },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
     }
   ],
-  "excluded_topics_count": 1
+  "excluded_topics_count": 2
 }
