@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T06:35:49+06:00",
+  "generated_at": "2026-12-05T06:41:03+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,122 @@
   },
   "topics": [
     {
-      "score": 35.8,
+      "score": 33.1,
+      "base_score": 9.0,
+      "recency_score": 94.9,
+      "age_minutes": 9.2,
+      "newest_source_timestamp": 1796430714.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "tg_omsk_smi",
+          "id": 34087,
+          "source_name": "Новости Омска и Области",
+          "source_type": "telegram",
+          "timestamp": 1796430714,
+          "date": "2026-12-05 06:31:54",
+          "text": "Современный кроссовер Москвич М70\n\nС полным зимним пакетом и турбодвигателем 2,0 л. – от 2 539 000 ₽. \n\nУзнать больше",
+          "url": "https://t.me/omsk_smi/34087",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "Современный кроссовер Москвич М70\n\nС полным зимним пакетом и турбодвигателем 2,0 л. – от 2 539 000 ₽. \n\nУзнать больше",
+      "primary_source": "tg_omsk_smi",
+      "primary_url": "https://t.me/omsk_smi/34087",
+      "source_urls": [
+        "https://t.me/omsk_smi/34087"
+      ],
+      "prediction": {
+        "priority_score": 46.5,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 53.1,
+        "training_samples_1h": 673,
+        "training_samples_3h": 620,
+        "predicted_engagement_1h": 0.011884,
+        "predicted_engagement_3h": 0.009939,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.013545,
+            "engagement_3h": 0.011455,
+            "priority_score": 54.0,
+            "training_samples_1h": 326,
+            "training_samples_3h": 302
+          },
+          "zhest": {
+            "engagement_1h": 0.009516,
+            "engagement_3h": 0.00744,
+            "priority_score": 46.7,
+            "training_samples_1h": 347,
+            "training_samples_3h": 318
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 94.9,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 33.1,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 35.0,
       "base_score": 11.9,
-      "recency_score": 97.3,
-      "age_minutes": 4.8,
+      "recency_score": 94.4,
+      "age_minutes": 10.0,
       "newest_source_timestamp": 1796430663.0,
       "viral_score": 4.2,
       "editorial_score": 19.7,
@@ -98,7 +210,7 @@
         "https://vk.ru/wall-77326222_402610"
       ],
       "prediction": {
-        "priority_score": 47.4,
+        "priority_score": 46.4,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -135,7 +247,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 97.3,
+          "freshness": 94.4,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -152,7 +264,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 35.8,
+          "analyzer_score": 35.0,
           "viral_score": 4.2,
           "editorial_score": 19.7
         }
@@ -162,10 +274,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 20.6,
+      "score": 19.8,
       "base_score": 9.0,
-      "recency_score": 50.6,
-      "age_minutes": 88.9,
+      "recency_score": 47.7,
+      "age_minutes": 94.1,
       "newest_source_timestamp": 1796425617.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -210,7 +322,7 @@
         "https://vk.ru/wall-84350909_369933"
       ],
       "prediction": {
-        "priority_score": 31.2,
+        "priority_score": 30.2,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -247,7 +359,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 50.6,
+          "freshness": 47.7,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -264,7 +376,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 20.6,
+          "analyzer_score": 19.8,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -277,7 +389,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 309.8,
+      "age_minutes": 315.0,
       "newest_source_timestamp": 1796412362.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -389,7 +501,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 324.8,
+      "age_minutes": 330.0,
       "newest_source_timestamp": 1796411462.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -501,7 +613,7 @@
       "score": 8.2,
       "base_score": 11.4,
       "recency_score": 0.0,
-      "age_minutes": 385.4,
+      "age_minutes": 390.7,
       "newest_source_timestamp": 1796407823.0,
       "viral_score": 3.5,
       "editorial_score": 19.4,
@@ -613,7 +725,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 228.2,
+      "age_minutes": 233.4,
       "newest_source_timestamp": 1796417259.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -722,5 +834,5 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     }
   ],
-  "excluded_topics_count": 3
+  "excluded_topics_count": 4
 }
