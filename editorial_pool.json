@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T16:56:02+06:00",
+  "generated_at": "2026-12-05T17:00:46+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,138 @@
   },
   "topics": [
     {
-      "score": 53.1,
+      "score": 54.1,
       "base_score": 36.9,
-      "recency_score": 94.8,
-      "age_minutes": 9.4,
+      "recency_score": 98.4,
+      "age_minutes": 2.8,
+      "newest_source_timestamp": 1796468278.0,
+      "viral_score": 9.8,
+      "editorial_score": 63.9,
+      "confidence": 25.0,
+      "posts": 2,
+      "social_sources": 2,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "chp55",
+          "id": 3084853,
+          "date": "2026-12-05 16:57:58",
+          "timestamp": 1796468278,
+          "text": "05.12.2026 произошло тройное ДТП на пересечении ул. Лукашевича и Дианова. Водитель черной иномарки, проезжая на КРАСНЫЙ сигнал светофора, протаранил две машины. Пострадавших нет, но автомобилям участников досталось очень сильно.\n#дтпомск #чпомск #омск\n\nМы в Максе 🤝 max.ru/chp_55",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-62832959_3084853",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        },
+        {
+          "source": "inci55",
+          "id": 3369801,
+          "date": "2026-12-05 16:02:01",
+          "timestamp": 1796464921,
+          "text": "Омич хотел проехать перекрёсток на красный и устроил массовую аварию\n\nПроисшествие произошло сегодня на пересечении Лукашевича и Дианова. \n\n\"Водитель черной иномарки проезжая на КРАСНЫЙ сигнал светофора протаранил две машины, пострадавших нет, но автомобилям участникам досталось очень сильно\" - рассказал очевидец.\n\nМы в MAX 👉 max.ru/inci55 \nМы в Telegram 👉 vk.cc/cSGG1x",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-105035379_3369801",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "05.12.2026 произошло тройное ДТП на пересечении ул. Лукашевича и Дианова. Водитель черной иномарки, проезжая на КРАСНЫЙ сигнал светофора, протаранил две машины. Пострадавших нет, но автомобилям участников досталось очень сильно.\n#дтпомск #чпомск #омск\n\nМы в Максе 🤝 max.ru/chp_55",
+      "primary_source": "chp55",
+      "primary_url": "https://vk.ru/wall-62832959_3084853",
+      "source_urls": [
+        "https://vk.ru/wall-62832959_3084853",
+        "https://vk.ru/wall-105035379_3369801"
+      ],
+      "prediction": {
+        "priority_score": 84.9,
+        "prediction": "🟢 ВЫСОКИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 40.5,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.010515,
+        "predicted_engagement_3h": 0.007569,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.010568,
+            "engagement_3h": 0.007997,
+            "priority_score": 36.3,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.011688,
+            "engagement_3h": 0.008743,
+            "priority_score": 55.3,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "major_incident",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 2,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 98.4,
+          "local_relevance": 80.0,
+          "event_impact": 90.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 39.3
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 54.1,
+          "viral_score": 9.8,
+          "editorial_score": 63.9
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 52.4,
+      "base_score": 36.9,
+      "recency_score": 92.2,
+      "age_minutes": 14.1,
       "newest_source_timestamp": 1796467599.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -194,7 +322,7 @@
         "https://vk.ru/wall-62731567_3733496"
       ],
       "prediction": {
-        "priority_score": 82.5,
+        "priority_score": 81.6,
         "prediction": "🟢 ВЫСОКИЙ ПРИОРИТЕТ",
         "confidence": 36.4,
         "eligible": true,
@@ -231,7 +359,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 94.8,
+          "freshness": 92.1,
           "local_relevance": 80.0,
           "event_impact": 65.0,
           "reach": null,
@@ -248,7 +376,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 53.1,
+          "analyzer_score": 52.4,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -258,10 +386,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 47.5,
+      "score": 46.8,
       "base_score": 32.5,
-      "recency_score": 86.1,
-      "age_minutes": 25.0,
+      "recency_score": 83.5,
+      "age_minutes": 29.7,
       "newest_source_timestamp": 1796466662.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -306,7 +434,7 @@
         "https://t.me/omskinform_news/19580"
       ],
       "prediction": {
-        "priority_score": 79.3,
+        "priority_score": 78.4,
         "prediction": "🟢 ВЫСОКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -343,7 +471,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 86.1,
+          "freshness": 83.5,
           "local_relevance": 80.0,
           "event_impact": 100.0,
           "reach": null,
@@ -360,7 +488,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 47.5,
+          "analyzer_score": 46.8,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -370,10 +498,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 43.8,
+      "score": 43.0,
       "base_score": 36.9,
-      "recency_score": 61.5,
-      "age_minutes": 69.4,
+      "recency_score": 58.8,
+      "age_minutes": 74.1,
       "newest_source_timestamp": 1796464001.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -466,7 +594,7 @@
         "https://t.me/newsomsk/20209"
       ],
       "prediction": {
-        "priority_score": 72.0,
+        "priority_score": 71.1,
         "prediction": "🟢 ВЫСОКИЙ ПРИОРИТЕТ",
         "confidence": 45.0,
         "eligible": true,
@@ -503,7 +631,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 61.5,
+          "freshness": 58.8,
           "local_relevance": 80.0,
           "event_impact": 75.0,
           "reach": null,
@@ -520,7 +648,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 43.8,
+          "analyzer_score": 43.0,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -530,122 +658,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 31.0,
-      "base_score": 15.9,
-      "recency_score": 70.0,
-      "age_minutes": 54.0,
-      "newest_source_timestamp": 1796464921.0,
-      "viral_score": 9.8,
-      "editorial_score": 21.9,
-      "confidence": 25.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "news",
-      "official_attribution": false,
-      "source_type": "social",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
-      "members": [
-        {
-          "source": "inci55",
-          "id": 3369801,
-          "date": "2026-12-05 16:02:01",
-          "timestamp": 1796464921,
-          "text": "Омич хотел проехать перекрёсток на красный и устроил массовую аварию\n\nПроисшествие произошло сегодня на пересечении Лукашевича и Дианова. \n\n\"Водитель черной иномарки проезжая на КРАСНЫЙ сигнал светофора протаранил две машины, пострадавших нет, но автомобилям участникам досталось очень сильно\" - рассказал очевидец.\n\nМы в MAX 👉 max.ru/inci55 \nМы в Telegram 👉 vk.cc/cSGG1x",
-          "likes": null,
-          "comments": null,
-          "reposts": null,
-          "views": null,
-          "url": "https://vk.ru/wall-105035379_3369801",
-          "source_type": "social",
-          "flags": [],
-          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
-        }
-      ],
-      "text": "Омич хотел проехать перекрёсток на красный и устроил массовую аварию\n\nПроисшествие произошло сегодня на пересечении Лукашевича и Дианова. \n\n\"Водитель черной иномарки проезжая на КРАСНЫЙ сигнал светофора протаранил две машины, пострадавших нет, но автомобилям участникам досталось очень сильно\" - рассказал очевидец.\n\nМы в MAX 👉 max.ru/inci55 \nМы в Telegram 👉 vk.cc/cSGG1x",
-      "primary_source": "inci55",
-      "primary_url": "https://vk.ru/wall-105035379_3369801",
-      "source_urls": [
-        "https://vk.ru/wall-105035379_3369801"
-      ],
-      "prediction": {
-        "priority_score": 71.0,
-        "prediction": "🟢 ВЫСОКИЙ ПРИОРИТЕТ",
-        "confidence": 25.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 45.0,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.011894,
-        "predicted_engagement_3h": 0.008427,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.013171,
-            "engagement_3h": 0.009324,
-            "priority_score": 42.3,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.011574,
-            "engagement_3h": 0.008971,
-            "priority_score": 56.7,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "major_incident",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 70.0,
-          "local_relevance": 80.0,
-          "event_impact": 90.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 31.0,
-          "viral_score": 9.8,
-          "editorial_score": 21.9
-        }
-      },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
-    },
-    {
-      "score": 48.0,
+      "score": 47.3,
       "base_score": 32.5,
-      "recency_score": 87.8,
-      "age_minutes": 21.9,
+      "recency_score": 85.2,
+      "age_minutes": 26.6,
       "newest_source_timestamp": 1796466850.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -770,7 +786,7 @@
         "https://t.me/region_omsk55/29280"
       ],
       "prediction": {
-        "priority_score": 67.4,
+        "priority_score": 66.5,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -807,7 +823,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 87.8,
+          "freshness": 85.2,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -824,7 +840,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 48.0,
+          "analyzer_score": 47.3,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -834,10 +850,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 48.0,
+      "score": 47.3,
       "base_score": 32.5,
-      "recency_score": 87.9,
-      "age_minutes": 21.8,
+      "recency_score": 85.2,
+      "age_minutes": 26.6,
       "newest_source_timestamp": 1796466852.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -914,7 +930,7 @@
         "https://t.me/omsktop1/23913"
       ],
       "prediction": {
-        "priority_score": 64.4,
+        "priority_score": 63.5,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 51.7,
         "eligible": true,
@@ -951,7 +967,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 87.9,
+          "freshness": 85.2,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -968,7 +984,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 48.0,
+          "analyzer_score": 47.3,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -978,10 +994,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 52.9,
+      "score": 52.2,
       "base_score": 36.9,
-      "recency_score": 94.1,
-      "age_minutes": 10.5,
+      "recency_score": 91.5,
+      "age_minutes": 15.3,
       "newest_source_timestamp": 1796467530.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -1042,7 +1058,7 @@
         "https://t.me/omskinform_news/19579"
       ],
       "prediction": {
-        "priority_score": 64.1,
+        "priority_score": 63.2,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -1079,7 +1095,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 94.1,
+          "freshness": 91.5,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1096,7 +1112,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 52.9,
+          "analyzer_score": 52.2,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -1106,10 +1122,234 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 43.7,
+      "score": 51.3,
       "base_score": 32.5,
-      "recency_score": 72.4,
-      "age_minutes": 49.7,
+      "recency_score": 99.6,
+      "age_minutes": 0.7,
+      "newest_source_timestamp": 1796468402.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "aomsk",
+          "id": 3733799,
+          "date": "2026-12-05 17:00:02",
+          "timestamp": 1796468402,
+          "text": "От лица пассажиров хочу поблагодарить Администрацию города и Департамент транспорта за то, что уже 2 года существует самый лучший троллейбусный маршрут №16, связывающий посёлок Солнечный и район 10 летия Октября! 🤩\nНа данном маршруте всегда работают чистые троллейбусы, исключительно лучшие экипажи, кондуктора всегда вежливы, а водители аккуратно и безопасно доставляют нас из пункта А в пункт Б, желаю процветания МП г.Омска Электрический Транспорт 💫",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-62731567_3733799",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "От лица пассажиров хочу поблагодарить Администрацию города и Департамент транспорта за то, что уже 2 года существует самый лучший троллейбусный маршрут №16, связывающий посёлок Солнечный и район 10 летия Октября! 🤩\nНа данном маршруте всегда работают чистые троллейбусы, исключительно лучшие экипажи, кондуктора всегда вежливы, а водители аккуратно и безопасно доставляют нас из пункта А в пункт Б, желаю процветания МП г.Омска Электрический Транспорт 💫",
+      "primary_source": "aomsk",
+      "primary_url": "https://vk.ru/wall-62731567_3733799",
+      "source_urls": [
+        "https://vk.ru/wall-62731567_3733799"
+      ],
+      "prediction": {
+        "priority_score": 61.9,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 45.5,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.011365,
+        "predicted_engagement_3h": 0.008517,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.009977,
+            "engagement_3h": 0.007663,
+            "priority_score": 34.7,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.012324,
+            "engagement_3h": 0.009362,
+            "priority_score": 59.2,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 99.6,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 51.3,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 51.3,
+      "base_score": 32.5,
+      "recency_score": 99.6,
+      "age_minutes": 0.8,
+      "newest_source_timestamp": 1796468401.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "news_gorod55",
+          "id": 547814,
+          "date": "2026-12-05 17:00:01",
+          "timestamp": 1796468401,
+          "text": "В Омске подыскивают арендатора для бывшей штаб-квартиры банка. \n\nЗдание, где некогда размещалось IT-подразделение Raiffeisen Ваnk, сегодня находится \"на балансе\" омского агрегатного завода. Промышленное предприятие, конечно, нуждается в площади, но явно не в современном офисе с дизайнерскими интерьерами. \n\nПоэтому для здания площадью в 4,6 тысячи квадратных метров подыскивают арендатора. Цена, на первый взгляд, демократичная: 1000 рублей за квадрат. Вот только минимальный срок аренды составляет 12 месяцев, а с учетом площади здания, год в нем будет стоить 55 872 000 рублей. \n\nЗато со вкусом, собственным спортзалом, игровой зоной, столовой, переговорными и даже капсулами для сна. \n\n📷 Фото: сервис онлайн-объявлений \"Авито\".",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-28815494_547814",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "В Омске подыскивают арендатора для бывшей штаб-квартиры банка. \n\nЗдание, где некогда размещалось IT-подразделение Raiffeisen Ваnk, сегодня находится \"на балансе\" омского агрегатного завода. Промышленное предприятие, конечно, нуждается в площади, но явно не в современном офисе с дизайнерскими интерьерами. \n\nПоэтому для здания площадью в 4,6 тысячи квадратных метров подыскивают арендатора. Цена, на первый взгляд, демократичная: 1000 рублей за квадрат. Вот только минимальный срок аренды составляет 12 месяцев, а с учетом площади здания, год в нем будет стоить 55 872 000 рублей. \n\nЗато со вкусом, собственным спортзалом, игровой зоной, столовой, переговорными и даже капсулами для сна. \n\n📷 Фото: сервис онлайн-объявлений \"Авито\".",
+      "primary_source": "news_gorod55",
+      "primary_url": "https://vk.ru/wall-28815494_547814",
+      "source_urls": [
+        "https://vk.ru/wall-28815494_547814"
+      ],
+      "prediction": {
+        "priority_score": 61.9,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 26.1,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.008218,
+        "predicted_engagement_3h": 0.004886,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.005979,
+            "engagement_3h": 0.002403,
+            "priority_score": 10.9,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.01054,
+            "engagement_3h": 0.006942,
+            "priority_score": 43.9,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 99.6,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 51.3,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 42.9,
+      "base_score": 32.5,
+      "recency_score": 69.8,
+      "age_minutes": 54.4,
       "newest_source_timestamp": 1796465180.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -1250,7 +1490,7 @@
         "https://t.me/c/1432513803/32574"
       ],
       "prediction": {
-        "priority_score": 62.4,
+        "priority_score": 61.5,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 42.1,
         "eligible": true,
@@ -1287,7 +1527,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 72.4,
+          "freshness": 69.7,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1304,7 +1544,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 43.7,
+          "analyzer_score": 42.9,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -1314,10 +1554,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 49.5,
+      "score": 48.8,
       "base_score": 32.5,
-      "recency_score": 93.3,
-      "age_minutes": 12.1,
+      "recency_score": 90.6,
+      "age_minutes": 16.9,
       "newest_source_timestamp": 1796467434.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -1362,7 +1602,7 @@
         "https://t.me/ngs55news/57828"
       ],
       "prediction": {
-        "priority_score": 59.7,
+        "priority_score": 58.8,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -1399,7 +1639,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 93.3,
+          "freshness": 90.6,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1416,7 +1656,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 49.5,
+          "analyzer_score": 48.8,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -1426,10 +1666,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 32.8,
+      "score": 32.1,
       "base_score": 13.4,
-      "recency_score": 82.8,
-      "age_minutes": 31.0,
+      "recency_score": 80.1,
+      "age_minutes": 35.7,
       "newest_source_timestamp": 1796466302.0,
       "viral_score": 6.3,
       "editorial_score": 20.5,
@@ -1490,7 +1730,7 @@
         "https://t.me/zhest_omsk_55/19433"
       ],
       "prediction": {
-        "priority_score": 58.8,
+        "priority_score": 57.9,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -1527,7 +1767,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 82.8,
+          "freshness": 80.1,
           "local_relevance": 30.0,
           "event_impact": 65.0,
           "reach": null,
@@ -1544,7 +1784,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 32.8,
+          "analyzer_score": 32.1,
           "viral_score": 6.3,
           "editorial_score": 20.5
         }
@@ -1554,10 +1794,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 48.1,
+      "score": 47.4,
       "base_score": 36.9,
-      "recency_score": 77.0,
-      "age_minutes": 41.4,
+      "recency_score": 74.4,
+      "age_minutes": 46.1,
       "newest_source_timestamp": 1796465679.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -1618,7 +1858,7 @@
         "https://vk.ru/wall-62731567_3733770"
       ],
       "prediction": {
-        "priority_score": 58.2,
+        "priority_score": 57.3,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 45.0,
         "eligible": true,
@@ -1655,7 +1895,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 77.0,
+          "freshness": 74.4,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1672,7 +1912,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 48.1,
+          "analyzer_score": 47.4,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -1682,10 +1922,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 48.0,
+      "score": 47.3,
       "base_score": 32.5,
-      "recency_score": 88.0,
-      "age_minutes": 21.6,
+      "recency_score": 85.4,
+      "age_minutes": 26.3,
       "newest_source_timestamp": 1796466866.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -1730,7 +1970,7 @@
         "https://t.me/Om1_Omsk/56219"
       ],
       "prediction": {
-        "priority_score": 57.9,
+        "priority_score": 57.0,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -1767,7 +2007,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 88.0,
+          "freshness": 85.4,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1784,7 +2024,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 48.0,
+          "analyzer_score": 47.3,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -1794,10 +2034,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 47.3,
+      "score": 46.6,
       "base_score": 32.5,
-      "recency_score": 85.5,
-      "age_minutes": 26.0,
+      "recency_score": 82.9,
+      "age_minutes": 30.8,
       "newest_source_timestamp": 1796466600.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -1842,7 +2082,7 @@
         "https://vk.ru/wall-50738246_3997121"
       ],
       "prediction": {
-        "priority_score": 57.1,
+        "priority_score": 56.2,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -1879,7 +2119,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 85.5,
+          "freshness": 82.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1896,7 +2136,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 47.3,
+          "analyzer_score": 46.6,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -1906,10 +2146,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 34.4,
+      "score": 33.6,
       "base_score": 36.9,
-      "recency_score": 27.8,
-      "age_minutes": 130.0,
+      "recency_score": 25.1,
+      "age_minutes": 134.8,
       "newest_source_timestamp": 1796460360.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -1986,7 +2226,7 @@
         "https://vk.ru/wall-62731567_3733647"
       ],
       "prediction": {
-        "priority_score": 56.1,
+        "priority_score": 55.2,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 38.3,
         "eligible": true,
@@ -2023,7 +2263,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 27.8,
+          "freshness": 25.1,
           "local_relevance": 80.0,
           "event_impact": 65.0,
           "reach": null,
@@ -2040,7 +2280,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 34.4,
+          "analyzer_score": 33.6,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -2050,10 +2290,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 42.7,
+      "score": 42.0,
       "base_score": 32.5,
-      "recency_score": 68.9,
-      "age_minutes": 56.0,
+      "recency_score": 66.3,
+      "age_minutes": 60.7,
       "newest_source_timestamp": 1796464802.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -2114,7 +2354,7 @@
         "https://t.me/c/1432513803/32575"
       ],
       "prediction": {
-        "priority_score": 55.4,
+        "priority_score": 54.5,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 45.0,
         "eligible": true,
@@ -2151,7 +2391,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 68.9,
+          "freshness": 66.2,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -2168,7 +2408,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 42.7,
+          "analyzer_score": 42.0,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -2178,10 +2418,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 45.7,
+      "score": 45.0,
       "base_score": 32.5,
-      "recency_score": 79.7,
-      "age_minutes": 36.5,
+      "recency_score": 77.1,
+      "age_minutes": 41.3,
       "newest_source_timestamp": 1796465970.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -2226,7 +2466,7 @@
         "https://vk.ru/wall-77326222_402627"
       ],
       "prediction": {
-        "priority_score": 55.1,
+        "priority_score": 54.2,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -2263,7 +2503,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 79.7,
+          "freshness": 77.1,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -2280,7 +2520,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 45.7,
+          "analyzer_score": 45.0,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -2290,10 +2530,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 45.5,
+      "score": 44.7,
       "base_score": 32.5,
-      "recency_score": 78.9,
-      "age_minutes": 38.1,
+      "recency_score": 76.2,
+      "age_minutes": 42.8,
       "newest_source_timestamp": 1796465879.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -2338,7 +2578,7 @@
         "https://t.me/omsks/3666"
       ],
       "prediction": {
-        "priority_score": 54.8,
+        "priority_score": 53.9,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -2375,7 +2615,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 78.9,
+          "freshness": 76.2,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -2392,7 +2632,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 45.5,
+          "analyzer_score": 44.7,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -2402,10 +2642,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 41.9,
+      "score": 41.2,
       "base_score": 32.5,
-      "recency_score": 66.0,
-      "age_minutes": 61.2,
+      "recency_score": 63.4,
+      "age_minutes": 66.0,
       "newest_source_timestamp": 1796464489.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -2450,7 +2690,7 @@
         "https://t.me/vestiomsk/57250"
       ],
       "prediction": {
-        "priority_score": 50.3,
+        "priority_score": 49.4,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -2487,7 +2727,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 66.0,
+          "freshness": 63.4,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -2504,135 +2744,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 41.9,
-          "viral_score": 3.5,
-          "editorial_score": 61.4
-        }
-      },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
-    },
-    {
-      "score": 38.2,
-      "base_score": 32.5,
-      "recency_score": 52.7,
-      "age_minutes": 85.2,
-      "newest_source_timestamp": 1796463050.0,
-      "viral_score": 3.5,
-      "editorial_score": 61.4,
-      "confidence": 65.0,
-      "posts": 2,
-      "social_sources": 2,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "news",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
-      "members": [
-        {
-          "source": "tg_zhest_omsk_55",
-          "id": 19432,
-          "source_name": "Жесть Омск",
-          "source_type": "telegram",
-          "timestamp": 1796463050,
-          "date": "2026-12-05 15:30:50",
-          "text": "💧В Омске на следующей неделе отключат холодную воду в Центральном округе\n\nВ понедельник, 7 декабря, с 10:00 до 20:00 без воды останутся дома 79, 81 и 88 на улице Волховстроя. \n\nСо среды на четверг, с 11:00 8 декабря до 10:00 9 декабря, ограничения затронут адреса на улицах Красный Пахарь, 9-я Северная, Орджоникидзе и Тарская, а также частный сектор на 6-й, 10-й и 11-й Северных.\n\nВ среду, 9 декабря, с 10:00 до 20:00 без воды будет СибНИИСХоз, 36. Питьевую воду на время отключения привезут к дому 9-й Северной, 99, корп. 1.\n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
-          "url": "https://t.me/zhest_omsk_55/19432",
-          "media_type": null,
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        },
-        {
-          "source": "tg_Om1_Omsk",
-          "id": 56218,
-          "source_name": "Om1: Новости Омска и России",
-          "source_type": "telegram",
-          "timestamp": 1796462239,
-          "date": "2026-12-05 15:17:19",
-          "text": "Адреса отключения холодной воды на следующей неделе \n\n«Росводоканал Омск» предупреждает жителей Центрального округа об отключениях с 7 по 9 декабря.\n\nВ понедельник, 7 декабря, с 10:00 до 20:00 воды не будет в домах 79, 81 и 88 на улице Волховстроя.\n\nС 11 утра 8 декабря и до 10 утра 9 декабря под ограничения воды попадут: \nул. Красный Пахарь, 2 корп. 1;\nул. 9-я Северная, 99 и 99 корп. 1;\nул. Орджоникидзе, 162, 162Б, 164;\nул. Тарская, 147;\n\nЧастные сектора: \nна 6-й Северной от Осоавиахимовской до Красного Пахаря;\nна 10-й и 11-й Северных от Тарской до Герцена.\n\nВ среду, 9 декабря, холодной воды не будет по адресу СибНИИСХоз, 36 с 10:00 до 20:00.\n\nМашина с питьевой водой на время отключения будет стоять у дома 9-й Северной, 99 корп. 1.\n\n💜 Om1 Омск в MAКС",
-          "url": "https://t.me/Om1_Omsk/56218",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "💧В Омске на следующей неделе отключат холодную воду в Центральном округе\n\nВ понедельник, 7 декабря, с 10:00 до 20:00 без воды останутся дома 79, 81 и 88 на улице Волховстроя. \n\nСо среды на четверг, с 11:00 8 декабря до 10:00 9 декабря, ограничения затронут адреса на улицах Красный Пахарь, 9-я Северная, Орджоникидзе и Тарская, а также частный сектор на 6-й, 10-й и 11-й Северных.\n\nВ среду, 9 декабря, с 10:00 до 20:00 без воды будет СибНИИСХоз, 36. Питьевую воду на время отключения привезут к дому 9-й Северной, 99, корп. 1.\n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
-      "primary_source": "tg_zhest_omsk_55",
-      "primary_url": "https://t.me/zhest_omsk_55/19432",
-      "source_urls": [
-        "https://t.me/zhest_omsk_55/19432",
-        "https://t.me/Om1_Omsk/56218"
-      ],
-      "prediction": {
-        "priority_score": 49.8,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
-        "confidence": 65.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 21.2,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.007154,
-        "predicted_engagement_3h": 0.003973,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.003341,
-            "engagement_3h": 0.000509,
-            "priority_score": 2.3,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.011782,
-            "engagement_3h": 0.007549,
-            "priority_score": 47.7,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 2,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 52.7,
-          "local_relevance": 80.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 39.3
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 38.2,
+          "analyzer_score": 41.2,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -2645,7 +2757,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 194.2,
+      "age_minutes": 198.9,
       "newest_source_timestamp": 1796456512.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -2786,10 +2898,138 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 33.9,
+      "score": 37.4,
+      "base_score": 32.5,
+      "recency_score": 50.0,
+      "age_minutes": 89.9,
+      "newest_source_timestamp": 1796463050.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 65.0,
+      "posts": 2,
+      "social_sources": 2,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "tg_zhest_omsk_55",
+          "id": 19432,
+          "source_name": "Жесть Омск",
+          "source_type": "telegram",
+          "timestamp": 1796463050,
+          "date": "2026-12-05 15:30:50",
+          "text": "💧В Омске на следующей неделе отключат холодную воду в Центральном округе\n\nВ понедельник, 7 декабря, с 10:00 до 20:00 без воды останутся дома 79, 81 и 88 на улице Волховстроя. \n\nСо среды на четверг, с 11:00 8 декабря до 10:00 9 декабря, ограничения затронут адреса на улицах Красный Пахарь, 9-я Северная, Орджоникидзе и Тарская, а также частный сектор на 6-й, 10-й и 11-й Северных.\n\nВ среду, 9 декабря, с 10:00 до 20:00 без воды будет СибНИИСХоз, 36. Питьевую воду на время отключения привезут к дому 9-й Северной, 99, корп. 1.\n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
+          "url": "https://t.me/zhest_omsk_55/19432",
+          "media_type": null,
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        },
+        {
+          "source": "tg_Om1_Omsk",
+          "id": 56218,
+          "source_name": "Om1: Новости Омска и России",
+          "source_type": "telegram",
+          "timestamp": 1796462239,
+          "date": "2026-12-05 15:17:19",
+          "text": "Адреса отключения холодной воды на следующей неделе \n\n«Росводоканал Омск» предупреждает жителей Центрального округа об отключениях с 7 по 9 декабря.\n\nВ понедельник, 7 декабря, с 10:00 до 20:00 воды не будет в домах 79, 81 и 88 на улице Волховстроя.\n\nС 11 утра 8 декабря и до 10 утра 9 декабря под ограничения воды попадут: \nул. Красный Пахарь, 2 корп. 1;\nул. 9-я Северная, 99 и 99 корп. 1;\nул. Орджоникидзе, 162, 162Б, 164;\nул. Тарская, 147;\n\nЧастные сектора: \nна 6-й Северной от Осоавиахимовской до Красного Пахаря;\nна 10-й и 11-й Северных от Тарской до Герцена.\n\nВ среду, 9 декабря, холодной воды не будет по адресу СибНИИСХоз, 36 с 10:00 до 20:00.\n\nМашина с питьевой водой на время отключения будет стоять у дома 9-й Северной, 99 корп. 1.\n\n💜 Om1 Омск в MAКС",
+          "url": "https://t.me/Om1_Omsk/56218",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "💧В Омске на следующей неделе отключат холодную воду в Центральном округе\n\nВ понедельник, 7 декабря, с 10:00 до 20:00 без воды останутся дома 79, 81 и 88 на улице Волховстроя. \n\nСо среды на четверг, с 11:00 8 декабря до 10:00 9 декабря, ограничения затронут адреса на улицах Красный Пахарь, 9-я Северная, Орджоникидзе и Тарская, а также частный сектор на 6-й, 10-й и 11-й Северных.\n\nВ среду, 9 декабря, с 10:00 до 20:00 без воды будет СибНИИСХоз, 36. Питьевую воду на время отключения привезут к дому 9-й Северной, 99, корп. 1.\n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
+      "primary_source": "tg_zhest_omsk_55",
+      "primary_url": "https://t.me/zhest_omsk_55/19432",
+      "source_urls": [
+        "https://t.me/zhest_omsk_55/19432",
+        "https://t.me/Om1_Omsk/56218"
+      ],
+      "prediction": {
+        "priority_score": 48.9,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 21.2,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.007154,
+        "predicted_engagement_3h": 0.003973,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.003341,
+            "engagement_3h": 0.000509,
+            "priority_score": 2.3,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.011782,
+            "engagement_3h": 0.007549,
+            "priority_score": 47.7,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 2,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 50.0,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 39.3
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 37.4,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 33.1,
       "base_score": 9.0,
-      "recency_score": 97.8,
-      "age_minutes": 4.0,
+      "recency_score": 95.1,
+      "age_minutes": 8.8,
       "newest_source_timestamp": 1796467920.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -2834,7 +3074,7 @@
         "https://vk.ru/wall-2890484_692415"
       ],
       "prediction": {
-        "priority_score": 47.5,
+        "priority_score": 46.6,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -2871,7 +3111,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 97.8,
+          "freshness": 95.1,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -2888,7 +3128,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 33.9,
+          "analyzer_score": 33.1,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -2898,10 +3138,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 36.5,
+      "score": 35.8,
       "base_score": 36.9,
-      "recency_score": 35.6,
-      "age_minutes": 116.0,
+      "recency_score": 32.9,
+      "age_minutes": 120.7,
       "newest_source_timestamp": 1796461204.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -2978,7 +3218,7 @@
         "https://vk.ru/wall-62731567_3733589"
       ],
       "prediction": {
-        "priority_score": 46.4,
+        "priority_score": 45.5,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 38.3,
         "eligible": true,
@@ -3015,7 +3255,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 35.6,
+          "freshness": 32.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -3032,121 +3272,9 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 36.5,
+          "analyzer_score": 35.8,
           "viral_score": 9.8,
           "editorial_score": 63.9
-        }
-      },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
-    },
-    {
-      "score": 29.4,
-      "base_score": 13.4,
-      "recency_score": 70.4,
-      "age_minutes": 53.4,
-      "newest_source_timestamp": 1796464961.0,
-      "viral_score": 6.3,
-      "editorial_score": 20.5,
-      "confidence": 65.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "news",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
-      "members": [
-        {
-          "source": "tg_region_omsk55",
-          "id": 29282,
-          "source_name": "Омск | Регион-55",
-          "source_type": "telegram",
-          "timestamp": 1796464961,
-          "date": "2026-12-05 16:02:41",
-          "text": "Роботам запретили насиловать людей в Китае — Минпромторг страны подготовил проект новых правил для гуманоидов.\n\nВласти боятся, что люди начнут влюбляться в роботов, и в стране упадёт рождаемость. Поэтому:\n\n— Роботам запретят формировать эмоциональную зависимость у владельцев;\n— Гуманоиды должны будут регулярно напоминать, что они машины;\n— Должна быть возможность отключить все их эмоциональные функции;\n— Если до секса всё-таки дойдёт, то робот должен будет получить явное согласие человека.",
-          "url": "https://t.me/region_omsk55/29282",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "Роботам запретили насиловать людей в Китае — Минпромторг страны подготовил проект новых правил для гуманоидов.\n\nВласти боятся, что люди начнут влюбляться в роботов, и в стране упадёт рождаемость. Поэтому:\n\n— Роботам запретят формировать эмоциональную зависимость у владельцев;\n— Гуманоиды должны будут регулярно напоминать, что они машины;\n— Должна быть возможность отключить все их эмоциональные функции;\n— Если до секса всё-таки дойдёт, то робот должен будет получить явное согласие человека.",
-      "primary_source": "tg_region_omsk55",
-      "primary_url": "https://t.me/region_omsk55/29282",
-      "source_urls": [
-        "https://t.me/region_omsk55/29282"
-      ],
-      "prediction": {
-        "priority_score": 45.0,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
-        "confidence": 65.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 40.1,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.011069,
-        "predicted_engagement_3h": 0.007498,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.009794,
-            "engagement_3h": 0.004894,
-            "priority_score": 22.2,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.012416,
-            "engagement_3h": 0.009638,
-            "priority_score": 61.0,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "public_decision",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 70.4,
-          "local_relevance": 30.0,
-          "event_impact": 45.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 29.4,
-          "viral_score": 6.3,
-          "editorial_score": 20.5
         }
       },
       "editor_status": "🟢 В РАБОТУ",
@@ -3157,7 +3285,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 386.1,
+      "age_minutes": 390.9,
       "newest_source_timestamp": 1796444994.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -3285,7 +3413,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 453.5,
+      "age_minutes": 458.2,
       "newest_source_timestamp": 1796440952.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -3410,10 +3538,122 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 35.2,
+      "score": 28.6,
+      "base_score": 13.4,
+      "recency_score": 67.7,
+      "age_minutes": 58.1,
+      "newest_source_timestamp": 1796464961.0,
+      "viral_score": 6.3,
+      "editorial_score": 20.5,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "tg_region_omsk55",
+          "id": 29282,
+          "source_name": "Омск | Регион-55",
+          "source_type": "telegram",
+          "timestamp": 1796464961,
+          "date": "2026-12-05 16:02:41",
+          "text": "Роботам запретили насиловать людей в Китае — Минпромторг страны подготовил проект новых правил для гуманоидов.\n\nВласти боятся, что люди начнут влюбляться в роботов, и в стране упадёт рождаемость. Поэтому:\n\n— Роботам запретят формировать эмоциональную зависимость у владельцев;\n— Гуманоиды должны будут регулярно напоминать, что они машины;\n— Должна быть возможность отключить все их эмоциональные функции;\n— Если до секса всё-таки дойдёт, то робот должен будет получить явное согласие человека.",
+          "url": "https://t.me/region_omsk55/29282",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "Роботам запретили насиловать людей в Китае — Минпромторг страны подготовил проект новых правил для гуманоидов.\n\nВласти боятся, что люди начнут влюбляться в роботов, и в стране упадёт рождаемость. Поэтому:\n\n— Роботам запретят формировать эмоциональную зависимость у владельцев;\n— Гуманоиды должны будут регулярно напоминать, что они машины;\n— Должна быть возможность отключить все их эмоциональные функции;\n— Если до секса всё-таки дойдёт, то робот должен будет получить явное согласие человека.",
+      "primary_source": "tg_region_omsk55",
+      "primary_url": "https://t.me/region_omsk55/29282",
+      "source_urls": [
+        "https://t.me/region_omsk55/29282"
+      ],
+      "prediction": {
+        "priority_score": 44.0,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 40.1,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.011069,
+        "predicted_engagement_3h": 0.007498,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.009794,
+            "engagement_3h": 0.004894,
+            "priority_score": 22.2,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.012416,
+            "engagement_3h": 0.009638,
+            "priority_score": 61.0,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "public_decision",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 67.7,
+          "local_relevance": 30.0,
+          "event_impact": 45.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 28.6,
+          "viral_score": 6.3,
+          "editorial_score": 20.5
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 34.4,
       "base_score": 32.5,
-      "recency_score": 42.0,
-      "age_minutes": 104.4,
+      "recency_score": 39.4,
+      "age_minutes": 109.2,
       "newest_source_timestamp": 1796461897.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -3458,7 +3698,7 @@
         "https://t.me/omskpravda/40034"
       ],
       "prediction": {
-        "priority_score": 42.1,
+        "priority_score": 41.2,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -3495,7 +3735,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 42.0,
+          "freshness": 39.4,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -3512,7 +3752,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 35.2,
+          "analyzer_score": 34.4,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -3522,10 +3762,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 19.0,
+      "score": 18.3,
       "base_score": 11.4,
-      "recency_score": 38.7,
-      "age_minutes": 110.3,
+      "recency_score": 36.1,
+      "age_minutes": 115.0,
       "newest_source_timestamp": 1796461546.0,
       "viral_score": 3.5,
       "editorial_score": 19.4,
@@ -3570,7 +3810,7 @@
         "https://t.me/omsk_smi/34103"
       ],
       "prediction": {
-        "priority_score": 40.9,
+        "priority_score": 40.0,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -3607,7 +3847,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 38.7,
+          "freshness": 36.1,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -3624,7 +3864,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 19.0,
+          "analyzer_score": 18.3,
           "viral_score": 3.5,
           "editorial_score": 19.4
         }
@@ -3634,10 +3874,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 33.7,
+      "score": 32.9,
       "base_score": 32.5,
-      "recency_score": 36.7,
-      "age_minutes": 114.0,
+      "recency_score": 34.0,
+      "age_minutes": 118.8,
       "newest_source_timestamp": 1796461321.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -3682,7 +3922,7 @@
         "https://t.me/c/1587149148/28062"
       ],
       "prediction": {
-        "priority_score": 40.2,
+        "priority_score": 39.3,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -3719,7 +3959,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 36.7,
+          "freshness": 34.0,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -3736,7 +3976,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 33.7,
+          "analyzer_score": 32.9,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -3746,10 +3986,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 33.5,
+      "score": 32.8,
       "base_score": 32.5,
-      "recency_score": 36.1,
-      "age_minutes": 115.0,
+      "recency_score": 33.5,
+      "age_minutes": 119.7,
       "newest_source_timestamp": 1796461264.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -3794,7 +4034,7 @@
         "https://t.me/region_omsk55/29281"
       ],
       "prediction": {
-        "priority_score": 40.0,
+        "priority_score": 39.1,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -3831,7 +4071,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 36.1,
+          "freshness": 33.5,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -3848,7 +4088,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 33.5,
+          "analyzer_score": 32.8,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -3858,10 +4098,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 33.4,
+      "score": 32.6,
       "base_score": 32.5,
-      "recency_score": 35.6,
-      "age_minutes": 116.0,
+      "recency_score": 32.9,
+      "age_minutes": 120.7,
       "newest_source_timestamp": 1796461203.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -3906,7 +4146,7 @@
         "https://vk.ru/wall-28815494_547778"
       ],
       "prediction": {
-        "priority_score": 39.8,
+        "priority_score": 38.9,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -3943,7 +4183,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 35.6,
+          "freshness": 32.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -3960,7 +4200,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 33.4,
+          "analyzer_score": 32.6,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -3970,10 +4210,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 33.4,
+      "score": 32.6,
       "base_score": 32.5,
-      "recency_score": 35.6,
-      "age_minutes": 116.0,
+      "recency_score": 32.9,
+      "age_minutes": 120.7,
       "newest_source_timestamp": 1796461202.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -4018,7 +4258,7 @@
         "https://vk.ru/wall-50738246_3997101"
       ],
       "prediction": {
-        "priority_score": 39.8,
+        "priority_score": 38.9,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -4055,7 +4295,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 35.6,
+          "freshness": 32.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -4072,7 +4312,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 33.4,
+          "analyzer_score": 32.6,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -4082,10 +4322,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 29.4,
+      "score": 28.7,
       "base_score": 32.5,
-      "recency_score": 21.5,
-      "age_minutes": 141.2,
+      "recency_score": 18.9,
+      "age_minutes": 146.0,
       "newest_source_timestamp": 1796459689.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -4146,7 +4386,7 @@
         "https://t.me/omsk_smi/34098"
       ],
       "prediction": {
-        "priority_score": 39.1,
+        "priority_score": 38.2,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -4183,7 +4423,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 21.5,
+          "freshness": 18.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -4200,7 +4440,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 29.4,
+          "analyzer_score": 28.7,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -4213,7 +4453,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 256.0,
+      "age_minutes": 260.7,
       "newest_source_timestamp": 1796452804.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -4418,10 +4658,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 31.1,
+      "score": 30.3,
       "base_score": 32.5,
-      "recency_score": 27.4,
-      "age_minutes": 130.6,
+      "recency_score": 24.8,
+      "age_minutes": 135.4,
       "newest_source_timestamp": 1796460324.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -4466,7 +4706,7 @@
         "https://t.me/vestiomsk/57249"
       ],
       "prediction": {
-        "priority_score": 37.0,
+        "priority_score": 36.1,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -4503,7 +4743,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 27.4,
+          "freshness": 24.8,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -4520,121 +4760,9 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 31.1,
+          "analyzer_score": 30.3,
           "viral_score": 3.5,
           "editorial_score": 61.4
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 25.0,
-      "base_score": 9.0,
-      "recency_score": 66.0,
-      "age_minutes": 61.2,
-      "newest_source_timestamp": 1796464490.0,
-      "viral_score": 0.0,
-      "editorial_score": 18.0,
-      "confidence": 65.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "social_story",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "tg_ngs55news",
-          "id": 57826,
-          "source_name": "Новости Омска | NGS55",
-          "source_type": "telegram",
-          "timestamp": 1796464490,
-          "date": "2026-12-05 15:54:50",
-          "text": "🤩 Платную парковку хотят отменить! Но есть нюанс...\n\nДепутаты Госдумы предлагают ввести бесплатную парковку по всей России на новогодних праздниках — с 31 декабря 2026 года по 10 января 2027 года включительно.\n\nОбращение уже направили председателю правительства Михаилу Мишустину.\n\nКак считаете, нужна такая мера?\n🔥 — да!\n👎🏻 — нет\n😁 — хочу всегда бесплатную парковку\n\n🔛 Этот пост вышел раньше в МАХ. Подпишись 👈",
-          "url": "https://t.me/ngs55news/57826",
-          "media_type": null,
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "🤩 Платную парковку хотят отменить! Но есть нюанс...\n\nДепутаты Госдумы предлагают ввести бесплатную парковку по всей России на новогодних праздниках — с 31 декабря 2026 года по 10 января 2027 года включительно.\n\nОбращение уже направили председателю правительства Михаилу Мишустину.\n\nКак считаете, нужна такая мера?\n🔥 — да!\n👎🏻 — нет\n😁 — хочу всегда бесплатную парковку\n\n🔛 Этот пост вышел раньше в МАХ. Подпишись 👈",
-      "primary_source": "tg_ngs55news",
-      "primary_url": "https://t.me/ngs55news/57826",
-      "source_urls": [
-        "https://t.me/ngs55news/57826"
-      ],
-      "prediction": {
-        "priority_score": 36.5,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 65.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 44.0,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.012668,
-        "predicted_engagement_3h": 0.008229,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.014639,
-            "engagement_3h": 0.008349,
-            "priority_score": 37.8,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.010304,
-            "engagement_3h": 0.008089,
-            "priority_score": 51.2,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 66.0,
-          "local_relevance": 30.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 25.0,
-          "viral_score": 0.0,
-          "editorial_score": 18.0
         }
       },
       "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
@@ -4645,7 +4773,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 474.0,
+      "age_minutes": 478.8,
       "newest_source_timestamp": 1796439721.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -4754,10 +4882,122 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
+      "score": 24.2,
+      "base_score": 9.0,
+      "recency_score": 63.4,
+      "age_minutes": 65.9,
+      "newest_source_timestamp": 1796464490.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "tg_ngs55news",
+          "id": 57826,
+          "source_name": "Новости Омска | NGS55",
+          "source_type": "telegram",
+          "timestamp": 1796464490,
+          "date": "2026-12-05 15:54:50",
+          "text": "🤩 Платную парковку хотят отменить! Но есть нюанс...\n\nДепутаты Госдумы предлагают ввести бесплатную парковку по всей России на новогодних праздниках — с 31 декабря 2026 года по 10 января 2027 года включительно.\n\nОбращение уже направили председателю правительства Михаилу Мишустину.\n\nКак считаете, нужна такая мера?\n🔥 — да!\n👎🏻 — нет\n😁 — хочу всегда бесплатную парковку\n\n🔛 Этот пост вышел раньше в МАХ. Подпишись 👈",
+          "url": "https://t.me/ngs55news/57826",
+          "media_type": null,
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "🤩 Платную парковку хотят отменить! Но есть нюанс...\n\nДепутаты Госдумы предлагают ввести бесплатную парковку по всей России на новогодних праздниках — с 31 декабря 2026 года по 10 января 2027 года включительно.\n\nОбращение уже направили председателю правительства Михаилу Мишустину.\n\nКак считаете, нужна такая мера?\n🔥 — да!\n👎🏻 — нет\n😁 — хочу всегда бесплатную парковку\n\n🔛 Этот пост вышел раньше в МАХ. Подпишись 👈",
+      "primary_source": "tg_ngs55news",
+      "primary_url": "https://t.me/ngs55news/57826",
+      "source_urls": [
+        "https://t.me/ngs55news/57826"
+      ],
+      "prediction": {
+        "priority_score": 35.6,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 44.0,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.012668,
+        "predicted_engagement_3h": 0.008229,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.014639,
+            "engagement_3h": 0.008349,
+            "priority_score": 37.8,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.010304,
+            "engagement_3h": 0.008089,
+            "priority_score": 51.2,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 63.4,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 24.2,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 224.0,
+      "age_minutes": 228.8,
       "newest_source_timestamp": 1796454721.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -4917,7 +5157,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 560.1,
+      "age_minutes": 564.8,
       "newest_source_timestamp": 1796434559.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -5074,10 +5314,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 26.3,
+      "score": 25.6,
       "base_score": 32.5,
-      "recency_score": 10.5,
-      "age_minutes": 161.2,
+      "recency_score": 7.8,
+      "age_minutes": 165.9,
       "newest_source_timestamp": 1796458492.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -5138,7 +5378,7 @@
         "https://t.me/ghest_omsk/24017"
       ],
       "prediction": {
-        "priority_score": 35.3,
+        "priority_score": 34.4,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 45.0,
         "eligible": true,
@@ -5175,7 +5415,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 10.5,
+          "freshness": 7.8,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -5192,407 +5432,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 26.3,
-          "viral_score": 3.5,
-          "editorial_score": 61.4
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 17.9,
-      "base_score": 9.0,
-      "recency_score": 40.7,
-      "age_minutes": 106.7,
-      "newest_source_timestamp": 1796461760.0,
-      "viral_score": 0.0,
-      "editorial_score": 18.0,
-      "confidence": 65.0,
-      "posts": 3,
-      "social_sources": 3,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "social_story",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "tg_newsomsk",
-          "id": 20210,
-          "source_name": "Новости Омска",
-          "source_type": "telegram",
-          "timestamp": 1796461760,
-          "date": "2026-12-05 15:09:20",
-          "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
-          "url": "https://t.me/newsomsk/20210",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        },
-        {
-          "source": "tg_moiiomsk",
-          "id": 11384,
-          "source_name": "Мой Омск",
-          "source_type": "telegram",
-          "timestamp": 1796460257,
-          "date": "2026-12-05 14:44:17",
-          "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
-          "url": "https://t.me/moiiomsk/11384",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        },
-        {
-          "source": "tg_1587149148",
-          "id": 28056,
-          "source_name": "О чём говорят в Омске",
-          "source_type": "telegram",
-          "timestamp": 1796436238,
-          "date": "2026-12-05 08:03:58",
-          "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
-          "url": "https://t.me/c/1587149148/28056",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
-      "primary_source": "tg_newsomsk",
-      "primary_url": "https://t.me/newsomsk/20210",
-      "source_urls": [
-        "https://t.me/newsomsk/20210",
-        "https://t.me/moiiomsk/11384",
-        "https://t.me/c/1587149148/28056"
-      ],
-      "prediction": {
-        "priority_score": 34.4,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 65.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 49.0,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.012831,
-        "predicted_engagement_3h": 0.009176,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.012097,
-            "engagement_3h": 0.00819,
-            "priority_score": 37.1,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.013359,
-            "engagement_3h": 0.01039,
-            "priority_score": 65.7,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 3,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 40.7,
-          "local_relevance": 30.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 63.2
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 17.9,
-          "viral_score": 0.0,
-          "editorial_score": 18.0
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 28.7,
-      "base_score": 36.9,
-      "recency_score": 7.5,
-      "age_minutes": 166.5,
-      "newest_source_timestamp": 1796458175.0,
-      "viral_score": 9.8,
-      "editorial_score": 63.9,
-      "confidence": 32.5,
-      "posts": 2,
-      "social_sources": 2,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "news",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "tg_aomsk",
-          "id": 79234,
-          "source_name": "Аварийный Омск",
-          "source_type": "telegram",
-          "timestamp": 1796458175,
-          "date": "2026-12-05 14:09:35",
-          "text": "‼️СРОЧНО‼️остался один мальчик❗️ищем ему дом ! Примерный возраст щеночка 2-2,5 месяца. Малыш активный, игривый, кушает самостоятельно. Вырастет НЕ крупным. ИЩЕМ ДОМ И ОТВЕТСТВЕННЫХ ХОЗЯЕВ‼️\nЕсть мах звоните, пишите!\nПривезём вам домой абсолютно бесплатно \nТак же, просим помощи в репостах 🙏\n8-913-988-21-91 Елена\n8-965-875-78-44 Наталья \n8-913-156-92-53 Светлана\n\n—\nАварийный Омск ТГ @aomsk и MAX.ru/aomsk",
-          "url": "https://t.me/aomsk/79234",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        },
-        {
-          "source": "aomsk",
-          "id": 3733646,
-          "date": "2026-12-05 14:09:31",
-          "timestamp": 1796458171,
-          "text": "‼️СРОЧНО‼️остался один мальчик❗️ищем ему дом ! Примерный возраст щеночка 2-2,5 месяца. Малыш активный, игривый, кушает самостоятельно. Вырастет НЕ крупным.                                      ИЩЕМ ДОМ И ОТВЕТСТВЕННЫХ ХОЗЯЕВ‼️\nЕсть мах звоните, пишите!\nПривезём вам домой абсолютно бесплатно \nТак же, просим помощи в репостах 🙏\n8-913-988-21-91 Елена\n8-965-875-78-44 Наталья \n8-913-156-92-53 Светлана",
-          "likes": null,
-          "comments": null,
-          "reposts": null,
-          "views": null,
-          "url": "https://vk.ru/wall-62731567_3733646",
-          "source_type": "social",
-          "flags": [],
-          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
-        }
-      ],
-      "text": "‼️СРОЧНО‼️остался один мальчик❗️ищем ему дом ! Примерный возраст щеночка 2-2,5 месяца. Малыш активный, игривый, кушает самостоятельно. Вырастет НЕ крупным. ИЩЕМ ДОМ И ОТВЕТСТВЕННЫХ ХОЗЯЕВ‼️\nЕсть мах звоните, пишите!\nПривезём вам домой абсолютно бесплатно \nТак же, просим помощи в репостах 🙏\n8-913-988-21-91 Елена\n8-965-875-78-44 Наталья \n8-913-156-92-53 Светлана\n\n—\nАварийный Омск ТГ @aomsk и MAX.ru/aomsk",
-      "primary_source": "tg_aomsk",
-      "primary_url": "https://t.me/aomsk/79234",
-      "source_urls": [
-        "https://t.me/aomsk/79234",
-        "https://vk.ru/wall-62731567_3733646"
-      ],
-      "prediction": {
-        "priority_score": 34.3,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 32.5,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 38.3,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.009503,
-        "predicted_engagement_3h": 0.007166,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.008579,
-            "engagement_3h": 0.007382,
-            "priority_score": 33.5,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.011899,
-            "engagement_3h": 0.00859,
-            "priority_score": 54.3,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 2,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 7.5,
-          "local_relevance": 80.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 39.3
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 28.7,
-          "viral_score": 9.8,
-          "editorial_score": 63.9
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 25.4,
-      "base_score": 32.5,
-      "recency_score": 7.2,
-      "age_minutes": 167.0,
-      "newest_source_timestamp": 1796458144.0,
-      "viral_score": 3.5,
-      "editorial_score": 61.4,
-      "confidence": 45.0,
-      "posts": 2,
-      "social_sources": 2,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "social_story",
-      "official_attribution": false,
-      "source_type": "social",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "chp55",
-          "id": 3084810,
-          "date": "2026-12-05 14:09:04",
-          "timestamp": 1796458144,
-          "text": "Вот такой транспорт в нашем городе 🤷🏻‍♀ Сначала запускать не хотел, потом с открытой дверью ехали в снегопад. Мужик пьяный чуть не улетел.\n#жалоба55 #чпомск #омск\n\nМы в Максе 🤝 max.ru/chp_55",
-          "likes": null,
-          "comments": null,
-          "reposts": null,
-          "views": null,
-          "url": "https://vk.ru/wall-62832959_3084810",
-          "source_type": "social",
-          "flags": [],
-          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
-        },
-        {
-          "source": "tg_chp_55",
-          "id": 38781,
-          "source_name": "ЧП Омск",
-          "source_type": "telegram",
-          "timestamp": 1796458084,
-          "date": "2026-12-05 14:08:04",
-          "text": "Вот такой транспорт в нашем городе 🤷🏻‍♀️ Сначала запускать не хотел, потом с открытой дверью ехали в снегопад. Мужик пьяный чуть не улетел.\n#жалоба55 #чпомск #омск\n\nМы в Максе max.ru/chp_55",
-          "url": "https://t.me/chp_55/38781",
-          "media_type": "video",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "Вот такой транспорт в нашем городе 🤷🏻‍♀ Сначала запускать не хотел, потом с открытой дверью ехали в снегопад. Мужик пьяный чуть не улетел.\n#жалоба55 #чпомск #омск\n\nМы в Максе 🤝 max.ru/chp_55",
-      "primary_source": "chp55",
-      "primary_url": "https://vk.ru/wall-62832959_3084810",
-      "source_urls": [
-        "https://vk.ru/wall-62832959_3084810",
-        "https://t.me/chp_55/38781"
-      ],
-      "prediction": {
-        "priority_score": 34.2,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 45.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 44.5,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.011684,
-        "predicted_engagement_3h": 0.00832,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.012319,
-            "engagement_3h": 0.008803,
-            "priority_score": 39.9,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.00807,
-            "engagement_3h": 0.006343,
-            "priority_score": 40.1,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 2,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 7.2,
-          "local_relevance": 80.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 39.3
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 25.4,
+          "analyzer_score": 25.6,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -5605,7 +5445,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 264.2,
+      "age_minutes": 269.0,
       "newest_source_timestamp": 1796452308.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -5749,7 +5589,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 236.0,
+      "age_minutes": 240.7,
       "newest_source_timestamp": 1796454004.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -5890,10 +5730,410 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 28.2,
+      "score": 17.1,
+      "base_score": 9.0,
+      "recency_score": 38.1,
+      "age_minutes": 111.4,
+      "newest_source_timestamp": 1796461760.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 65.0,
+      "posts": 3,
+      "social_sources": 3,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "tg_newsomsk",
+          "id": 20210,
+          "source_name": "Новости Омска",
+          "source_type": "telegram",
+          "timestamp": 1796461760,
+          "date": "2026-12-05 15:09:20",
+          "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
+          "url": "https://t.me/newsomsk/20210",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        },
+        {
+          "source": "tg_moiiomsk",
+          "id": 11384,
+          "source_name": "Мой Омск",
+          "source_type": "telegram",
+          "timestamp": 1796460257,
+          "date": "2026-12-05 14:44:17",
+          "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
+          "url": "https://t.me/moiiomsk/11384",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        },
+        {
+          "source": "tg_1587149148",
+          "id": 28056,
+          "source_name": "О чём говорят в Омске",
+          "source_type": "telegram",
+          "timestamp": 1796436238,
+          "date": "2026-12-05 08:03:58",
+          "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
+          "url": "https://t.me/c/1587149148/28056",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "Сколько на самом деле стоит банкротство в 2026?\n\n⚡ Пройдите тест, и мы посчитаем точную стоимость списания долгов в вашем случае! Мы — юристы по банкротству! Переходите! \n\nУзнать больше",
+      "primary_source": "tg_newsomsk",
+      "primary_url": "https://t.me/newsomsk/20210",
+      "source_urls": [
+        "https://t.me/newsomsk/20210",
+        "https://t.me/moiiomsk/11384",
+        "https://t.me/c/1587149148/28056"
+      ],
+      "prediction": {
+        "priority_score": 33.5,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 49.0,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.012831,
+        "predicted_engagement_3h": 0.009176,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.012097,
+            "engagement_3h": 0.00819,
+            "priority_score": 37.1,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.013359,
+            "engagement_3h": 0.01039,
+            "priority_score": 65.7,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 3,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 38.1,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 63.2
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 17.1,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 27.9,
       "base_score": 36.9,
-      "recency_score": 5.7,
-      "age_minutes": 169.8,
+      "recency_score": 4.9,
+      "age_minutes": 171.2,
+      "newest_source_timestamp": 1796458175.0,
+      "viral_score": 9.8,
+      "editorial_score": 63.9,
+      "confidence": 32.5,
+      "posts": 2,
+      "social_sources": 2,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "tg_aomsk",
+          "id": 79234,
+          "source_name": "Аварийный Омск",
+          "source_type": "telegram",
+          "timestamp": 1796458175,
+          "date": "2026-12-05 14:09:35",
+          "text": "‼️СРОЧНО‼️остался один мальчик❗️ищем ему дом ! Примерный возраст щеночка 2-2,5 месяца. Малыш активный, игривый, кушает самостоятельно. Вырастет НЕ крупным. ИЩЕМ ДОМ И ОТВЕТСТВЕННЫХ ХОЗЯЕВ‼️\nЕсть мах звоните, пишите!\nПривезём вам домой абсолютно бесплатно \nТак же, просим помощи в репостах 🙏\n8-913-988-21-91 Елена\n8-965-875-78-44 Наталья \n8-913-156-92-53 Светлана\n\n—\nАварийный Омск ТГ @aomsk и MAX.ru/aomsk",
+          "url": "https://t.me/aomsk/79234",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        },
+        {
+          "source": "aomsk",
+          "id": 3733646,
+          "date": "2026-12-05 14:09:31",
+          "timestamp": 1796458171,
+          "text": "‼️СРОЧНО‼️остался один мальчик❗️ищем ему дом ! Примерный возраст щеночка 2-2,5 месяца. Малыш активный, игривый, кушает самостоятельно. Вырастет НЕ крупным.                                      ИЩЕМ ДОМ И ОТВЕТСТВЕННЫХ ХОЗЯЕВ‼️\nЕсть мах звоните, пишите!\nПривезём вам домой абсолютно бесплатно \nТак же, просим помощи в репостах 🙏\n8-913-988-21-91 Елена\n8-965-875-78-44 Наталья \n8-913-156-92-53 Светлана",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-62731567_3733646",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "‼️СРОЧНО‼️остался один мальчик❗️ищем ему дом ! Примерный возраст щеночка 2-2,5 месяца. Малыш активный, игривый, кушает самостоятельно. Вырастет НЕ крупным. ИЩЕМ ДОМ И ОТВЕТСТВЕННЫХ ХОЗЯЕВ‼️\nЕсть мах звоните, пишите!\nПривезём вам домой абсолютно бесплатно \nТак же, просим помощи в репостах 🙏\n8-913-988-21-91 Елена\n8-965-875-78-44 Наталья \n8-913-156-92-53 Светлана\n\n—\nАварийный Омск ТГ @aomsk и MAX.ru/aomsk",
+      "primary_source": "tg_aomsk",
+      "primary_url": "https://t.me/aomsk/79234",
+      "source_urls": [
+        "https://t.me/aomsk/79234",
+        "https://vk.ru/wall-62731567_3733646"
+      ],
+      "prediction": {
+        "priority_score": 33.3,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 32.5,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 38.3,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.009503,
+        "predicted_engagement_3h": 0.007166,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.008579,
+            "engagement_3h": 0.007382,
+            "priority_score": 33.5,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.011899,
+            "engagement_3h": 0.00859,
+            "priority_score": 54.3,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 2,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 4.9,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 39.3
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 27.9,
+          "viral_score": 9.8,
+          "editorial_score": 63.9
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 24.7,
+      "base_score": 32.5,
+      "recency_score": 4.6,
+      "age_minutes": 171.7,
+      "newest_source_timestamp": 1796458144.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 45.0,
+      "posts": 2,
+      "social_sources": 2,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "chp55",
+          "id": 3084810,
+          "date": "2026-12-05 14:09:04",
+          "timestamp": 1796458144,
+          "text": "Вот такой транспорт в нашем городе 🤷🏻‍♀ Сначала запускать не хотел, потом с открытой дверью ехали в снегопад. Мужик пьяный чуть не улетел.\n#жалоба55 #чпомск #омск\n\nМы в Максе 🤝 max.ru/chp_55",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-62832959_3084810",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        },
+        {
+          "source": "tg_chp_55",
+          "id": 38781,
+          "source_name": "ЧП Омск",
+          "source_type": "telegram",
+          "timestamp": 1796458084,
+          "date": "2026-12-05 14:08:04",
+          "text": "Вот такой транспорт в нашем городе 🤷🏻‍♀️ Сначала запускать не хотел, потом с открытой дверью ехали в снегопад. Мужик пьяный чуть не улетел.\n#жалоба55 #чпомск #омск\n\nМы в Максе max.ru/chp_55",
+          "url": "https://t.me/chp_55/38781",
+          "media_type": "video",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "Вот такой транспорт в нашем городе 🤷🏻‍♀ Сначала запускать не хотел, потом с открытой дверью ехали в снегопад. Мужик пьяный чуть не улетел.\n#жалоба55 #чпомск #омск\n\nМы в Максе 🤝 max.ru/chp_55",
+      "primary_source": "chp55",
+      "primary_url": "https://vk.ru/wall-62832959_3084810",
+      "source_urls": [
+        "https://vk.ru/wall-62832959_3084810",
+        "https://t.me/chp_55/38781"
+      ],
+      "prediction": {
+        "priority_score": 33.2,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 45.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 44.5,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.011684,
+        "predicted_engagement_3h": 0.00832,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.012319,
+            "engagement_3h": 0.008803,
+            "priority_score": 39.9,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.00807,
+            "engagement_3h": 0.006343,
+            "priority_score": 40.1,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 2,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 4.6,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 39.3
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 24.7,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 27.4,
+      "base_score": 36.9,
+      "recency_score": 3.1,
+      "age_minutes": 174.5,
       "newest_source_timestamp": 1796457977.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -5954,7 +6194,7 @@
         "https://vk.ru/wall-62832959_3084808"
       ],
       "prediction": {
-        "priority_score": 33.6,
+        "priority_score": 32.7,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 45.0,
         "eligible": true,
@@ -5991,7 +6231,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 5.7,
+          "freshness": 3.1,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -6008,7 +6248,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 28.2,
+          "analyzer_score": 27.4,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -6021,7 +6261,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 181.9,
+      "age_minutes": 186.6,
       "newest_source_timestamp": 1796457250.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -6149,7 +6389,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 298.7,
+      "age_minutes": 303.5,
       "newest_source_timestamp": 1796450239.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -6277,7 +6517,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 298.8,
+      "age_minutes": 303.6,
       "newest_source_timestamp": 1796450233.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -6405,7 +6645,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 401.0,
+      "age_minutes": 405.7,
       "newest_source_timestamp": 1796444104.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -6533,7 +6773,7 @@
       "score": 25.5,
       "base_score": 35.4,
       "recency_score": 0.0,
-      "age_minutes": 352.1,
+      "age_minutes": 356.8,
       "newest_source_timestamp": 1796447036.0,
       "viral_score": 7.7,
       "editorial_score": 63.1,
@@ -6661,7 +6901,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 234.0,
+      "age_minutes": 238.8,
       "newest_source_timestamp": 1796454121.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -6789,7 +7029,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 279.1,
+      "age_minutes": 283.8,
       "newest_source_timestamp": 1796451419.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -6917,7 +7157,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 301.4,
+      "age_minutes": 306.2,
       "newest_source_timestamp": 1796450076.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7045,7 +7285,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 321.2,
+      "age_minutes": 325.9,
       "newest_source_timestamp": 1796448891.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7173,7 +7413,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 331.8,
+      "age_minutes": 336.5,
       "newest_source_timestamp": 1796448255.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7301,7 +7541,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 370.7,
+      "age_minutes": 375.4,
       "newest_source_timestamp": 1796445922.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7429,7 +7669,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 447.2,
+      "age_minutes": 452.0,
       "newest_source_timestamp": 1796441328.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7557,7 +7797,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 460.0,
+      "age_minutes": 464.8,
       "newest_source_timestamp": 1796440561.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7682,10 +7922,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 25.2,
+      "score": 24.5,
       "base_score": 32.5,
-      "recency_score": 6.6,
-      "age_minutes": 168.2,
+      "recency_score": 3.9,
+      "age_minutes": 172.9,
       "newest_source_timestamp": 1796458072.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7730,7 +7970,7 @@
         "https://t.me/kdomsk/14693"
       ],
       "prediction": {
-        "priority_score": 29.9,
+        "priority_score": 28.9,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -7767,7 +8007,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 6.6,
+          "freshness": 3.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -7784,7 +8024,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 25.2,
+          "analyzer_score": 24.5,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -7794,10 +8034,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 24.4,
+      "score": 23.7,
       "base_score": 32.5,
-      "recency_score": 3.5,
-      "age_minutes": 173.6,
+      "recency_score": 0.9,
+      "age_minutes": 178.4,
       "newest_source_timestamp": 1796457744.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -7842,7 +8082,7 @@
         "https://t.me/Om1_Omsk/56216"
       ],
       "prediction": {
-        "priority_score": 28.8,
+        "priority_score": 27.9,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -7879,7 +8119,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 3.5,
+          "freshness": 0.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -7896,343 +8136,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 24.4,
-          "viral_score": 3.5,
-          "editorial_score": 61.4
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 24.0,
-      "base_score": 32.5,
-      "recency_score": 2.2,
-      "age_minutes": 176.0,
-      "newest_source_timestamp": 1796457602.0,
-      "viral_score": 3.5,
-      "editorial_score": 61.4,
-      "confidence": 25.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "news",
-      "official_attribution": false,
-      "source_type": "social",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "omsk_vk",
-          "id": 3997094,
-          "date": "2026-12-05 14:00:02",
-          "timestamp": 1796457602,
-          "text": "Шлейф выбросов с нефтяников.\n\n#газпром #тгк11 #титан #выбросы #омск",
-          "likes": null,
-          "comments": null,
-          "reposts": null,
-          "views": null,
-          "url": "https://vk.ru/wall-50738246_3997094",
-          "source_type": "social",
-          "flags": [],
-          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
-        }
-      ],
-      "text": "Шлейф выбросов с нефтяников.\n\n#газпром #тгк11 #титан #выбросы #омск",
-      "primary_source": "omsk_vk",
-      "primary_url": "https://vk.ru/wall-50738246_3997094",
-      "source_urls": [
-        "https://vk.ru/wall-50738246_3997094"
-      ],
-      "prediction": {
-        "priority_score": 28.4,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 25.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 49.9,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.014205,
-        "predicted_engagement_3h": 0.009334,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.017507,
-            "engagement_3h": 0.010071,
-            "priority_score": 45.7,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.010226,
-            "engagement_3h": 0.008338,
-            "priority_score": 52.7,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 2.2,
-          "local_relevance": 80.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 24.0,
-          "viral_score": 3.5,
-          "editorial_score": 61.4
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 24.0,
-      "base_score": 32.5,
-      "recency_score": 2.2,
-      "age_minutes": 176.0,
-      "newest_source_timestamp": 1796457602.0,
-      "viral_score": 3.5,
-      "editorial_score": 61.4,
-      "confidence": 25.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "social_story",
-      "official_attribution": false,
-      "source_type": "social",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "auto_omsk",
-          "id": 301385,
-          "date": "2026-12-05 14:00:02",
-          "timestamp": 1796457602,
-          "text": "Вчера утром на Лобкова троллейбус улетел на тротуар\n\nНас можно читать в MAX 👉 max.ru/auto_omsk - или пишите в поиске \"Авто Омск\"",
-          "likes": null,
-          "comments": null,
-          "reposts": null,
-          "views": null,
-          "url": "https://vk.ru/wall-107249315_301385",
-          "source_type": "social",
-          "flags": [],
-          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
-        }
-      ],
-      "text": "Вчера утром на Лобкова троллейбус улетел на тротуар\n\nНас можно читать в MAX 👉 max.ru/auto_omsk - или пишите в поиске \"Авто Омск\"",
-      "primary_source": "auto_omsk",
-      "primary_url": "https://vk.ru/wall-107249315_301385",
-      "source_urls": [
-        "https://vk.ru/wall-107249315_301385"
-      ],
-      "prediction": {
-        "priority_score": 28.4,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 25.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 48.9,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.013903,
-        "predicted_engagement_3h": 0.009147,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.016937,
-            "engagement_3h": 0.009781,
-            "priority_score": 44.3,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.01025,
-            "engagement_3h": 0.008288,
-            "priority_score": 52.4,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 2.2,
-          "local_relevance": 80.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 24.0,
-          "viral_score": 3.5,
-          "editorial_score": 61.4
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 23.5,
-      "base_score": 32.5,
-      "recency_score": 0.3,
-      "age_minutes": 179.5,
-      "newest_source_timestamp": 1796457392.0,
-      "viral_score": 3.5,
-      "editorial_score": 61.4,
-      "confidence": 65.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "news",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "tg_omsk_smi",
-          "id": 34101,
-          "source_name": "Новости Омска и Области",
-          "source_type": "telegram",
-          "timestamp": 1796457392,
-          "date": "2026-12-05 13:56:32",
-          "text": "Прокуратура проверит контролёров, требовавших повторную оплату в омском автобусе\n⠀\n3 декабря на остановке СИБНИИХОЗ в салон вошли два контролёра.\n⠀\nДевушка утверждала, что передала деньги водителю сразу после посадки, но билета не получила, — автор ролика это подтверждает. Ещё с мужчины и пожилой женщины контролёры потребовали повторно оплатить проезд, а сами, по словам автора видео, не представились.\n\n📲 Читайте нас в МАКС\n😊 Подписаться | Прислать новость",
-          "url": "https://t.me/omsk_smi/34101",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "Прокуратура проверит контролёров, требовавших повторную оплату в омском автобусе\n⠀\n3 декабря на остановке СИБНИИХОЗ в салон вошли два контролёра.\n⠀\nДевушка утверждала, что передала деньги водителю сразу после посадки, но билета не получила, — автор ролика это подтверждает. Ещё с мужчины и пожилой женщины контролёры потребовали повторно оплатить проезд, а сами, по словам автора видео, не представились.\n\n📲 Читайте нас в МАКС\n😊 Подписаться | Прислать новость",
-      "primary_source": "tg_omsk_smi",
-      "primary_url": "https://t.me/omsk_smi/34101",
-      "source_urls": [
-        "https://t.me/omsk_smi/34101"
-      ],
-      "prediction": {
-        "priority_score": 27.7,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 65.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 51.3,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.012934,
-        "predicted_engagement_3h": 0.009606,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.012224,
-            "engagement_3h": 0.0089,
-            "priority_score": 40.3,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.013412,
-            "engagement_3h": 0.010375,
-            "priority_score": 65.6,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 0.3,
-          "local_relevance": 80.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 23.5,
+          "analyzer_score": 23.7,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -8245,7 +8149,7 @@
       "score": 26.6,
       "base_score": 36.9,
       "recency_score": 0.0,
-      "age_minutes": 264.0,
+      "age_minutes": 268.7,
       "newest_source_timestamp": 1796452323.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -8357,7 +8261,7 @@
       "score": 25.5,
       "base_score": 35.4,
       "recency_score": 0.0,
-      "age_minutes": 241.1,
+      "age_minutes": 245.8,
       "newest_source_timestamp": 1796453698.0,
       "viral_score": 7.7,
       "editorial_score": 63.1,
@@ -8469,7 +8373,343 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 204.8,
+      "age_minutes": 180.7,
+      "newest_source_timestamp": 1796457602.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "omsk_vk",
+          "id": 3997094,
+          "date": "2026-12-05 14:00:02",
+          "timestamp": 1796457602,
+          "text": "Шлейф выбросов с нефтяников.\n\n#газпром #тгк11 #титан #выбросы #омск",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-50738246_3997094",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "Шлейф выбросов с нефтяников.\n\n#газпром #тгк11 #титан #выбросы #омск",
+      "primary_source": "omsk_vk",
+      "primary_url": "https://vk.ru/wall-50738246_3997094",
+      "source_urls": [
+        "https://vk.ru/wall-50738246_3997094"
+      ],
+      "prediction": {
+        "priority_score": 27.6,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 49.9,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.014205,
+        "predicted_engagement_3h": 0.009334,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.017507,
+            "engagement_3h": 0.010071,
+            "priority_score": 45.7,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.010226,
+            "engagement_3h": 0.008338,
+            "priority_score": 52.7,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 0,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 23.4,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 23.4,
+      "base_score": 32.5,
+      "recency_score": 0.0,
+      "age_minutes": 180.7,
+      "newest_source_timestamp": 1796457602.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "auto_omsk",
+          "id": 301385,
+          "date": "2026-12-05 14:00:02",
+          "timestamp": 1796457602,
+          "text": "Вчера утром на Лобкова троллейбус улетел на тротуар\n\nНас можно читать в MAX 👉 max.ru/auto_omsk - или пишите в поиске \"Авто Омск\"",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-107249315_301385",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "Вчера утром на Лобкова троллейбус улетел на тротуар\n\nНас можно читать в MAX 👉 max.ru/auto_omsk - или пишите в поиске \"Авто Омск\"",
+      "primary_source": "auto_omsk",
+      "primary_url": "https://vk.ru/wall-107249315_301385",
+      "source_urls": [
+        "https://vk.ru/wall-107249315_301385"
+      ],
+      "prediction": {
+        "priority_score": 27.6,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 48.9,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.013903,
+        "predicted_engagement_3h": 0.009147,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.016937,
+            "engagement_3h": 0.009781,
+            "priority_score": 44.3,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.01025,
+            "engagement_3h": 0.008288,
+            "priority_score": 52.4,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 0,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 23.4,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 23.4,
+      "base_score": 32.5,
+      "recency_score": 0.0,
+      "age_minutes": 184.2,
+      "newest_source_timestamp": 1796457392.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "tg_omsk_smi",
+          "id": 34101,
+          "source_name": "Новости Омска и Области",
+          "source_type": "telegram",
+          "timestamp": 1796457392,
+          "date": "2026-12-05 13:56:32",
+          "text": "Прокуратура проверит контролёров, требовавших повторную оплату в омском автобусе\n⠀\n3 декабря на остановке СИБНИИХОЗ в салон вошли два контролёра.\n⠀\nДевушка утверждала, что передала деньги водителю сразу после посадки, но билета не получила, — автор ролика это подтверждает. Ещё с мужчины и пожилой женщины контролёры потребовали повторно оплатить проезд, а сами, по словам автора видео, не представились.\n\n📲 Читайте нас в МАКС\n😊 Подписаться | Прислать новость",
+          "url": "https://t.me/omsk_smi/34101",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "Прокуратура проверит контролёров, требовавших повторную оплату в омском автобусе\n⠀\n3 декабря на остановке СИБНИИХОЗ в салон вошли два контролёра.\n⠀\nДевушка утверждала, что передала деньги водителю сразу после посадки, но билета не получила, — автор ролика это подтверждает. Ещё с мужчины и пожилой женщины контролёры потребовали повторно оплатить проезд, а сами, по словам автора видео, не представились.\n\n📲 Читайте нас в МАКС\n😊 Подписаться | Прислать новость",
+      "primary_source": "tg_omsk_smi",
+      "primary_url": "https://t.me/omsk_smi/34101",
+      "source_urls": [
+        "https://t.me/omsk_smi/34101"
+      ],
+      "prediction": {
+        "priority_score": 27.6,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 51.3,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.012934,
+        "predicted_engagement_3h": 0.009606,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.012224,
+            "engagement_3h": 0.0089,
+            "priority_score": 40.3,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.013412,
+            "engagement_3h": 0.010375,
+            "priority_score": 65.6,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 0,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 23.4,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 23.4,
+      "base_score": 32.5,
+      "recency_score": 0.0,
+      "age_minutes": 209.5,
       "newest_source_timestamp": 1796455877.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -8581,7 +8821,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 205.0,
+      "age_minutes": 209.8,
       "newest_source_timestamp": 1796455861.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -8693,7 +8933,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 216.9,
+      "age_minutes": 221.6,
       "newest_source_timestamp": 1796455150.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -8805,7 +9045,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 259.3,
+      "age_minutes": 264.0,
       "newest_source_timestamp": 1796452607.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -8917,7 +9157,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 274.5,
+      "age_minutes": 279.3,
       "newest_source_timestamp": 1796451691.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9029,7 +9269,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 305.9,
+      "age_minutes": 310.7,
       "newest_source_timestamp": 1796449806.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9141,7 +9381,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 326.0,
+      "age_minutes": 330.8,
       "newest_source_timestamp": 1796448600.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9253,7 +9493,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 328.3,
+      "age_minutes": 333.0,
       "newest_source_timestamp": 1796448465.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9365,7 +9605,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 354.0,
+      "age_minutes": 358.7,
       "newest_source_timestamp": 1796446922.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9477,7 +9717,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 367.3,
+      "age_minutes": 372.0,
       "newest_source_timestamp": 1796446126.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9589,7 +9829,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 395.8,
+      "age_minutes": 400.5,
       "newest_source_timestamp": 1796444416.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9701,7 +9941,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 410.5,
+      "age_minutes": 415.2,
       "newest_source_timestamp": 1796443535.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9813,7 +10053,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 416.1,
+      "age_minutes": 420.8,
       "newest_source_timestamp": 1796443198.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -9925,7 +10165,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 430.5,
+      "age_minutes": 435.3,
       "newest_source_timestamp": 1796442331.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -10037,7 +10277,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 528.0,
+      "age_minutes": 532.7,
       "newest_source_timestamp": 1796436484.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -10149,7 +10389,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 930.0,
+      "age_minutes": 934.7,
       "newest_source_timestamp": 1796412362.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -10261,7 +10501,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 945.0,
+      "age_minutes": 949.7,
       "newest_source_timestamp": 1796411462.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -10373,7 +10613,7 @@
       "score": 8.2,
       "base_score": 11.4,
       "recency_score": 0.0,
-      "age_minutes": 180.1,
+      "age_minutes": 184.9,
       "newest_source_timestamp": 1796457354.0,
       "viral_score": 3.5,
       "editorial_score": 19.4,
@@ -10485,7 +10725,7 @@
       "score": 8.2,
       "base_score": 11.4,
       "recency_score": 0.0,
-      "age_minutes": 294.0,
+      "age_minutes": 298.8,
       "newest_source_timestamp": 1796450520.0,
       "viral_score": 3.5,
       "editorial_score": 19.4,
@@ -10597,7 +10837,7 @@
       "score": 8.2,
       "base_score": 11.4,
       "recency_score": 0.0,
-      "age_minutes": 585.0,
+      "age_minutes": 589.8,
       "newest_source_timestamp": 1796433061.0,
       "viral_score": 3.5,
       "editorial_score": 19.4,
@@ -10709,7 +10949,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 214.1,
+      "age_minutes": 218.8,
       "newest_source_timestamp": 1796455318.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -10821,7 +11061,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 566.0,
+      "age_minutes": 570.8,
       "newest_source_timestamp": 1796434200.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -10930,10 +11170,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 15.7,
+      "score": 14.9,
       "base_score": 9.0,
-      "recency_score": 32.9,
-      "age_minutes": 120.9,
+      "recency_score": 30.2,
+      "age_minutes": 125.6,
       "newest_source_timestamp": 1796460911.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -10978,7 +11218,7 @@
         "https://t.me/omsktop1/23912"
       ],
       "prediction": {
-        "priority_score": 25.1,
+        "priority_score": 24.2,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -11015,7 +11255,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 32.9,
+          "freshness": 30.2,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -11032,7 +11272,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 15.7,
+          "analyzer_score": 14.9,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -11042,10 +11282,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 15.3,
+      "score": 14.5,
       "base_score": 9.0,
-      "recency_score": 31.4,
-      "age_minutes": 123.4,
+      "recency_score": 28.8,
+      "age_minutes": 128.2,
       "newest_source_timestamp": 1796460757.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -11090,7 +11330,7 @@
         "https://vk.ru/wall-2890484_692411"
       ],
       "prediction": {
-        "priority_score": 24.6,
+        "priority_score": 23.7,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -11127,7 +11367,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 31.4,
+          "freshness": 28.8,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -11144,7 +11384,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 15.3,
+          "analyzer_score": 14.5,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -11157,7 +11397,7 @@
       "score": 9.6,
       "base_score": 13.4,
       "recency_score": 0.0,
-      "age_minutes": 475.8,
+      "age_minutes": 480.5,
       "newest_source_timestamp": 1796439616.0,
       "viral_score": 6.3,
       "editorial_score": 20.5,
@@ -11266,10 +11506,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 14.0,
+      "score": 13.2,
       "base_score": 9.0,
-      "recency_score": 26.7,
-      "age_minutes": 131.9,
+      "recency_score": 24.1,
+      "age_minutes": 136.6,
       "newest_source_timestamp": 1796460250.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -11314,7 +11554,7 @@
         "https://vk.ru/wall-77326222_402624"
       ],
       "prediction": {
-        "priority_score": 23.0,
+        "priority_score": 22.1,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -11351,7 +11591,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 26.7,
+          "freshness": 24.1,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -11368,7 +11608,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 14.0,
+          "analyzer_score": 13.2,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -11378,10 +11618,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 6.9,
+      "score": 6.5,
       "base_score": 9.0,
-      "recency_score": 1.4,
-      "age_minutes": 177.5,
+      "recency_score": 0.0,
+      "age_minutes": 182.2,
       "newest_source_timestamp": 1796457514.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -11458,7 +11698,7 @@
         "https://t.me/omsktop1/23910"
       ],
       "prediction": {
-        "priority_score": 20.8,
+        "priority_score": 20.3,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 38.3,
         "eligible": true,
@@ -11495,7 +11735,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 1.4,
+          "freshness": 0,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -11512,7 +11752,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 6.9,
+          "analyzer_score": 6.5,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -11525,7 +11765,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 421.3,
+      "age_minutes": 426.0,
       "newest_source_timestamp": 1796442884.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -11650,10 +11890,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 8.5,
+      "score": 7.8,
       "base_score": 9.0,
-      "recency_score": 7.2,
-      "age_minutes": 167.1,
+      "recency_score": 4.6,
+      "age_minutes": 171.8,
       "newest_source_timestamp": 1796458139.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -11698,7 +11938,7 @@
         "https://vk.ru/wall-2890484_692408"
       ],
       "prediction": {
-        "priority_score": 16.3,
+        "priority_score": 15.4,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -11735,7 +11975,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 7.2,
+          "freshness": 4.6,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -11752,119 +11992,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 8.5,
-          "viral_score": 0.0,
-          "editorial_score": 18.0
-        }
-      },
-      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
-      "publication_mode": "below_priority_threshold",
-      "editorial_exclusion_reason": "below_priority_threshold"
-    },
-    {
-      "score": 6.6,
-      "base_score": 9.0,
-      "recency_score": 0.4,
-      "age_minutes": 179.2,
-      "newest_source_timestamp": 1796457409.0,
-      "viral_score": 0.0,
-      "editorial_score": 18.0,
-      "confidence": 65.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "news",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "reject",
-      "action": "ИСКЛЮЧИТЬ",
-      "members": [
-        {
-          "source": "tg_zhest_omsk_55",
-          "id": 19430,
-          "source_name": "Жесть Омск",
-          "source_type": "telegram",
-          "timestamp": 1796457409,
-          "date": "2026-12-05 13:56:49",
-          "text": "❗️Российские войска освободили Петровское в ДНР, — сообщило Минобороны. \n\nО потерях ВСУ за неделю – в нашей инфографике. \n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
-          "url": "https://t.me/zhest_omsk_55/19430",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "❗️Российские войска освободили Петровское в ДНР, — сообщило Минобороны. \n\nО потерях ВСУ за неделю – в нашей инфографике. \n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
-      "primary_source": "tg_zhest_omsk_55",
-      "primary_url": "https://t.me/zhest_omsk_55/19430",
-      "source_urls": [
-        "https://t.me/zhest_omsk_55/19430"
-      ],
-      "prediction": {
-        "priority_score": 13.9,
-        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
-        "confidence": 65.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 48.4,
-        "training_samples_1h": 683,
-        "training_samples_3h": 627,
-        "predicted_engagement_1h": 0.013408,
-        "predicted_engagement_3h": 0.009055,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.01597,
-            "engagement_3h": 0.00967,
-            "priority_score": 43.8,
-            "training_samples_1h": 332,
-            "training_samples_3h": 306
-          },
-          "zhest": {
-            "engagement_1h": 0.010305,
-            "engagement_3h": 0.008179,
-            "priority_score": 51.7,
-            "training_samples_1h": 351,
-            "training_samples_3h": 321
-          }
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 0.4,
-          "local_relevance": 30.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 6.6,
+          "analyzer_score": 7.8,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -11877,7 +12005,7 @@
       "score": 8.6,
       "base_score": 11.9,
       "recency_score": 0.0,
-      "age_minutes": 608.7,
+      "age_minutes": 613.4,
       "newest_source_timestamp": 1796431643.0,
       "viral_score": 4.2,
       "editorial_score": 19.7,
@@ -11989,7 +12117,7 @@
       "score": 8.6,
       "base_score": 11.9,
       "recency_score": 0.0,
-      "age_minutes": 625.0,
+      "age_minutes": 629.7,
       "newest_source_timestamp": 1796430663.0,
       "viral_score": 4.2,
       "editorial_score": 19.7,
@@ -12101,7 +12229,119 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 236.0,
+      "age_minutes": 184.0,
+      "newest_source_timestamp": 1796457409.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "tg_zhest_omsk_55",
+          "id": 19430,
+          "source_name": "Жесть Омск",
+          "source_type": "telegram",
+          "timestamp": 1796457409,
+          "date": "2026-12-05 13:56:49",
+          "text": "❗️Российские войска освободили Петровское в ДНР, — сообщило Минобороны. \n\nО потерях ВСУ за неделю – в нашей инфографике. \n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
+          "url": "https://t.me/zhest_omsk_55/19430",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "❗️Российские войска освободили Петровское в ДНР, — сообщило Минобороны. \n\nО потерях ВСУ за неделю – в нашей инфографике. \n\n\n\nБольше ЖЕСТИ публикуем в MAX 👇\nhttps://max.ru/zhest_omsk_55",
+      "primary_source": "tg_zhest_omsk_55",
+      "primary_url": "https://t.me/zhest_omsk_55/19430",
+      "source_urls": [
+        "https://t.me/zhest_omsk_55/19430"
+      ],
+      "prediction": {
+        "priority_score": 13.8,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 48.4,
+        "training_samples_1h": 683,
+        "training_samples_3h": 627,
+        "predicted_engagement_1h": 0.013408,
+        "predicted_engagement_3h": 0.009055,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.01597,
+            "engagement_3h": 0.00967,
+            "priority_score": 43.8,
+            "training_samples_1h": 332,
+            "training_samples_3h": 306
+          },
+          "zhest": {
+            "engagement_1h": 0.010305,
+            "engagement_3h": 0.008179,
+            "priority_score": 51.7,
+            "training_samples_1h": 351,
+            "training_samples_3h": 321
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 0,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 6.5,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 6.5,
+      "base_score": 9.0,
+      "recency_score": 0.0,
+      "age_minutes": 240.7,
       "newest_source_timestamp": 1796454003.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12213,7 +12453,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 295.6,
+      "age_minutes": 300.3,
       "newest_source_timestamp": 1796450426.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12325,7 +12565,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 296.0,
+      "age_minutes": 300.7,
       "newest_source_timestamp": 1796450403.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12437,7 +12677,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 316.0,
+      "age_minutes": 320.7,
       "newest_source_timestamp": 1796449205.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12549,7 +12789,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 331.1,
+      "age_minutes": 335.9,
       "newest_source_timestamp": 1796448294.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12661,7 +12901,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 334.5,
+      "age_minutes": 339.2,
       "newest_source_timestamp": 1796448094.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12773,7 +13013,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 334.7,
+      "age_minutes": 339.5,
       "newest_source_timestamp": 1796448079.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12885,7 +13125,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 413.8,
+      "age_minutes": 418.6,
       "newest_source_timestamp": 1796443333.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -12997,7 +13237,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 423.9,
+      "age_minutes": 428.6,
       "newest_source_timestamp": 1796442730.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13109,7 +13349,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 473.8,
+      "age_minutes": 478.6,
       "newest_source_timestamp": 1796439733.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13221,7 +13461,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 476.0,
+      "age_minutes": 480.7,
       "newest_source_timestamp": 1796439603.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13333,7 +13573,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 476.0,
+      "age_minutes": 480.8,
       "newest_source_timestamp": 1796439600.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13445,7 +13685,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 534.3,
+      "age_minutes": 539.1,
       "newest_source_timestamp": 1796436103.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13557,7 +13797,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 536.0,
+      "age_minutes": 540.8,
       "newest_source_timestamp": 1796436000.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13669,7 +13909,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 540.9,
+      "age_minutes": 545.6,
       "newest_source_timestamp": 1796435710.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13781,7 +14021,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 565.8,
+      "age_minutes": 570.5,
       "newest_source_timestamp": 1796434215.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -13893,7 +14133,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 595.4,
+      "age_minutes": 600.1,
       "newest_source_timestamp": 1796432440.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -14005,7 +14245,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 624.1,
+      "age_minutes": 628.9,
       "newest_source_timestamp": 1796430714.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -14117,7 +14357,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 709.1,
+      "age_minutes": 713.8,
       "newest_source_timestamp": 1796425617.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
