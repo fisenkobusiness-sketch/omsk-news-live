@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T07:01:04+06:00",
+  "generated_at": "2026-12-05T07:06:04+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,122 @@
   },
   "topics": [
     {
-      "score": 34.4,
+      "score": 37.3,
+      "base_score": 13.4,
+      "recency_score": 98.9,
+      "age_minutes": 2.1,
+      "newest_source_timestamp": 1796432641.0,
+      "viral_score": 6.3,
+      "editorial_score": 20.5,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "tg_1587149148",
+          "id": 28055,
+          "source_name": "О чём говорят в Омске",
+          "source_type": "telegram",
+          "timestamp": 1796432641,
+          "date": "2026-12-05 07:04:01",
+          "text": "В Исилькульском районе задержали двух местных жителей по подозрению в незаконной охоте на диких кабанов\n\nИнспектор встретил двоих охотников в лесу недалеко от деревни Ярославка. Они уже добыли двух самцов кабана. Однако их лицензия разрешала охоту только на зайцев и лис.\n\nНа месте следователи изъяли туши животных, ружье, пять гильз и автомобиль. Мужчины случайно наткнулись на стадо кабанов и решили не упустить добычу. Один вел машину и подсвечивал животных фарами, другой стрелял. Ущерб природе оценили в 60 тысяч рублей. \n\nВозбуждено уголовное дело за незаконную охоту группой лиц. Подозреваемым грозит штраф от 500 тысяч до 1 миллиона рублей или лишение свободы на срок от трех до пяти лет.",
+          "url": "https://t.me/c/1587149148/28055",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "В Исилькульском районе задержали двух местных жителей по подозрению в незаконной охоте на диких кабанов\n\nИнспектор встретил двоих охотников в лесу недалеко от деревни Ярославка. Они уже добыли двух самцов кабана. Однако их лицензия разрешала охоту только на зайцев и лис.\n\nНа месте следователи изъяли туши животных, ружье, пять гильз и автомобиль. Мужчины случайно наткнулись на стадо кабанов и решили не упустить добычу. Один вел машину и подсвечивал животных фарами, другой стрелял. Ущерб природе оценили в 60 тысяч рублей. \n\nВозбуждено уголовное дело за незаконную охоту группой лиц. Подозреваемым грозит штраф от 500 тысяч до 1 миллиона рублей или лишение свободы на срок от трех до пяти лет.",
+      "primary_source": "tg_1587149148",
+      "primary_url": "https://t.me/c/1587149148/28055",
+      "source_urls": [
+        "https://t.me/c/1587149148/28055"
+      ],
+      "prediction": {
+        "priority_score": 61.7,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 31.8,
+        "training_samples_1h": 673,
+        "training_samples_3h": 620,
+        "predicted_engagement_1h": 0.002838,
+        "predicted_engagement_3h": 0.005943,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.00757,
+            "engagement_3h": 0.01129,
+            "priority_score": 53.2,
+            "training_samples_1h": 326,
+            "training_samples_3h": 302
+          },
+          "zhest": {
+            "engagement_1h": 0.001699,
+            "engagement_3h": 0.002347,
+            "priority_score": 14.7,
+            "training_samples_1h": 347,
+            "training_samples_3h": 318
+          }
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 98.9,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 37.3,
+          "viral_score": 6.3,
+          "editorial_score": 20.5
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 33.6,
       "base_score": 9.0,
-      "recency_score": 99.8,
-      "age_minutes": 0.4,
+      "recency_score": 97.0,
+      "age_minutes": 5.4,
       "newest_source_timestamp": 1796432440.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -98,7 +210,7 @@
         "https://vk.ru/wall-50738246_3997032"
       ],
       "prediction": {
-        "priority_score": 48.2,
+        "priority_score": 47.2,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -135,7 +247,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 99.8,
+          "freshness": 97.0,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -152,7 +264,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 34.4,
+          "analyzer_score": 33.6,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -162,10 +274,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 34.4,
+      "score": 33.7,
       "base_score": 11.9,
-      "recency_score": 92.4,
-      "age_minutes": 13.7,
+      "recency_score": 89.6,
+      "age_minutes": 18.7,
       "newest_source_timestamp": 1796431643.0,
       "viral_score": 4.2,
       "editorial_score": 19.7,
@@ -184,8 +296,8 @@
       "opinion_detected": false,
       "advertising_detected": false,
       "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
       "members": [
         {
           "source": "omsk_group",
@@ -210,8 +322,8 @@
         "https://vk.ru/wall-84350909_369935"
       ],
       "prediction": {
-        "priority_score": 45.7,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "priority_score": 44.7,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
         "exclusion_reason": null,
@@ -247,7 +359,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 92.4,
+          "freshness": 89.6,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -264,20 +376,20 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 34.4,
+          "analyzer_score": 33.7,
           "viral_score": 4.2,
           "editorial_score": 19.7
         }
       },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 29.9,
+      "score": 29.2,
       "base_score": 9.0,
-      "recency_score": 83.8,
-      "age_minutes": 29.2,
+      "recency_score": 81.0,
+      "age_minutes": 34.2,
       "newest_source_timestamp": 1796430714.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -322,7 +434,7 @@
         "https://t.me/omsk_smi/34087"
       ],
       "prediction": {
-        "priority_score": 42.7,
+        "priority_score": 41.7,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -359,7 +471,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 83.8,
+          "freshness": 81.0,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -376,7 +488,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 29.9,
+          "analyzer_score": 29.2,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -386,10 +498,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 31.9,
+      "score": 31.1,
       "base_score": 11.9,
-      "recency_score": 83.3,
-      "age_minutes": 30.0,
+      "recency_score": 80.5,
+      "age_minutes": 35.0,
       "newest_source_timestamp": 1796430663.0,
       "viral_score": 4.2,
       "editorial_score": 19.7,
@@ -434,7 +546,7 @@
         "https://vk.ru/wall-77326222_402610"
       ],
       "prediction": {
-        "priority_score": 42.5,
+        "priority_score": 41.6,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -471,7 +583,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 83.3,
+          "freshness": 80.5,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -488,7 +600,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 31.9,
+          "analyzer_score": 31.1,
           "viral_score": 4.2,
           "editorial_score": 19.7
         }
@@ -501,7 +613,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 335.0,
+      "age_minutes": 340.0,
       "newest_source_timestamp": 1796412362.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -613,7 +725,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 350.0,
+      "age_minutes": 355.0,
       "newest_source_timestamp": 1796411462.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -725,7 +837,7 @@
       "score": 8.2,
       "base_score": 11.4,
       "recency_score": 0.0,
-      "age_minutes": 410.7,
+      "age_minutes": 415.7,
       "newest_source_timestamp": 1796407823.0,
       "viral_score": 3.5,
       "editorial_score": 19.4,
@@ -834,10 +946,10 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 16.7,
+      "score": 15.9,
       "base_score": 9.0,
-      "recency_score": 36.6,
-      "age_minutes": 114.1,
+      "recency_score": 33.8,
+      "age_minutes": 119.1,
       "newest_source_timestamp": 1796425617.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -882,7 +994,7 @@
         "https://vk.ru/wall-84350909_369933"
       ],
       "prediction": {
-        "priority_score": 26.4,
+        "priority_score": 25.5,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -919,7 +1031,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 36.6,
+          "freshness": 33.8,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -936,7 +1048,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 16.7,
+          "analyzer_score": 15.9,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -949,7 +1061,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 253.4,
+      "age_minutes": 258.4,
       "newest_source_timestamp": 1796417259.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
