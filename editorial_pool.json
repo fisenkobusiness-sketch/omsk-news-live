@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T02:04:10+06:00",
+  "generated_at": "2026-12-13T02:44:14+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,10 @@
   },
   "topics": [
     {
-      "score": 50.6,
+      "score": 44.4,
       "base_score": 32.5,
-      "recency_score": 97.3,
-      "age_minutes": 4.9,
+      "recency_score": 75.0,
+      "age_minutes": 45.0,
       "newest_source_timestamp": 1797105554.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -98,7 +98,7 @@
         "https://t.me/kdomsk/14744"
       ],
       "prediction": {
-        "priority_score": 61.1,
+        "priority_score": 53.4,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -135,7 +135,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 97.3,
+          "freshness": 75.0,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -152,7 +152,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 50.6,
+          "analyzer_score": 44.4,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -162,10 +162,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 36.9,
+      "score": 30.7,
       "base_score": 32.5,
-      "recency_score": 48.3,
-      "age_minutes": 93.1,
+      "recency_score": 26.0,
+      "age_minutes": 133.1,
       "newest_source_timestamp": 1797100266.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -184,8 +184,8 @@
       "opinion_detected": false,
       "advertising_detected": false,
       "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
       "members": [
         {
           "source": "tg_omsk_smi",
@@ -226,8 +226,8 @@
         "https://t.me/omskinform_news/19688"
       ],
       "prediction": {
-        "priority_score": 48.3,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "priority_score": 40.6,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
         "exclusion_reason": null,
@@ -263,7 +263,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 48.3,
+          "freshness": 26.0,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -280,15 +280,15 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 36.9,
+          "analyzer_score": 30.7,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
       },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
     }
   ],
-  "excluded_topics_count": 0
+  "excluded_topics_count": 1
 }
