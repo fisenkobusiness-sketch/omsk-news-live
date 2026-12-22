@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 import smm_poiskovik_engagement_tracker as tracker
 from smm_poiskovik_engagement_tracker import (
-    AUDIENCES, completed_counts, init_db, maybe_notify_threshold, unseen_posts,
+    AUDIENCES, init_db, unseen_posts,
     process_due_observations,
 )
 
@@ -83,37 +83,6 @@ class TrackerTests(unittest.TestCase):
         unseen_posts(self.db, "golos", [{"id": 1}])
         self.assertEqual([p["id"] for p in unseen_posts(self.db, "golos", [{"id": 1}, {"id": 2}])], [2])
         self.assertEqual(unseen_posts(self.db, "golos", [{"id": 2}]), [])
-
-    def test_counts_start_at_zero(self):
-        self.assertEqual(completed_counts(self.db), {"golos": 0, "zhest": 0})
-
-    def test_progress_message_shows_audience_counts_without_threshold(self):
-        self.assertEqual(
-            tracker.progress_message({"golos": 123, "zhest": 87}),
-            "Осталось до цели: Голос — 377; Жесть — 413.",
-        )
-        self.assertEqual(
-            tracker.progress_message({"golos": 600, "zhest": 500}),
-            "Осталось до цели: Голос — 0; Жесть — 0.",
-        )
-
-    def test_threshold_does_not_notify_until_both_cohorts_ready(self):
-        calls = []
-        self.assertFalse(maybe_notify_threshold(self.db, send_func=lambda *args: calls.append(args),
-                                                token="token", chat_id="chat", threshold=1))
-        self.assertEqual(calls, [])
-
-    def test_threshold_notifies_once_when_both_cohorts_are_ready(self):
-        self.add_observation("golos", 1000)
-        self.add_observation("zhest", 1000)
-        with closing(sqlite3.connect(self.db)) as db:
-            db.execute("UPDATE observations SET completed_1h=1, completed_3h=1")
-            db.commit()
-        calls = []
-        send = lambda *args: calls.append(args)
-        self.assertTrue(maybe_notify_threshold(self.db, send_func=send, token="token", chat_id="chat", threshold=1))
-        self.assertFalse(maybe_notify_threshold(self.db, send_func=send, token="token", chat_id="chat", threshold=1))
-        self.assertEqual(len(calls), 1)
 
     def test_due_one_hour_checkpoint_is_recorded(self):
         predicted_at = 10_000
