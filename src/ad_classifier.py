@@ -103,6 +103,13 @@ PROGRAM_EPISODE = re.compile(
     re.I,
 )
 PROGRAM_CTA = re.compile(r"\b(?:смотрите|посмотрите|смотреть)\b.{0,50}\b(?:выпуск\w*|эфир\w*|программ\w*)\b", re.I)
+CORPORATE_SUPPORT = re.compile(
+    r"\b(?:при|благодаря)\s+поддержк\w*\b.{0,100}\b"
+    r"(?:предприяти\w*|компани\w*|корпораци\w*|бренд\w*|завод\w*|холдинг\w*|банк\w*)\b",
+    re.I,
+)
+BRANDED_MEDIA = re.compile(r"\b(?:видеопроект\w*|спецпроект\w*|брендированн\w+\s+проект\w*|имиджев\w+\s+проект\w*)\b", re.I)
+POSITIVE_PR = re.compile(r"\b(?:меня\w*|преображ\w*|обновлени\w*|развити\w*|возможност\w*\s+для\s+развити\w*|культурн\w+\s+облик\w*)\b", re.I)
 GOVERNMENT = re.compile(r"\b(?:губернатор\w*|мэр\w*|правительств\w*|администраци\w*)\b", re.I)
 OFFICIAL_PRAISE = re.compile(r"\b(?:отметил\w*|подчеркнул\w*|высоко оценил\w*|похвалил\w*)\b", re.I)
 GOVERNMENT_SUPPORT = re.compile(r"\bпри поддержк\w*\b.{0,100}\b(?:правительств\w*|администраци\w*|мэри\w*)\b", re.I)
@@ -270,6 +277,11 @@ def _assessment(text: str) -> dict[str, Any]:
         and PROGRAM_EPISODE.search(text)
         and PROGRAM_CTA.search(text)
     )
+    corporate_advertorial = bool(
+        CORPORATE_SUPPORT.search(text)
+        and BRANDED_MEDIA.search(text)
+        and POSITIVE_PR.search(text)
+    )
     official_business_promo = bool(
         BUSINESS.search(text) and AWARD.search(text) and GOVERNMENT.search(text)
         and OFFICIAL_PRAISE.search(text) and GOVERNMENT_SUPPORT.search(text)
@@ -302,6 +314,9 @@ def _assessment(text: str) -> dict[str, Any]:
     if program_promo:
         score = max(score, 0.95)
         reasons.append("возрастная маркировка, выпуск/сезон и приглашение посмотреть")
+    if corporate_advertorial:
+        score = max(score, 0.92)
+        reasons.append("корпоративная поддержка сочетается с позитивным имиджевым видеопроектом")
     if official_business_promo:
         score = max(score, 0.92)
         reasons.append("бизнес-конкурс продвигается через поддержку и похвалу властей")
@@ -310,7 +325,7 @@ def _assessment(text: str) -> dict[str, Any]:
         reasons.append("предложение оператора связи с обещанием сохранить условия/номер")
     score = min(1.0, score)
     model_probability = _model_probability(text)
-    strong_signal_count = sum((explicit, offer, cta, provider, contact, commercial_copy, social_invite, program_promo, official_business_promo, telco_pitch))
+    strong_signal_count = sum((explicit, offer, cta, provider, contact, commercial_copy, social_invite, program_promo, corporate_advertorial, official_business_promo, telco_pitch))
     model_confirms = bool(
         model_probability is not None
         and model_probability >= MODEL_THRESHOLD

@@ -219,7 +219,8 @@ class EditorialRankingTests(unittest.TestCase):
             "text": "Пристройство кота Барсика, звоните 8 913 123-45-67",
             "source": "Житель Омска",
         })
-        self.assertEqual(result["content_type"], "help_request")
+        self.assertEqual(result["content_type"], "excluded_topic")
+        self.assertTrue(result["excluded_topic"])
         self.assertTrue(result["help_request"])
 
     def test_sports_interview_is_capped_below_priority_threshold(self):

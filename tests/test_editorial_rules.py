@@ -22,6 +22,15 @@ class EditorialRulesTests(unittest.TestCase):
         }
         self.assertTrue(is_promotional(topic))
 
+    def test_personal_achievement_is_not_filtered_as_corporate_promo(self):
+        topic = {
+            "text": (
+                "Омская школьница выиграла всероссийскую олимпиаду по математике. "
+                "Она готовилась к финалу несколько месяцев и рассказала о сложных заданиях."
+            )
+        }
+        self.assertFalse(is_promotional(topic))
+
     def test_ordinary_news_is_not_filtered_as_promo(self):
         self.assertFalse(is_promotional({"text": "В Омске на Тюменской столкнулись три автомобиля"}))
 
