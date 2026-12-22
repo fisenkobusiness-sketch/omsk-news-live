@@ -172,14 +172,41 @@ def train(db_path: Path = DB_PATH, model_path: Path | None = None, horizon: int 
     return {"trained": True, "samples": len(rows), "model_path": str(model_path)}
 
 
+_MODEL_CACHE: dict[Path, tuple[tuple[int, int] | None, dict | None]] = {}
+
+
+def _load_model(model_path: Path) -> dict | None:
+    """Load each model once until its file changes."""
+    model_path = Path(model_path)
+    try:
+        stat = model_path.stat()
+        fingerprint = (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        fingerprint = None
+
+    cached = _MODEL_CACHE.get(model_path)
+    if cached is not None and cached[0] == fingerprint:
+        return cached[1]
+
+    model = None
+    try:
+        parsed = json.loads(model_path.read_text(encoding="utf-8"))
+        if isinstance(parsed, dict):
+            model = parsed
+    except (OSError, ValueError, TypeError):
+        pass
+    _MODEL_CACHE[model_path] = (fingerprint, model)
+    return model
+
+
 def predict(features: list[float], model_path: Path | None = None, horizon: int = 3, audience: str | None = None):
     model_path = model_path or _model_path(horizon, audience)
+    model = _load_model(model_path)
     try:
-        model = json.loads(model_path.read_text(encoding="utf-8"))
-        if model.get("features") != list(FEATURES):
+        if model is None or model.get("features") != list(FEATURES):
             return None, 0, 1.0
         coeff = model["coefficients"]
         value = math.expm1(sum(c * x for c, x in zip(coeff, [1.0] + features)))
         return max(0.0, value), int(model["samples"]), float(model.get("score_scale", 1.0))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         return None, 0, 1.0
