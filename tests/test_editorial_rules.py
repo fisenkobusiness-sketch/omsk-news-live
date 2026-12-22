@@ -12,6 +12,16 @@ class EditorialRulesTests(unittest.TestCase):
         self.assertTrue(is_excluded_topic({"text": "В городе объявили воздушную тревогу"}))
         self.assertFalse(is_excluded_topic({"text": "В Омске столкнулись три автомобиля"}))
 
+    def test_news_roundup_with_region_and_day_is_excluded(self):
+        self.assertTrue(is_excluded_topic({
+            "text": "Главные новости Омска и области за день"
+        }))
+
+    def test_regular_local_news_is_not_excluded_as_a_digest(self):
+        self.assertFalse(is_excluded_topic({
+            "text": "В Омске открыли новый остановочный павильон"
+        }))
+
     def test_advertorial_corporate_video_is_filtered(self):
         topic = {
             "text": (
