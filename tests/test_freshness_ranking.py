@@ -221,7 +221,7 @@ class EditorialRankingTests(unittest.TestCase):
         })
         self.assertEqual(result["content_type"], "excluded_topic")
         self.assertTrue(result["excluded_topic"])
-        self.assertFalse(result["help_request"])
+        self.assertTrue(result["help_request"])
 
     def test_sports_interview_is_capped_below_priority_threshold(self):
         topic = make_topic(
