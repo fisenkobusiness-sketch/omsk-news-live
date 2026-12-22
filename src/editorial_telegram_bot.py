@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,8 @@ TOKEN_FILE = SECRETS / "telegram_bot_token.txt"
 CHAT_ID_FILE = SECRETS / "telegram_chat_id.txt"
 STATE_FILE = RUNTIME / "editorial_telegram_state.json"
 QUEUE_FILE = RUNTIME / "predictor_queue.json"
+DUPLICATE_AUDIT_FILE = RUNTIME / "duplicate_skips.jsonl"
+QUALITY_AUDIT_FILE = RUNTIME / "editorial_quality_audit.jsonl"
 POLL_TIMEOUT = 15
 MAX_INITIAL_TOPICS = 3
 OMSK_TZ = timezone(timedelta(hours=6), name="Asia/Omsk")
@@ -31,7 +34,10 @@ TELEGRAM_API = "https://api.telegram.org"
 
 sys.path.insert(0, str(ROOT / "src"))
 from live_monitor import get_github_token, github_request  # noqa: E402
-from editorial_rules import is_excluded_topic, is_promotional  # noqa: E402
+from editorial_rules import is_excluded_topic, is_promotional, sports_match_relation  # noqa: E402
+from analysis import similar as content_similar  # noqa: E402
+from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
+from editorial_quality import calculate_editorial_quality  # noqa: E402
 
 
 def read_secret(filename: str, env_name: str) -> str:
@@ -133,8 +139,11 @@ def source_for(topic: dict[str, Any]) -> tuple[str, str, str]:
 
 MIN_AUDIENCE_MODEL_SAMPLES = 30
 MAX_RANKED_CANDIDATES = 10
+MAX_NEW_TOPICS_PER_CYCLE = 3
+MIN_EDITORIAL_QUALITY_SCORE = 42.0
 RAPID_SPREAD_WINDOW_SECONDS = 30 * 60
 RAPID_SPREAD_MIN_SOURCES = 3
+MAX_SENT_STORY_HISTORY = 3000
 
 
 def audience_model_scores(topic: dict[str, Any]) -> dict[str, float]:
@@ -265,19 +274,121 @@ def audience_model_score(topic: dict[str, Any]) -> float | None:
     return max(scores.values()) if scores else None
 
 
+def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
+    prediction = topic.get("prediction") or {}
+    signals = prediction.get("signals") or {}
+    assessment = calculate_editorial_quality(
+        audience_model_score(topic),
+        prediction.get("priority_score"),
+        signals.get("event_impact"),
+    )
+    recent = recent_source_count(topic)
+    impact = float(signals.get("event_impact") or 0.0)
+    editorial = float(prediction.get("priority_score") or 0.0)
+    early_signal_override = (
+        recent >= RAPID_SPREAD_MIN_SOURCES
+        and impact >= 45.0
+        and editorial >= 60.0
+    )
+    assessment["recent_source_count"] = recent
+    assessment["early_signal_override"] = early_signal_override
+    assessment["eligible"] = (
+        assessment["score"] >= MIN_EDITORIAL_QUALITY_SCORE
+        or early_signal_override
+    )
+    if early_signal_override:
+        assessment["reason"] = "сильный сюжет быстро появился в нескольких источниках"
+    elif assessment["eligible"]:
+        assessment["reason"] = "достаточный прогноз аудитории и значимость события"
+    else:
+        assessment["reason"] = "слабый прогноз реакции и нет сильного раннего сигнала"
+    return assessment
+
+
+_QUALITY_AUDIT_KEYS: set[str] | None = None
+
+
+def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -> None:
+    """Record one compact decision per source and outcome for later review."""
+    global _QUALITY_AUDIT_KEYS
+    title = topic_title(topic)
+    _, _, url = source_for(topic)
+    identity = url or title.casefold()
+    if not identity:
+        return
+    decision = "selected" if assessment["eligible"] else "below_cutoff"
+    key = hashlib.sha256(f"{identity}:{decision}".encode("utf-8")).hexdigest()
+    if _QUALITY_AUDIT_KEYS is None:
+        keys: set[str] = set()
+        if QUALITY_AUDIT_FILE.exists():
+            try:
+                with QUALITY_AUDIT_FILE.open(encoding="utf-8") as handle:
+                    for line in handle:
+                        try:
+                            saved_key = json.loads(line).get("key")
+                            if saved_key:
+                                keys.add(saved_key)
+                        except json.JSONDecodeError:
+                            continue
+            except OSError:
+                pass
+        _QUALITY_AUDIT_KEYS = keys
+    if key in _QUALITY_AUDIT_KEYS:
+        return
+    _QUALITY_AUDIT_KEYS.add(key)
+    prediction = topic.get("prediction") or {}
+    entry = {
+        "key": key,
+        "recorded_at": datetime.now(OMSK_TZ).isoformat(timespec="seconds"),
+        "decision": decision,
+        "reason": assessment["reason"],
+        "title": title[:240],
+        "source_url": url,
+        "quality_score": assessment["score"],
+        "components": assessment["components"],
+        "early_signal_override": assessment["early_signal_override"],
+        "recent_source_count": assessment["recent_source_count"],
+        "priority_score": prediction.get("priority_score"),
+        "event_class": prediction.get("event_class"),
+    }
+    try:
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        with QUALITY_AUDIT_FILE.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
-    topics = [topic for topic in queue.get("topics", []) if is_actionable(topic)]
+    topics = []
+    for topic in queue.get("topics", []):
+        if not is_actionable(topic):
+            continue
+        assessment = editorial_quality(topic)
+        audit_editorial_quality(topic, assessment)
+        if assessment["eligible"]:
+            topics.append(topic)
     topics.sort(
         key=lambda item: (
-            recent_source_count(item) >= RAPID_SPREAD_MIN_SOURCES,
-            recent_source_count(item),
-            int((item.get("prediction") or {}).get("cross_source_count") or 0),
+            editorial_quality(item)["score"],
             audience_model_score(item) or 0.0,
+            float(((item.get("prediction") or {}).get("signals") or {}).get("event_impact") or 0),
             float((item.get("prediction") or {}).get("priority_score") or 0),
+            recent_source_count(item),
         ),
         reverse=True,
     )
-    return topics[:MAX_RANKED_CANDIDATES]
+    unique_topics: list[dict[str, Any]] = []
+    unique_stories: list[dict[str, str]] = []
+    for topic in topics:
+        story = story_record_for_topic(topic)
+        if any(is_duplicate_story(story, prior) for prior in unique_stories):
+            continue
+        unique_topics.append(topic)
+        unique_stories.append(story)
+        if len(unique_topics) >= MAX_RANKED_CANDIDATES:
+            break
+    return unique_topics
 
 
 def clean_editorial_text(value: str) -> str:
@@ -308,68 +419,106 @@ def display_source_name(value: str) -> str:
     return name or "Источник"
 
 
-STORY_STOPWORDS = {
-    "омск", "област", "регион", "город", "район", "новост", "публикац",
-    "информац", "источник", "сообщ", "заяв", "канал", "виде", "ролик",
-    "сайт", "редакц", "сегодня", "вчера", "сейчас", "полици", "следств",
-    "данн", "автор", "человек", "мужчин", "женщин", "котор", "сам",
-}
-STORY_SUFFIXES = tuple(sorted(
-    (
-        "иями", "ями", "ами", "ирует", "ировать", "оваться",
-        "ого", "его", "ому", "ему", "ыми", "ими", "ая", "яя", "ое", "ее",
-        "ые", "ие", "ую", "юю", "ов", "ев", "ей", "ам", "ям", "ах", "ях",
-        "ом", "ем", "ой", "ий", "ый", "а", "я", "ы", "и", "е", "у", "ю",
-        "ь", "й", "ся", "сь", "ет", "ит", "ют", "ут", "ят", "ать", "ить",
-        "ять", "ешь", "ишь", "лся", "лась", "лись", "ясь",
-    ),
-    key=len,
-    reverse=True,
-))
-
-
-def story_terms(value: str) -> set[str]:
-    value = clean_editorial_text(value).casefold().replace("ё", "е")
-    terms = set()
-    for word in re.findall(r"[a-zа-я0-9]+", value):
-        if word.isdigit():
-            continue
-        term = word
-        for suffix in STORY_SUFFIXES:
-            if term.endswith(suffix) and len(term) - len(suffix) >= 4:
-                term = term[:-len(suffix)]
-                break
-        if len(term) >= 4 and term not in STORY_STOPWORDS:
-            terms.add(term)
-    return terms
-
-
 def story_record_for_topic(topic: dict[str, Any]) -> dict[str, str]:
-    source_text, _, _ = source_for(topic)
+    source_text, _, source_url = source_for(topic)
     return {
         "title": clean_editorial_text(topic_title(topic)),
         "story_text": clean_editorial_text(source_text)[:900],
+        "source_url": source_url,
     }
 
 
-def same_story(left: dict[str, Any], right: dict[str, Any]) -> bool:
-    left_title = story_terms(str(left.get("title") or ""))
-    right_title = story_terms(str(right.get("title") or ""))
-    left_text = story_terms(
-        str(left.get("title") or "") + " " + str(left.get("story_text") or "")
+def is_duplicate_story(
+    left: dict[str, Any], right: dict[str, Any]
+) -> str:
+    """Explain why two offline event records describe the same story."""
+    left_text = " ".join(
+        f"{left.get('title') or ''} {left.get('story_text') or ''}".split()
     )
-    right_text = story_terms(
-        str(right.get("title") or "") + " " + str(right.get("story_text") or "")
+    right_text = " ".join(
+        f"{right.get('title') or ''} {right.get('story_text') or ''}".split()
     )
+    if not left_text or not right_text:
+        return ""
 
-    def title_matches_story(title_terms: set[str], story_terms_set: set[str]) -> bool:
-        shared = title_terms & story_terms_set
-        return len(shared) >= 3 and len(shared) / max(1, len(title_terms)) >= 0.4
+    sports_relation = sports_match_relation(left.get("title"), right.get("title"))
+    if sports_relation is False:
+        return ""
+    if sports_relation is True:
+        return "Совпали команды и счёт матча."
 
-    return (
-        title_matches_story(left_title, right_text)
-        or title_matches_story(right_title, left_text)
-    )
+    # Allow a materially new stage of the same story through. For example,
+    # an initial incident report and a later court sentence are separate news.
+    left_updates = follow_up_markers(left_text)
+    right_updates = follow_up_markers(right_text)
+    left_stage = max((FOLLOW_UP_ORDER[stage] for stage in left_updates), default=0)
+    right_stage = max((FOLLOW_UP_ORDER[stage] for stage in right_updates), default=0)
+    if left_stage > right_stage:
+        return ""
+
+    # Use the same conservative local content matcher as the collector. A
+    # looser title-to-body word overlap caused unrelated stories to disappear.
+    if content_similar(left_text, right_text):
+        return "Совпали ключевые признаки события в локальном анализе."
+    return ""
+
+
+FOLLOW_UP_MARKERS = {
+    "расследование": (
+        "возбудили уголовное дело", "начали расследован", "задерж",
+        "предъявили обвинен", "объявили в розыск", "арестова",
+    ),
+    "развязка": (
+        "нашли пропав", "спасли", "ликвидировали пожар",
+        "восстановили подачу", "возобновили движение",
+    ),
+    "суд": (
+        "приговор", "назначили наказан", "осужден",
+    ),
+}
+FOLLOW_UP_ORDER = {"расследование": 1, "развязка": 2, "суд": 3}
+
+
+def follow_up_markers(value: str) -> set[str]:
+    text = " ".join(str(value or "").casefold().replace("ё", "е").split())
+    return {
+        stage
+        for stage, phrases in FOLLOW_UP_MARKERS.items()
+        if any(phrase in text for phrase in phrases)
+    }
+
+
+def record_duplicate_skip(
+    state: dict[str, Any],
+    candidate: dict[str, Any],
+    matched: dict[str, Any],
+    reason: str,
+) -> None:
+    """Keep a small local audit trail so false matches can be reviewed later."""
+    _, _, url = source_for(candidate)
+    source_text, source_name, _ = source_for(candidate)
+    title = topic_title(candidate) or source_text[:160]
+    key_source = url or f"{title.casefold()}|{source_text.casefold()}"
+    key = hashlib.sha256(key_source.encode("utf-8")).hexdigest()
+    seen = state.setdefault("logged_duplicate_keys", [])
+    if key in seen:
+        return
+
+    entry = {
+        "recorded_at": datetime.now(OMSK_TZ).isoformat(),
+        "title": clean_editorial_text(title),
+        "source": source_name,
+        "source_url": url,
+        "matched_title": clean_editorial_text(str(matched.get("title") or "")),
+        "matched_url": str(matched.get("source_url") or ""),
+        "reason": reason,
+    }
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    with DUPLICATE_AUDIT_FILE.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    seen.append(key)
+    state["logged_duplicate_keys"] = seen[-3000:]
+    save_state(state)
 
 
 def first_sentence(value: str) -> str:
@@ -415,6 +564,7 @@ def initial_state() -> dict[str, Any]:
         "sent_topic_keys": [],
         "sent_member_keys": [],
         "sent_story_texts": [],
+        "logged_duplicate_keys": [],
         "message_topics": {},
     }
 
@@ -427,6 +577,9 @@ def migrate_state(state: Any) -> dict[str, Any]:
     state.setdefault("offset", None)
     state.setdefault("sent_topic_keys", [])
     state.setdefault("sent_member_keys", [])
+    if not isinstance(state.get("logged_duplicate_keys"), list):
+        state["logged_duplicate_keys"] = []
+    state["logged_duplicate_keys"] = state["logged_duplicate_keys"][-3000:]
     if not isinstance(state.get("message_topics"), dict):
         state["message_topics"] = {}
     if not isinstance(state.get("sent_story_texts"), list):
@@ -439,12 +592,14 @@ def migrate_state(state: Any) -> dict[str, Any]:
         state["sent_story_texts"] = [
             item for item in state["sent_story_texts"] if isinstance(item, dict)
         ]
+    for item in state["sent_story_texts"]:
+        item.setdefault("recorded_at", state.get("date") or current_date())
+    state["sent_story_texts"] = state["sent_story_texts"][-MAX_SENT_STORY_HISTORY:]
     if state["date"] != current_date():
         state["date"] = current_date()
         state["initialized"] = False
         state["sent_topic_keys"] = []
         state["sent_member_keys"] = []
-        state["sent_story_texts"] = []
     return state
 
 
@@ -462,8 +617,14 @@ def send_candidate(token: str, chat_id: str, topic: dict[str, Any], rank: int, s
     state["sent_topic_keys"].append(metadata["topic_key"])
     state["sent_member_keys"].extend(metadata["member_keys"])
     state["sent_story_texts"].append(
-        {"title": metadata["title"], "story_text": metadata["story_text"]}
+        {
+            "title": metadata["title"],
+            "story_text": metadata["story_text"],
+            "source_url": metadata["source_url"],
+            "recorded_at": datetime.now(OMSK_TZ).isoformat(),
+        }
     )
+    state["sent_story_texts"] = state["sent_story_texts"][-MAX_SENT_STORY_HISTORY:]
     save_state(state)
     return True
 
@@ -486,7 +647,10 @@ def load_published_records() -> list[dict[str, Any]]:
         return []
 
 
-def already_in_registry(topic: dict[str, Any], records: list[dict[str, Any]]) -> bool:
+def find_duplicate_in_registry(
+    topic: dict[str, Any],
+    records: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str] | None:
     story = story_record_for_topic(topic)
     _, _, source_url = source_for(topic)
     topic_urls = {source_url} if source_url else set()
@@ -498,14 +662,15 @@ def already_in_registry(topic: dict[str, Any], records: list[dict[str, Any]]) ->
     for record in records:
         record_url = str(record.get("source_url") or "").strip()
         if record_url and record_url in topic_urls:
-            return True
+            return record, "Совпала ссылка на исходную публикацию."
         recorded_story = {
             "title": str(record.get("title") or ""),
             "story_text": str(record.get("story_text") or ""),
         }
-        if same_story(story, recorded_story):
-            return True
-    return False
+        reason = is_duplicate_story(story, recorded_story)
+        if reason:
+            return record, reason
+    return None
 
 
 def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
@@ -520,7 +685,9 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
     seen_stories = list(state["sent_story_texts"])
     fresh = []
     for topic in topics:
-        if already_in_registry(topic, published_records):
+        registry_match = find_duplicate_in_registry(topic, published_records)
+        if registry_match:
+            record_duplicate_skip(state, topic, registry_match[0], registry_match[1])
             continue
         key, members = topic_keys(topic)
         if not key or key in seen_topics or members.intersection(seen_members):
@@ -528,7 +695,18 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
         if not source_for(topic)[2]:
             continue
         story = story_record_for_topic(topic)
-        if any(same_story(story, previous) for previous in seen_stories):
+        previous_match = next(
+            (
+                (previous, reason)
+                for previous in seen_stories
+                if (reason := is_duplicate_story(story, previous))
+            ),
+            None,
+        )
+        if previous_match:
+            record_duplicate_skip(
+                state, topic, previous_match[0], previous_match[1]
+            )
             continue
         fresh.append(topic)
         seen_stories.append(story)
@@ -549,12 +727,15 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
             if key:
                 state["sent_topic_keys"].append(key)
             state["sent_member_keys"].extend(members)
-            state["sent_story_texts"].append(story_record_for_topic(topic))
+            deferred_story = story_record_for_topic(topic)
+            deferred_story["recorded_at"] = datetime.now(OMSK_TZ).isoformat()
+            state["sent_story_texts"].append(deferred_story)
+        state["sent_story_texts"] = state["sent_story_texts"][-MAX_SENT_STORY_HISTORY:]
         state["initialized"] = True
         save_state(state)
         return
 
-    for topic in fresh:
+    for topic in fresh[:MAX_NEW_TOPICS_PER_CYCLE]:
         key, _ = topic_keys(topic)
         rank = next((i for i, item in enumerate(topics, 1) if topic_keys(item)[0] == key), 0)
         if not send_candidate(token, chat_id, topic, rank or 1, state):
@@ -578,7 +759,11 @@ def rejection_reply_title(metadata: dict[str, Any]) -> str:
 
 
 def append_topic_status(
-    metadata: dict[str, Any], status: str, symbol: str
+    metadata: dict[str, Any],
+    status: str,
+    symbol: str,
+    *,
+    ad_label: bool | None = None,
 ) -> bool:
     title = str(metadata.get("title") or "").strip()
     if not title:
@@ -613,17 +798,20 @@ def append_topic_status(
             if story_text:
                 existing["story_text"] = story_text
             existing["note"] = note
+            if ad_label is not None:
+                existing["ad_label"] = ad_label
         else:
-            topics.append(
-                {
-                    "title": title,
-                    "status": status,
-                    "category": str(metadata.get("category") or ""),
-                    "source_url": url,
-                    "story_text": clean_editorial_text(str(metadata.get("story_text") or ""))[:900],
-                    "note": note,
-                }
-            )
+            new_record = {
+                "title": title,
+                "status": status,
+                "category": str(metadata.get("category") or ""),
+                "source_url": url,
+                "story_text": clean_editorial_text(str(metadata.get("story_text") or ""))[:900],
+                "note": note,
+            }
+            if ad_label is not None:
+                new_record["ad_label"] = ad_label
+            topics.append(new_record)
         payload = {
             "message": f"Record {status} topic: {title[:60]}",
             "content": base64.b64encode(
@@ -634,6 +822,16 @@ def append_topic_status(
         }
         try:
             github_request("PUT", f"/contents/{PUBLISHED_PATH}", token, payload)
+            if ad_label is not None:
+                try:
+                    record_ad_feedback(
+                        f"{title} {metadata.get('story_text') or ''}",
+                        int(ad_label),
+                        source_url=url,
+                        title=title,
+                    )
+                except OSError as exc:
+                    print(f"[Telegram bot] Не удалось сохранить метку рекламы локально: {exc}", flush=True)
             return not bool(existing)
         except RuntimeError as exc:
             if attempt == 0 and "GitHub API 409" in str(exc):
@@ -643,11 +841,14 @@ def append_topic_status(
 
 
 def append_published_topic(metadata: dict[str, Any]) -> bool:
-    return append_topic_status(metadata, "published", "+")
+    return append_topic_status(metadata, "published", "+", ad_label=False)
 
 
-def append_rejected_topic(metadata: dict[str, Any]) -> bool:
-    return append_topic_status(metadata, "rejected", "-")
+def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> bool:
+    return append_topic_status(
+        metadata, "rejected", "-реклама" if is_ad else "-",
+        ad_label=True if is_ad else None,
+    )
 
 
 def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[str, Any]) -> bool:
@@ -670,7 +871,8 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
         return True
     if incoming_chat_id != chat_id:
         return True
-    if text not in {"+", "-"}:
+    ad_rejection = text.casefold() in {"-реклама", "- реклама"}
+    if text not in {"+", "-"} and not ad_rejection:
         return True
     reply = message.get("reply_to_message") or {}
     message_key = f"{incoming_chat_id}:{reply.get('message_id') or ''}"
@@ -679,8 +881,8 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
         send_message(
             token,
             chat_id,
-            "Чтобы отметить тему, ответь «+» (опубликовано) или «-» (rejected) "
-            "реплаем на сообщение бота с этой темой.",
+            "Ответь реплаем на тему: «+» — опубликовано, «-» — rejected, "
+            "«-реклама» — отметить как рекламу и помочь фильтру обучаться.",
         )
         return True
 
@@ -707,21 +909,28 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
     if metadata.get("published"):
         send_message(token, chat_id, "Эта тема уже отмечена опубликованной.")
         return True
-    if metadata.get("rejected"):
+    if metadata.get("rejected") and not (ad_rejection and metadata.get("ad_label") is not True):
         send_message(token, chat_id, "✅ Эта тема уже отмечена как rejected.")
         return True
     try:
-        created = append_rejected_topic(metadata)
+        created = append_rejected_topic(metadata, is_ad=ad_rejection)
     except Exception as exc:
         send_message(token, chat_id, f"Не удалось обновить реестр: {str(exc)[:300]}")
         return False
     metadata["rejected"] = True
+    if ad_rejection:
+        metadata["ad_label"] = True
     save_state(state)
     status = "добавил" if created else "обновил"
     send_message(
         token,
         chat_id,
-        f"🚫 Отметил как rejected и {status} в реестр:\n{rejection_reply_title(metadata)}",
+        (
+            f"🚫 Отметил как рекламу, сохранил метку для обучения фильтра и {status} в реестр:\n"
+            f"{rejection_reply_title(metadata)}"
+            if ad_rejection
+            else f"🚫 Отметил как rejected и {status} в реестр:\n{rejection_reply_title(metadata)}"
+        ),
     )
     return True
 
@@ -752,6 +961,7 @@ def main() -> int:
     state = migrate_state(load_json(STATE_FILE, initial_state()))
     save_state(state)
     print("Telegram-бот редакционных тем запущен.", flush=True)
+    print("Проверка повторов работает локально, без внешнего API.", flush=True)
     while True:
         try:
             state = migrate_state(load_json(STATE_FILE, state))

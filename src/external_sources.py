@@ -40,7 +40,6 @@ DEFAULT_TELEGRAM_CHANNELS = {
     'chp_55': 'ЧП Омск',
     'zhest_omsk_55': 'Жесть Омск',
     'region_omsk55': 'Омск | Регион-55',
-    'omsks': 'Омск сегодня',
     'aomsk': 'Аварийный Омск',
     'ghest_omsk': 'Я в шоке. Омск',
     'moiiomsk': 'Мой Омск',

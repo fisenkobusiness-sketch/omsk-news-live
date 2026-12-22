@@ -30,7 +30,9 @@ def console_print(message):
 INPUT = "runtime/editor_queue.json"
 OUTPUT = "runtime/predictor_queue.json"
 
-from editorial_rules import is_excluded_topic, is_promotional, is_low_priority_lifestyle, clean_legacy_metadata, topic_text
+from editorial_rules import is_excluded_topic, is_pet_adoption_request, is_promotional, is_low_priority_lifestyle, clean_legacy_metadata, topic_text, sports_match_relation
+from analysis import similar as content_similar
+from editorial_quality import calculate_editorial_quality
 
 def clamp(x, a=0, b=100):
     return max(a, min(b, x))
@@ -167,6 +169,8 @@ def predict(t):
     text = topic_text(t)
     content_type = t.get("content_type", "")
     status = t.get("status", "")
+    if is_pet_adoption_request(t):
+        return rejected("pet_adoption_request", "⛔ ИСКЛЮЧЕНО: ПРИСТРОЙ ЖИВОТНЫХ")
     if has_excluded_topic(t) or t.get("excluded_topic"):
         return rejected("excluded_topic", "⛔ ИСКЛЮЧЕНО: ЗАПРЕЩЁННАЯ ТЕМА")
     if has_promo_pattern(t):
@@ -286,6 +290,15 @@ def predict(t):
         # Shadow mode: collect model predictions for evaluation without changing
         # editorial decisions until the holdout results are stable by audience.
 
+    audience_quality_score = max(
+        (value["priority_score"] for value in audience_predictions.values()
+         if value["priority_score"] is not None),
+        default=None,
+    )
+    quality_assessment = calculate_editorial_quality(
+        audience_quality_score, score, event_impact
+    )
+
     if score >= 70:
         label = "🟢 ВЫСОКИЙ ПРИОРИТЕТ"
     elif score >= 45:
@@ -312,6 +325,8 @@ def predict(t):
         "predicted_engagement_1h": round(predicted_engagement_1h, 6) if predicted_engagement_1h is not None else None,
         "predicted_engagement_3h": round(predicted_engagement_3h, 6) if predicted_engagement_3h is not None else None,
         "audience_model_predictions": audience_predictions,
+        "editorial_quality_score": quality_assessment["score"],
+        "editorial_quality_components": quality_assessment["components"],
         "event_class": event_class,
         "complaint_signal": is_complaint,
         "complaint_viral_signal": complaint_is_viral,
@@ -460,7 +475,28 @@ def console_ml_candidates(topics):
         ),
         reverse=True,
     )
-    return candidates[:MAX_CONSOLE_CANDIDATES]
+    unique = []
+    for candidate in candidates:
+        topic = candidate[0]
+        title = str(topic.get("text") or "").splitlines()[0]
+        duplicate = False
+        for previous in unique:
+            previous_topic = previous[0]
+            previous_title = str(previous_topic.get("text") or "").splitlines()[0]
+            match_relation = sports_match_relation(title, previous_title)
+            if match_relation is True:
+                duplicate = True
+                break
+            if match_relation is None and content_similar(
+                topic_text(topic), topic_text(previous_topic)
+            ):
+                duplicate = True
+                break
+        if not duplicate:
+            unique.append(candidate)
+            if len(unique) >= MAX_CONSOLE_CANDIDATES:
+                break
+    return unique
 
 
 def main():

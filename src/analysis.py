@@ -142,7 +142,7 @@ def classify(p):
     nonlocal_hit=has(t,NONLOCAL); omsk_hit=has(t,OMSK)
     explicit_omsk=omsk_hit and nonlocal_hit
     excluded=excluded_topic(t)
-    ad=promotional_ad(t); opinion=has(t,OPINION)
+    ad=promotional_ad(p); opinion=has(t,OPINION)
     # Pet adoption classifieds with a contact phone are not news.
     phone_contact = bool(re.search(r"(?:\+?7|8)?\s*\(?\d{3}\)?[\s-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}", t))
     animal_listing = bool(re.search(r"(?:пристро\w*|отда\w*\s+(?:в\s+добрые\s+руки|кот\w*|кош\w*|животн\w*)|ищ\w*\s+дом|забрать\s+домой|кот\w*\s+барсик)", t, re.I))
