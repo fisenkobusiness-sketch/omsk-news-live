@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T01:29:48+06:00",
+  "generated_at": "2026-12-23T01:50:01+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,128 @@
   },
   "topics": [
     {
-      "score": 45.7,
+      "score": 54.0,
+      "base_score": 36.9,
+      "recency_score": 97.8,
+      "age_minutes": 4.0,
+      "newest_source_timestamp": 1797968763.0,
+      "viral_score": 9.8,
+      "editorial_score": 63.9,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "tg_omskinform_news",
+          "id": 19848,
+          "source_name": "Омск-информ",
+          "source_type": "telegram",
+          "timestamp": 1797968763,
+          "date": "2026-12-23 01:46:03",
+          "text": "В Омске подростки с петардами спалили часть хоккейной коробки\n\nВ пристройке к хоккейной коробке на улице 27-й Северной в Омске произошел пожар. По утверждению автора поста в соцсетях, к нему причастны малолетние хулиганы.\n\nСначала, в 17:14, неизвестные взрывали мусорки. Спустя пять минут пиротехника была заброшена в пристройку хоккейной коробки, а в 17:23 там началось возгорание. Официальных комментариев о случившемся пока не поступало.\n\nОригинал статьи\n\nЕщё читают в Омске:\nБывший вице-мэр Омска снова занял пост в облправительстве",
+          "url": "https://t.me/omskinform_news/19848",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "В Омске подростки с петардами спалили часть хоккейной коробки\n\nВ пристройке к хоккейной коробке на улице 27-й Северной в Омске произошел пожар. По утверждению автора поста в соцсетях, к нему причастны малолетние хулиганы.\n\nСначала, в 17:14, неизвестные взрывали мусорки. Спустя пять минут пиротехника была заброшена в пристройку хоккейной коробки, а в 17:23 там началось возгорание. Официальных комментариев о случившемся пока не поступало.\n\nОригинал статьи\n\nЕщё читают в Омске:\nБывший вице-мэр Омска снова занял пост в облправительстве",
+      "primary_source": "tg_omskinform_news",
+      "primary_url": "https://t.me/omskinform_news/19848",
+      "source_urls": [
+        "https://t.me/omskinform_news/19848"
+      ],
+      "prediction": {
+        "priority_score": 76.5,
+        "prediction": "🟢 ВЫСОКИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 29.6,
+        "training_samples_1h": 926,
+        "training_samples_3h": 862,
+        "predicted_engagement_1h": 0.003842,
+        "predicted_engagement_3h": 0.005717,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.006516,
+            "engagement_3h": 0.009937,
+            "priority_score": 44.9,
+            "training_samples_1h": 449,
+            "training_samples_3h": 419
+          },
+          "zhest": {
+            "engagement_1h": 0.002826,
+            "engagement_3h": 0.002481,
+            "priority_score": 14.3,
+            "training_samples_1h": 477,
+            "training_samples_3h": 443
+          }
+        },
+        "editorial_quality_score": 60.3,
+        "editorial_quality_components": {
+          "audience_model": 44.9,
+          "event_impact": 75.0,
+          "editorial_priority": 76.5
+        },
+        "event_class": "fire_or_emergency",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 97.8,
+          "local_relevance": 80.0,
+          "event_impact": 75.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 54.0,
+          "viral_score": 9.8,
+          "editorial_score": 63.9
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 42.6,
       "base_score": 32.5,
-      "recency_score": 79.8,
-      "age_minutes": 36.3,
+      "recency_score": 68.6,
+      "age_minutes": 56.6,
       "newest_source_timestamp": 1797965608.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -98,8 +216,8 @@
         "https://vk.ru/wall-105035379_3376516"
       ],
       "prediction": {
-        "priority_score": 70.3,
-        "prediction": "🟢 ВЫСОКИЙ ПРИОРИТЕТ",
+        "priority_score": 66.4,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
         "exclusion_reason": null,
@@ -126,11 +244,11 @@
             "training_samples_3h": 443
           }
         },
-        "editorial_quality_score": 65.1,
+        "editorial_quality_score": 64.1,
         "editorial_quality_components": {
           "audience_model": 57.5,
           "event_impact": 75.0,
-          "editorial_priority": 70.3
+          "editorial_priority": 66.4
         },
         "event_class": "fire_or_emergency",
         "complaint_signal": false,
@@ -141,7 +259,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 79.8,
+          "freshness": 68.6,
           "local_relevance": 80.0,
           "event_impact": 75.0,
           "reach": null,
@@ -158,7 +276,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 45.7,
+          "analyzer_score": 42.6,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -168,10 +286,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 34.0,
+      "score": 30.8,
       "base_score": 9.0,
-      "recency_score": 98.3,
-      "age_minutes": 3.1,
+      "recency_score": 87.0,
+      "age_minutes": 23.3,
       "newest_source_timestamp": 1797967602.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -232,7 +350,7 @@
         "https://vk.ru/wall-80052011_4996476"
       ],
       "prediction": {
-        "priority_score": 51.8,
+        "priority_score": 47.9,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -260,11 +378,11 @@
             "training_samples_3h": 443
           }
         },
-        "editorial_quality_score": 43.8,
+        "editorial_quality_score": 42.9,
         "editorial_quality_components": {
           "audience_model": 51.8,
           "event_impact": 20.0,
-          "editorial_priority": 51.8
+          "editorial_priority": 47.9
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -275,7 +393,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 98.3,
+          "freshness": 87.0,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -292,7 +410,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 34.0,
+          "analyzer_score": 30.8,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -302,10 +420,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 42.3,
+      "score": 39.1,
       "base_score": 32.5,
-      "recency_score": 67.4,
-      "age_minutes": 58.8,
+      "recency_score": 56.1,
+      "age_minutes": 79.0,
       "newest_source_timestamp": 1797964263.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -350,7 +468,7 @@
         "https://t.me/omskinform_news/19847"
       ],
       "prediction": {
-        "priority_score": 50.8,
+        "priority_score": 46.9,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -378,11 +496,11 @@
             "training_samples_3h": 443
           }
         },
-        "editorial_quality_score": 28.8,
+        "editorial_quality_score": 27.8,
         "editorial_quality_components": {
           "audience_model": 22.1,
           "event_impact": 20.0,
-          "editorial_priority": 50.8
+          "editorial_priority": 46.9
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -393,7 +511,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 67.4,
+          "freshness": 56.1,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -410,7 +528,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 42.3,
+          "analyzer_score": 39.1,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -420,10 +538,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 22.0,
+      "score": 18.8,
       "base_score": 9.0,
-      "recency_score": 55.3,
-      "age_minutes": 80.4,
+      "recency_score": 44.1,
+      "age_minutes": 100.7,
       "newest_source_timestamp": 1797962962.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -500,7 +618,7 @@
         "https://vk.ru/wall-121618691_687139"
       ],
       "prediction": {
-        "priority_score": 39.4,
+        "priority_score": 35.5,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -528,11 +646,11 @@
             "training_samples_3h": 443
           }
         },
-        "editorial_quality_score": 45.7,
+        "editorial_quality_score": 44.7,
         "editorial_quality_components": {
           "audience_model": 61.7,
           "event_impact": 20.0,
-          "editorial_priority": 39.4
+          "editorial_priority": 35.5
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -543,7 +661,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 55.3,
+          "freshness": 44.1,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -560,7 +678,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 22.0,
+          "analyzer_score": 18.8,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
