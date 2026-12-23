@@ -710,18 +710,41 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
         if "vk:user-token" not in _warned:
             print("[Inbox VK] Не настроен пользовательский токен .secrets/vk_inbox_user_token.txt.", flush=True)
             _warned.add("vk:user-token")
-        return
-    for group_key, config in VK_GROUPS.items():
-        group_state = _vk_group_state(state, group_key)
-        warning_key = f"vk:group-token:{group_key}"
-        group_token = _secret(config["token_file"], config["env"])
-        try:
-            group_id = _vk_group_id(
-                vk_user_token, state, group_key, config["screen_name"], group_state
-            )
-            if group_token:
-                _poll_vk_messages(
-                    group_token,
+    else:
+        for group_key, config in VK_GROUPS.items():
+            group_state = _vk_group_state(state, group_key)
+            warning_key = f"vk:group-token:{group_key}"
+            group_token = _secret(config["token_file"], config["env"])
+            try:
+                group_id = _vk_group_id(
+                    vk_user_token, state, group_key, config["screen_name"], group_state
+                )
+                if group_token:
+                    _poll_vk_messages(
+                        group_token,
+                        group_id,
+                        telegram_token,
+                        telegram_chat_id,
+                        state,
+                        group_key,
+                        config["label"],
+                        group_state,
+                    )
+                    if warning_key not in _warned:
+                        print(
+                            f"[Inbox VK] Личные сообщения подключены: {config['label']}.",
+                            flush=True,
+                        )
+                        _warned.add(warning_key)
+                elif warning_key not in _warned:
+                    print(
+                        f"[Inbox VK] {config['label']}: настройте .secrets/{config['token_file']} "
+                        "для чтения личных сообщений.",
+                        flush=True,
+                    )
+                    _warned.add(warning_key)
+                _poll_vk_suggestions(
+                    vk_user_token,
                     group_id,
                     telegram_token,
                     telegram_chat_id,
@@ -730,34 +753,11 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
                     config["label"],
                     group_state,
                 )
-                if warning_key not in _warned:
-                    print(
-                        f"[Inbox VK] Личные сообщения подключены: {config['label']}.",
-                        flush=True,
-                    )
-                    _warned.add(warning_key)
-            elif warning_key not in _warned:
+            except Exception as exc:
                 print(
-                    f"[Inbox VK] {config['label']}: настройте .secrets/{config['token_file']} "
-                    "для чтения личных сообщений.",
+                    f"[Inbox VK · {config['label']}] Не удалось получить новые обращения: {exc}",
                     flush=True,
                 )
-                _warned.add(warning_key)
-            _poll_vk_suggestions(
-                vk_user_token,
-                group_id,
-                telegram_token,
-                telegram_chat_id,
-                state,
-                group_key,
-                config["label"],
-                group_state,
-            )
-        except Exception as exc:
-            print(
-                f"[Inbox VK · {config['label']}] Не удалось получить новые обращения: {exc}",
-                flush=True,
-            )
     for group_key, config in OK_GROUPS.items():
         warning_key = f"ok:{group_key}"
         ok_token = _secret(config["token_file"], config["env"])
