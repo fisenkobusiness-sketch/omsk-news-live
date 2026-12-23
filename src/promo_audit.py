@@ -174,6 +174,7 @@ def _scan_vk(state: dict[str, Any], errors: list[str]) -> None:
             cursor = int(state["cursors"]["vk"].get(screen_name, 0) or 0)
             newest_id = cursor
             offset = 0
+            seen_pages: set[tuple[str, str]] = set()
             while True:
                 result = _vk_call(
                     token, "wall.get", owner_id=owner_id, count=PAGE_SIZE,
@@ -182,6 +183,10 @@ def _scan_vk(state: dict[str, Any], errors: list[str]) -> None:
                 posts = result.get("items", []) if isinstance(result, dict) else []
                 if not posts:
                     break
+                page_marker = (str(posts[0].get("id") or ""), str(posts[-1].get("id") or ""))
+                if page_marker in seen_pages:
+                    raise RuntimeError("wall.get повторил страницу; остановил обход")
+                seen_pages.add(page_marker)
                 reached_cursor = False
                 for post in posts:
                     post_id = int(post.get("id") or 0)
@@ -345,6 +350,7 @@ def _scan_ok(state: dict[str, Any], errors: list[str]) -> None:
             cursor = int(state["cursors"]["ok"].get(short_name, 0) or 0)
             newest_id = cursor
             offset = 0
+            seen_pages: set[tuple[str, str]] = set()
             while True:
                 payload = _ok_signed_call(
                     application_key, application_secret, token,
@@ -359,6 +365,14 @@ def _scan_ok(state: dict[str, Any], errors: list[str]) -> None:
                             "(старый метод может быть недоступен)."
                         )
                     break
+                page_marker = (
+                    str(topics[0].get("topic_id") or topics[0].get("topicId") or topics[0].get("id") or ""),
+                    str(topics[-1].get("topic_id") or topics[-1].get("topicId") or topics[-1].get("id") or ""),
+                )
+                if page_marker in seen_pages:
+                    errors.append(f"OK · {label}: старый метод повторил страницу; остановил обход.")
+                    break
+                seen_pages.add(page_marker)
                 reached_cursor = False
                 for topic in topics:
                     raw_id = topic.get("delete_id") or topic.get("topic_id") or topic.get("topicId") or topic.get("id")
