@@ -38,6 +38,7 @@ from editorial_rules import is_excluded_topic, is_promotional, sports_match_rela
 from analysis import similar as content_similar  # noqa: E402
 from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality  # noqa: E402
+from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
 
 
 def read_secret(filename: str, env_name: str) -> str:
@@ -852,6 +853,19 @@ def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> b
 
 
 def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[str, Any]) -> bool:
+    callback = update.get("callback_query") or {}
+    if callback:
+        callback_message = callback.get("message") or {}
+        callback_chat = callback_message.get("chat") or {}
+        if str(callback_chat.get("id") or "") != str(chat_id):
+            return True
+        try:
+            if handle_inbox_callback(update, token):
+                return True
+        except Exception as exc:
+            print(f"[Telegram bot] Не удалось обработать кнопку входящего предложения: {exc}", flush=True)
+            return False
+        return True
     message = update.get("message") or {}
     chat = message.get("chat") or {}
     incoming_chat_id = str(chat.get("id") or "")
@@ -936,7 +950,7 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
 
 
 def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
-    params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message"])}
+    params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message", "callback_query"])}
     if state.get("offset") is not None:
         params["offset"] = int(state["offset"])
     result = telegram_call("getUpdates", token, params=params)
@@ -965,6 +979,7 @@ def main() -> int:
     while True:
         try:
             state = migrate_state(load_json(STATE_FILE, state))
+            poll_inbox(token, chat_id)
             deliver_candidates(token, chat_id, state)
             poll_updates(token, chat_id, state)
         except KeyboardInterrupt:
