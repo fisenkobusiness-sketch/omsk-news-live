@@ -597,29 +597,6 @@ def _finish_action(
     try:
         if action == "delete":
             _remove_candidate(candidate)
-        with _STATE_LOCK:
-            state = _load_state()
-            current = state["candidates"].get(candidate["key"])
-            if isinstance(current, dict):
-                current["status"] = "removed" if action == "delete" else "excluded"
-                current["handled_at"] = int(time.time())
-                _save_state(state)
-        if chat_id and message_id:
-            _bot_call(
-                token,
-                "editMessageReplyMarkup",
-                {
-                    "chat_id": chat_id,
-                    "message_id": message_id,
-                    "reply_markup": {"inline_keyboard": []},
-                },
-            )
-        toast = (
-            "Участник удалён из сообщества."
-            if action == "delete"
-            else "Исключил из следующих проверок."
-        )
-        _answer_callback(token, callback.get("id"), toast)
     except Exception as exc:
         with _STATE_LOCK:
             state = _load_state()
@@ -633,9 +610,36 @@ def _finish_action(
                 chat_id,
                 f"Не удалось обработать участника {candidate.get('display_name')}: {str(exc)[:500]}",
             )
-        except Exception:
-            pass
-        _answer_callback(token, callback.get("id"), "Не удалось выполнить действие. Подробность отправил сообщением.", True)
+        except Exception as send_exc:
+            print(f"[Member cleanup] Не удалось сообщить об ошибке: {send_exc}", flush=True)
+        return
+
+    with _STATE_LOCK:
+        state = _load_state()
+        current = state["candidates"].get(candidate["key"])
+        if isinstance(current, dict):
+            current["status"] = "removed" if action == "delete" else "excluded"
+            current["handled_at"] = int(time.time())
+            _save_state(state)
+    if chat_id and message_id:
+        try:
+            _bot_call(
+                token,
+                "editMessageReplyMarkup",
+                {
+                    "chat_id": chat_id,
+                    "message_id": message_id,
+                    "reply_markup": {"inline_keyboard": []},
+                },
+            )
+        except Exception as exc:
+            print(f"[Member cleanup] Не удалось убрать кнопки: {exc}", flush=True)
+    toast = (
+        "Участник удалён из сообщества."
+        if action == "delete"
+        else "Исключил из следующих проверок."
+    )
+    _answer_callback(token, callback.get("id"), toast)
 
 
 def handle_member_cleanup_callback(
