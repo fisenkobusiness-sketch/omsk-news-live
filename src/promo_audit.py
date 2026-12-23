@@ -670,7 +670,10 @@ def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
 
 
 def handle_promo_callback(
-    update: dict[str, Any], token: str, allowed_chat_ids: set[str]
+    update: dict[str, Any],
+    token: str,
+    allowed_chat_ids: set[str],
+    owner_user_id: str,
 ) -> bool:
     callback = update.get("callback_query") or {}
     data = str(callback.get("data") or "")
@@ -679,6 +682,17 @@ def handle_promo_callback(
     message = callback.get("message") or {}
     chat = message.get("chat") or {}
     if str(chat.get("id") or "") not in {str(value) for value in allowed_chat_ids}:
+        return True
+    sender = callback.get("from") or {}
+    if str(sender.get("id") or "") != str(owner_user_id):
+        try:
+            _bot_api(token, "answerCallbackQuery", {
+                "callback_query_id": callback.get("id"),
+                "text": "Эту команду может запускать владелец.",
+                "show_alert": True,
+            })
+        except Exception:
+            pass
         return True
     parts = data.split(":", 2)
     if len(parts) != 3 or parts[1] not in {"d", "l"}:
