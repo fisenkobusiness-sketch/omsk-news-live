@@ -171,6 +171,7 @@ def _scan_vk(state: dict[str, Any], errors: list[str]) -> None:
             if not isinstance(groups, list) or not groups:
                 raise RuntimeError("groups.getById не вернул ID сообщества")
             owner_id = -int(groups[0]["id"])
+            display_label = str(groups[0].get("name") or label)
             cursor = int(state["cursors"]["vk"].get(screen_name, 0) or 0)
             newest_id = cursor
             offset = 0
@@ -197,7 +198,7 @@ def _scan_vk(state: dict[str, Any], errors: list[str]) -> None:
                     text = str(post.get("text") or "").strip()
                     url = f"https://vk.ru/wall{owner_id}_{post_id}"
                     _add_candidate(
-                        state, platform="VK", group_key=screen_name, group_name=label,
+                        state, platform="VK", group_key=screen_name, group_name=display_label,
                         post_id=post_id, text=text, url=url, categories=_classify(text),
                         extra={"owner_id": owner_id},
                     )
@@ -244,7 +245,8 @@ def _scan_telegram(state: dict[str, Any], errors: list[str]) -> None:
                             if not text:
                                 continue
                             _add_candidate(
-                                state, platform="Telegram", group_key=username, group_name=label,
+                                state, platform="Telegram", group_key=username,
+                                group_name=str(getattr(entity, "title", None) or label),
                                 post_id=post_id, text=text,
                                 url=f"https://t.me/{username}/{post_id}",
                                 categories=_classify(text), extra={"channel": username},
