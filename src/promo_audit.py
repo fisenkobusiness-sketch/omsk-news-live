@@ -22,6 +22,7 @@ HTTP_TIMEOUT = 20
 PAGE_SIZE = 100
 MAX_REVIEW_ITEMS = 32
 ITEMS_PER_MESSAGE = 1
+PROMO_SCAN_REVISION = 2
 
 TELEGRAM_TARGETS = {
     "ghest_omska": "Жесть Омска",
@@ -506,6 +507,11 @@ def _run_promo_audit_unlocked(
         if group_key not in targets[platform]:
             raise ValueError("Неизвестное сообщество для выбранной площадки.")
     state = _load_state()
+    if state.get("scan_revision") != PROMO_SCAN_REVISION:
+        # Revisit archive posts once after classifier changes. Existing candidate
+        # records remain intact, so deleted/skipped items are not reintroduced.
+        state["cursors"] = {"telegram": {}, "vk": {}, "ok": {}}
+        state["scan_revision"] = PROMO_SCAN_REVISION
     errors: list[str] = []
     if platform is None or platform == "Telegram":
         _scan_telegram(state, errors, group_filter=group_key if platform else None)
