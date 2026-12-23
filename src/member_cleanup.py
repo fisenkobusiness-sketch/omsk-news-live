@@ -1,0 +1,725 @@
+# -*- coding: utf-8 -*-
+"""Review and selectively remove deleted or clearly spam-like community members."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+SECRETS = ROOT / ".secrets"
+RUNTIME = ROOT / "runtime"
+STATE_FILE = RUNTIME / "member_cleanup_state.json"
+VK_API = "https://api.vk.com/method"
+VK_API_VERSION = "5.199"
+HTTP_TIMEOUT = 20
+PAGE_SIZE = 1000
+MAX_MESSAGES_PER_SCAN = 60
+
+# Keep these targets aligned with the existing selective promo-audit menu.
+from promo_audit import TELEGRAM_TARGETS, VK_TARGETS  # noqa: E402
+
+# Only explicit adult/spam wording is a candidate signal. A photo, emoji, or
+# ordinary personal name is never enough to suggest removal.
+ADULT_SPAM_SIGNAL = re.compile(
+    r"(?:порно|porn|onlyfans|(?:^|[^a-z])sex(?:$|[^a-z])|секс|интим|эротик|"
+    r"раздень|разден|голая|нюдс|nude|strip|xxx|18\s*\+|бесплатн\w*\s+генерац|"
+    r"генерац\w*\s+фото)",
+    re.IGNORECASE,
+)
+
+_STATE_LOCK = threading.RLock()
+_SCAN_LOCK = threading.Lock()
+
+
+def _secret(filename: str, env_name: str) -> str:
+    value = os.getenv(env_name, "").strip()
+    if value:
+        return value
+    try:
+        return (SECRETS / filename).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _vk_call(token: str, method: str, **params: Any) -> Any:
+    response = requests.post(
+        f"{VK_API}/{method}",
+        data={"access_token": token, "v": VK_API_VERSION, **params},
+        timeout=HTTP_TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("error"):
+        error = payload["error"]
+        raise RuntimeError(f"VK {method}: {error.get('error_msg') or 'ошибка API'}")
+    if "response" not in payload:
+        raise RuntimeError(f"VK {method}: неожиданный ответ API")
+    return payload["response"]
+
+
+def _bot_call(token: str, method: str, data: dict[str, Any]) -> Any:
+    response = requests.post(
+        f"https://api.telegram.org/bot{token}/{method}",
+        json=data,
+        timeout=HTTP_TIMEOUT,
+    )
+    response.raise_for_status()
+    result = response.json()
+    if not result.get("ok"):
+        raise RuntimeError(
+            f"Telegram {method}: {result.get('description') or 'ошибка API'}"
+        )
+    return result.get("result")
+
+
+def _load_state() -> dict[str, Any]:
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    if not isinstance(data.get("candidates"), dict):
+        data["candidates"] = {}
+    return data
+
+
+def _save_state(state: dict[str, Any]) -> None:
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    temporary = STATE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(STATE_FILE)
+
+
+def _candidate_key(platform: str, group_key: str, user_id: int) -> str:
+    return f"{platform}:{group_key}:{user_id}"
+
+
+def _candidate_button_key(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def _upsert_candidate(
+    state: dict[str, Any],
+    *,
+    platform: str,
+    group_key: str,
+    group_name: str,
+    user_id: int,
+    display_name: str,
+    profile_url: str,
+    reason: str,
+    access_hash: int | None = None,
+) -> tuple[dict[str, Any], bool]:
+    key = _candidate_key(platform, group_key, user_id)
+    candidates = state["candidates"]
+    candidate = candidates.get(key)
+    new_for_review = False
+
+    if isinstance(candidate, dict) and candidate.get("status") == "excluded":
+        return candidate, False
+    if isinstance(candidate, dict) and candidate.get("status") == "removed":
+        # If the same account has joined again, offer it for review again.
+        candidate["status"] = "pending"
+        candidate.pop("notified_at", None)
+        candidate.pop("telegram_message_id", None)
+        new_for_review = True
+    elif not isinstance(candidate, dict):
+        candidate = {
+            "key": key,
+            "button_key": _candidate_button_key(key),
+            "platform": platform,
+            "group_key": group_key,
+            "group_name": group_name,
+            "user_id": int(user_id),
+            "status": "pending",
+            "created_at": int(time.time()),
+        }
+        candidates[key] = candidate
+        new_for_review = True
+
+    candidate.update(
+        {
+            "platform": platform,
+            "group_key": group_key,
+            "group_name": group_name,
+            "user_id": int(user_id),
+            "display_name": str(display_name or f"ID {user_id}")[:180],
+            "profile_url": str(profile_url or "")[:300],
+            "reason": str(reason or "подозрительный профиль")[:300],
+            "last_seen_at": int(time.time()),
+        }
+    )
+    if access_hash is not None:
+        candidate["access_hash"] = int(access_hash)
+    if candidate.get("status") not in {"pending", "deleting"}:
+        candidate["status"] = "pending"
+    if candidate.get("status") == "pending" and not candidate.get("notified_at"):
+        new_for_review = True
+    return candidate, new_for_review
+
+
+def _profile_signal(value: str) -> str | None:
+    match = ADULT_SPAM_SIGNAL.search(value or "")
+    return match.group(0) if match else None
+
+
+def _telegram_reason(user: Any) -> str | None:
+    if bool(getattr(user, "deleted", False)):
+        return "Telegram помечает аккаунт как удалённый."
+    name = " ".join(
+        str(value or "")
+        for value in (
+            getattr(user, "first_name", ""),
+            getattr(user, "last_name", ""),
+            getattr(user, "username", ""),
+        )
+    )
+    signal = _profile_signal(name)
+    if signal:
+        prefix = "бот" if bool(getattr(user, "bot", False)) else "профиль"
+        return f"В имени или username {prefixа if False else prefix} найден маркер «{signal}»."
+    return None
+
+
+def _vk_reason(user: dict[str, Any]) -> str | None:
+    deactivated = str(user.get("deactivated") or "").casefold()
+    if deactivated in {"deleted", "banned"}:
+        return "ВК помечает аккаунт как удалённый или заблокированный."
+    profile_text = " ".join(
+        str(user.get(field) or "")
+        for field in ("first_name", "last_name", "screen_name", "status", "site")
+    )
+    signal = _profile_signal(profile_text)
+    if signal:
+        return f"В публичных данных профиля есть маркер «{signal}»."
+    return None
+
+
+def _scan_telegram(group_key: str, group_name: str) -> list[dict[str, Any]]:
+    try:
+        from external_sources import _new_telegram_client
+        from telegram_session_lock import telegram_user_session_lock
+    except Exception as exc:
+        raise RuntimeError(f"Не удалось загрузить Telegram-сессию: {exc}") from exc
+
+    found: list[dict[str, Any]] = []
+    with telegram_user_session_lock():
+        client = _new_telegram_client()
+        try:
+            client.connect()
+            if not client.is_user_authorized():
+                raise RuntimeError("пользовательская Telegram-сессия не авторизована")
+            entity = client.get_entity(group_key)
+            for user in client.iter_participants(entity, limit=None):
+                reason = _telegram_reason(user)
+                if not reason:
+                    continue
+                user_id = int(getattr(user, "id", 0) or 0)
+                if not user_id:
+                    continue
+                username = str(getattr(user, "username", "") or "").strip()
+                profile_url = (
+                    f"https://t.me/{username}"
+                    if username
+                    else f"tg://user?id={user_id}"
+                )
+                candidate = {
+                    "platform": "Telegram",
+                    "group_key": group_key,
+                    "group_name": group_name,
+                    "user_id": user_id,
+                    "display_name": " ".join(
+                        str(value or "").strip()
+                        for value in (
+                            getattr(user, "first_name", ""),
+                            getattr(user, "last_name", ""),
+                        )
+                        if str(value or "").strip()
+                    ) or (f"@{username}" if username else f"ID {user_id}"),
+                    "profile_url": profile_url,
+                    "reason": reason,
+                    "access_hash": getattr(user, "access_hash", None),
+                }
+                found.append(candidate)
+        finally:
+            if client.is_connected():
+                client.disconnect()
+    return found
+
+
+def _vk_group_id(group_key: str, user_token: str) -> int:
+    lookup_token = _secret("vk_service_key.txt", "VK_SERVICE_KEY") or user_token
+    result = _vk_call(lookup_token, "groups.getById", group_ids=group_key)
+    if isinstance(result, dict):
+        groups = result.get("groups") or ([result] if result.get("id") else [])
+    else:
+        groups = result
+    if not isinstance(groups, list) or not groups:
+        raise RuntimeError("ВК не вернул ID выбранного сообщества.")
+    group_id = groups[0].get("id") or groups[0].get("gid")
+    if not group_id:
+        raise RuntimeError("ВК вернул сообщество без ID.")
+    return int(group_id)
+
+
+def _scan_vk(group_key: str, group_name: str) -> list[dict[str, Any]]:
+    token = _secret(
+        "vk_member_cleanup_user_token.txt",
+        "VK_MEMBER_CLEANUP_USER_TOKEN",
+    )
+    if not token:
+        raise RuntimeError(
+            "Не настроен .secrets/vk_member_cleanup_user_token.txt. "
+            "Нужен пользовательский токен администратора с доступом к управлению группой."
+        )
+    group_id = _vk_group_id(group_key, token)
+    found: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        response = _vk_call(
+            token,
+            "groups.getMembers",
+            group_id=group_id,
+            filter="all",
+            count=PAGE_SIZE,
+            offset=offset,
+            fields="first_name,last_name,domain,status,site",
+        )
+        items = response.get("items") or []
+        if not items:
+            break
+        for item in items:
+            user = item if isinstance(item, dict) else {"id": item}
+            try:
+                user_id = int(user.get("id") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not user_id:
+                continue
+            reason = _vk_reason(user)
+            if not reason:
+                continue
+            domain = str(user.get("domain") or "").strip()
+            profile_url = (
+                f"https://vk.ru/{domain}"
+                if domain
+                else f"https://vk.ru/id{user_id}"
+            )
+            display_name = " ".join(
+                str(user.get(field) or "").strip()
+                for field in ("first_name", "last_name")
+                if str(user.get(field) or "").strip()
+            ) or f"ID {user_id}"
+            found.append(
+                {
+                    "platform": "VK",
+                    "group_key": group_key,
+                    "group_id": group_id,
+                    "group_name": group_name,
+                    "user_id": user_id,
+                    "display_name": display_name,
+                    "profile_url": profile_url,
+                    "reason": reason,
+                }
+            )
+        offset += len(items)
+        if len(items) < PAGE_SIZE:
+            break
+        time.sleep(0.15)
+    return found
+
+
+def member_cleanup_menu() -> dict[str, Any]:
+    buttons: list[dict[str, str]] = []
+    for group_key, label in TELEGRAM_TARGETS.items():
+        buttons.append(
+            {
+                "text": f"TG · {label}",
+                "callback_data": f"mc:s:tg:{group_key}",
+            }
+        )
+    for group_key, (label, _token_file, _env_name) in VK_TARGETS.items():
+        buttons.append(
+            {
+                "text": f"VK · {label}",
+                "callback_data": f"mc:s:vk:{group_key}",
+            }
+        )
+    rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+    return {
+        "text": (
+            "Выбери одно сообщество. Проверю удалённые аккаунты и явные "
+            "признаки adult-спама; каждый аккаунт можно будет удалить или исключить."
+        ),
+        "reply_markup": {"inline_keyboard": rows},
+    }
+
+
+def _scan_group(platform: str, group_key: str) -> list[dict[str, Any]]:
+    if platform == "Telegram":
+        group_name = TELEGRAM_TARGETS[group_key]
+        return _scan_telegram(group_key, group_name)
+    if platform == "VK":
+        group_name = VK_TARGETS[group_key][0]
+        return _scan_vk(group_key, group_name)
+    raise RuntimeError("Неизвестная площадка.")
+
+
+def _bot_message(token: str, chat_id: str, text: str, reply_markup: dict[str, Any] | None = None) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "chat_id": str(chat_id),
+        "text": text[:3900],
+        "disable_web_page_preview": True,
+    }
+    if reply_markup is not None:
+        data["reply_markup"] = reply_markup
+    return _bot_call(token, "sendMessage", data) or {}
+
+
+def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> int:
+    label = candidate.get("group_name") or candidate.get("group_key") or "сообщество"
+    platform = candidate.get("platform") or "?"
+    profile_url = str(candidate.get("profile_url") or "").strip()
+    text = (
+        f"🔎 Проверка участников · {platform} · {label}\n\n"
+        f"{candidate.get('display_name') or 'Без имени'}\n"
+        f"Причина: {candidate.get('reason') or 'подозрительный профиль'}\n"
+        f"ID: {candidate.get('user_id')}"
+    )
+    keyboard = {
+        "inline_keyboard": [[
+            {
+                "text": "Удалить",
+                "callback_data": f"mc:d:{candidate['button_key']}",
+            },
+            {
+                "text": "Исключить",
+                "callback_data": f"mc:i:{candidate['button_key']}",
+            },
+        ]]
+    }
+    if profile_url:
+        text += f"\nПрофиль: {profile_url}"
+    sent = _bot_message(token, chat_id, text, keyboard)
+    return int(sent.get("message_id") or 0)
+
+
+def _store_candidates(found: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    new_for_review: list[dict[str, Any]] = []
+    total_pending = 0
+    with _STATE_LOCK:
+        state = _load_state()
+        for item in found:
+            candidate, is_new = _upsert_candidate(
+                state,
+                platform=str(item["platform"]),
+                group_key=str(item["group_key"]),
+                group_name=str(item["group_name"]),
+                user_id=int(item["user_id"]),
+                display_name=str(item.get("display_name") or ""),
+                profile_url=str(item.get("profile_url") or ""),
+                reason=str(item.get("reason") or ""),
+                access_hash=item.get("access_hash"),
+            )
+            if candidate.get("status") == "pending":
+                total_pending += 1
+                if is_new and not candidate.get("notified_at"):
+                    new_for_review.append(dict(candidate))
+        _save_state(state)
+    return new_for_review, total_pending
+
+
+def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
+    group_name = (
+        TELEGRAM_TARGETS[group_key]
+        if platform == "Telegram"
+        else VK_TARGETS[group_key][0]
+    )
+    try:
+        found = _scan_group(platform, group_key)
+        candidates, total_pending = _store_candidates(found)
+        if not candidates:
+            _bot_message(
+                token,
+                chat_id,
+                f"Проверка «{group_name}» завершена. Новых карточек нет; "
+                f"активных кандидатов в этом запуске: {total_pending}.",
+            )
+            return
+        _bot_message(
+            token,
+            chat_id,
+            f"Проверка «{group_name}» завершена. Найдено кандидатов: "
+            f"{total_pending}. Отправляю карточки на проверку.",
+        )
+        shown = candidates[:MAX_MESSAGES_PER_SCAN]
+        for candidate in shown:
+            message_id = _candidate_message(token, chat_id, candidate)
+            with _STATE_LOCK:
+                state = _load_state()
+                stored = state["candidates"].get(candidate["key"])
+                if isinstance(stored, dict):
+                    stored["notified_at"] = int(time.time())
+                    stored["telegram_chat_id"] = str(chat_id)
+                    stored["telegram_message_id"] = message_id
+                    _save_state(state)
+            time.sleep(0.08)
+        if len(candidates) > len(shown):
+            _bot_message(
+                token,
+                chat_id,
+                f"За один запуск показал {len(shown)} карточек. Остальные появятся "
+                "при следующем /clean для этого сообщества.",
+            )
+    except Exception as exc:
+        _bot_message(
+            token,
+            chat_id,
+            f"Проверка «{group_name}» не завершилась: {str(exc)[:700]}",
+        )
+
+
+def start_member_cleanup_scan(token: str, chat_id: str, platform: str, group_key: str) -> bool:
+    if not _SCAN_LOCK.acquire(blocking=False):
+        _bot_message(token, chat_id, "Проверка участников уже выполняется. Дождись её результата.")
+        return False
+
+    def worker() -> None:
+        try:
+            _scan_and_report(token, chat_id, platform, group_key)
+        finally:
+            _SCAN_LOCK.release()
+
+    try:
+        threading.Thread(
+            target=worker,
+            name="member-cleanup-scan",
+            daemon=True,
+        ).start()
+    except Exception:
+        _SCAN_LOCK.release()
+        raise
+    return True
+
+
+def _answer_callback(token: str, callback_id: Any, text: str, show_alert: bool = False) -> None:
+    try:
+        _bot_call(
+            token,
+            "answerCallbackQuery",
+            {
+                "callback_query_id": callback_id,
+                "text": text[:180],
+                "show_alert": show_alert,
+            },
+        )
+    except Exception as exc:
+        print(f"[Member cleanup] Не удалось подтвердить кнопку: {exc}", flush=True)
+
+
+def _remove_candidate(candidate: dict[str, Any]) -> None:
+    platform = str(candidate.get("platform") or "")
+    if platform == "VK":
+        token = _secret(
+            "vk_member_cleanup_user_token.txt",
+            "VK_MEMBER_CLEANUP_USER_TOKEN",
+        )
+        if not token:
+            raise RuntimeError(
+                "Не настроен пользовательский токен администратора "
+                ".secrets/vk_member_cleanup_user_token.txt."
+            )
+        group_id = int(candidate.get("group_id") or 0)
+        if not group_id:
+            group_id = _vk_group_id(str(candidate["group_key"]), token)
+        result = _vk_call(
+            token,
+            "groups.removeUser",
+            group_id=group_id,
+            user_id=int(candidate["user_id"]),
+        )
+        if result != 1:
+            raise RuntimeError("ВК не подтвердил удаление участника.")
+        return
+
+    if platform == "Telegram":
+        try:
+            from external_sources import _new_telegram_client
+            from telegram_session_lock import telegram_user_session_lock
+        except Exception as exc:
+            raise RuntimeError(f"Не удалось загрузить Telegram-сессию: {exc}") from exc
+
+        with telegram_user_session_lock():
+            client = _new_telegram_client()
+            try:
+                client.connect()
+                if not client.is_user_authorized():
+                    raise RuntimeError("пользовательская Telegram-сессия не авторизована")
+                entity = client.get_entity(str(candidate["group_key"]))
+                user_id = int(candidate["user_id"])
+                access_hash = candidate.get("access_hash")
+                participant: Any = (
+                    client.get_input_entity(user_id)
+                    if access_hash is None
+                    else __import__(
+                        "telethon.tl.types", fromlist=["InputPeerUser"]
+                    ).InputPeerUser(user_id=user_id, access_hash=int(access_hash))
+                )
+                # Telethon kick removes the participant without keeping a ban,
+                # so the account can rejoin later if the removal was mistaken.
+                client.kick_participant(entity, participant)
+            finally:
+                if client.is_connected():
+                    client.disconnect()
+        return
+
+    raise RuntimeError("Неизвестная площадка для удаления.")
+
+
+def _finish_action(
+    token: str,
+    callback: dict[str, Any],
+    candidate: dict[str, Any],
+    action: str,
+) -> None:
+    message = callback.get("message") or {}
+    chat = message.get("chat") or {}
+    message_id = message.get("message_id")
+    chat_id = str(chat.get("id") or "")
+    try:
+        if action == "delete":
+            _remove_candidate(candidate)
+        with _STATE_LOCK:
+            state = _load_state()
+            current = state["candidates"].get(candidate["key"])
+            if isinstance(current, dict):
+                current["status"] = "removed" if action == "delete" else "excluded"
+                current["handled_at"] = int(time.time())
+                _save_state(state)
+        if chat_id and message_id:
+            _bot_call(
+                token,
+                "editMessageReplyMarkup",
+                {
+                    "chat_id": chat_id,
+                    "message_id": message_id,
+                    "reply_markup": {"inline_keyboard": []},
+                },
+            )
+        toast = (
+            "Участник удалён из сообщества."
+            if action == "delete"
+            else "Исключил из следующих проверок."
+        )
+        _answer_callback(token, callback.get("id"), toast)
+    except Exception as exc:
+        with _STATE_LOCK:
+            state = _load_state()
+            current = state["candidates"].get(candidate["key"])
+            if isinstance(current, dict) and current.get("status") == "deleting":
+                current["status"] = "pending"
+                _save_state(state)
+        try:
+            _bot_message(
+                token,
+                chat_id,
+                f"Не удалось обработать участника {candidate.get('display_name')}: {str(exc)[:500]}",
+            )
+        except Exception:
+            pass
+        _answer_callback(token, callback.get("id"), "Не удалось выполнить действие. Подробность отправил сообщением.", True)
+
+
+def handle_member_cleanup_callback(
+    update: dict[str, Any],
+    token: str,
+    allowed_chat_ids: set[str],
+    owner_user_id: str,
+) -> bool:
+    callback = update.get("callback_query") or {}
+    data = str(callback.get("data") or "")
+    if not data.startswith("mc:"):
+        return False
+    message = callback.get("message") or {}
+    chat_id = str((message.get("chat") or {}).get("id") or "")
+    if chat_id not in {str(value) for value in allowed_chat_ids}:
+        return True
+    callback_id = callback.get("id")
+    sender_id = str((callback.get("from") or {}).get("id") or "")
+    if sender_id != str(owner_user_id):
+        _answer_callback(token, callback_id, "Команду может запускать владелец.", True)
+        return True
+
+    parts = data.split(":")
+    if len(parts) == 4 and parts[1] == "s":
+        alias, group_key = parts[2], parts[3]
+        platform = {"tg": "Telegram", "vk": "VK"}.get(alias)
+        targets = TELEGRAM_TARGETS if platform == "Telegram" else VK_TARGETS
+        if platform is None or group_key not in targets:
+            _answer_callback(token, callback_id, "Не удалось определить сообщество.", True)
+            return True
+        _answer_callback(token, callback_id, "Начинаю проверку участников.")
+        start_member_cleanup_scan(token, chat_id, platform, group_key)
+        return True
+
+    if len(parts) == 3 and parts[1] in {"d", "i"}:
+        action = "delete" if parts[1] == "d" else "exclude"
+        button_key = parts[2]
+        with _STATE_LOCK:
+            state = _load_state()
+            candidate = next(
+                (
+                    dict(value)
+                    for value in state["candidates"].values()
+                    if isinstance(value, dict)
+                    and value.get("button_key") == button_key
+                ),
+                None,
+            )
+            if not candidate or candidate.get("status") != "pending":
+                _answer_callback(token, callback_id, "Эта карточка уже обработана.", True)
+                return True
+            if action == "delete":
+                state["candidates"][candidate["key"]]["status"] = "deleting"
+            else:
+                state["candidates"][candidate["key"]]["status"] = "excluded"
+                state["candidates"][candidate["key"]]["handled_at"] = int(time.time())
+            _save_state(state)
+        if action == "exclude":
+            try:
+                _bot_call(
+                    token,
+                    "editMessageReplyMarkup",
+                    {
+                        "chat_id": chat_id,
+                        "message_id": (message.get("message_id") or 0),
+                        "reply_markup": {"inline_keyboard": []},
+                    },
+                )
+            except Exception:
+                pass
+            _answer_callback(token, callback_id, "Исключил из следующих проверок.")
+            return True
+        _answer_callback(token, callback_id, "Удаляю участника…")
+
+        def worker() -> None:
+            _finish_action(token, callback, candidate, action)
+
+        threading.Thread(
+            target=worker,
+            name="member-cleanup-action",
+            daemon=True,
+        ).start()
+        return True
+
+    _answer_callback(token, callback_id, "Кнопка устарела.", True)
+    return True
