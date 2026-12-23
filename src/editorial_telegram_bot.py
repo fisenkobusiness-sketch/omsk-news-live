@@ -937,6 +937,8 @@ def send_promo_audit_results(
         deferred_count = int(audit.get("deferred_count") or 0)
         if audit.get("batches"):
             reply_text = "Список не удалось доставить. Повтори команду, чтобы отправить его снова."
+        elif audit.get("errors"):
+            reply_text = "Проверка завершилась не полностью. Кандидатов пока нельзя считать отсутствующими; смотри ошибку ниже."
         elif pending_count:
             reply_text = f"Новых сообщений нет. В очереди уже есть {pending_count}; предыдущая карточка должна быть выше."
         elif deferred_count:
