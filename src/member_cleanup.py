@@ -241,7 +241,7 @@ def _vk_reason(user: dict[str, Any]) -> str | None:
     return None
 
 
-def _scan_telegram(group_key: str, group_name: str) -> list[dict[str, Any]]:
+def _scan_telegram(group_key: str, group_name: str) -> tuple[list[dict[str, Any]], int]:
     try:
         from external_sources import _new_telegram_client
         from telegram_session_lock import telegram_user_session_lock
@@ -249,6 +249,7 @@ def _scan_telegram(group_key: str, group_name: str) -> list[dict[str, Any]]:
         raise RuntimeError(f"Не удалось загрузить Telegram-сессию: {exc}") from exc
 
     found: list[dict[str, Any]] = []
+    scanned = 0
     with telegram_user_session_lock():
         client = _new_telegram_client()
         try:
@@ -257,6 +258,7 @@ def _scan_telegram(group_key: str, group_name: str) -> list[dict[str, Any]]:
                 raise RuntimeError("пользовательская Telegram-сессия не авторизована")
             entity = client.get_entity(group_key)
             for user in client.iter_participants(entity, limit=None):
+                scanned += 1
                 reason = _telegram_reason(user)
                 if not reason:
                     continue
@@ -290,7 +292,7 @@ def _scan_telegram(group_key: str, group_name: str) -> list[dict[str, Any]]:
         finally:
             if client.is_connected():
                 client.disconnect()
-    return found
+    return found, scanned
 
 
 def _vk_group_id(group_key: str, user_token: str) -> int:
@@ -308,7 +310,7 @@ def _vk_group_id(group_key: str, user_token: str) -> int:
     return int(group_id)
 
 
-def _scan_vk(group_key: str, group_name: str) -> list[dict[str, Any]]:
+def _scan_vk(group_key: str, group_name: str) -> tuple[list[dict[str, Any]], int]:
     token = _vk_member_token()
     if not token:
         raise RuntimeError(
@@ -317,6 +319,7 @@ def _scan_vk(group_key: str, group_name: str) -> list[dict[str, Any]]:
         )
     group_id = _vk_group_id(group_key, token)
     found: list[dict[str, Any]] = []
+    scanned = 0
     offset = 0
     while True:
         response = _vk_call(
@@ -332,6 +335,7 @@ def _scan_vk(group_key: str, group_name: str) -> list[dict[str, Any]]:
         if not items:
             break
         for item in items:
+            scanned += 1
             user = item if isinstance(item, dict) else {"id": item}
             try:
                 user_id = int(user.get("id") or 0)
@@ -369,7 +373,7 @@ def _scan_vk(group_key: str, group_name: str) -> list[dict[str, Any]]:
         if len(items) < PAGE_SIZE:
             break
         time.sleep(0.15)
-    return found
+    return found, scanned
 
 
 def member_cleanup_menu() -> dict[str, Any]:
@@ -398,7 +402,7 @@ def member_cleanup_menu() -> dict[str, Any]:
     }
 
 
-def _scan_group(platform: str, group_key: str) -> list[dict[str, Any]]:
+def _scan_group(platform: str, group_key: str) -> tuple[list[dict[str, Any]], int]:
     if platform == "Telegram":
         group_name = TELEGRAM_TARGETS[group_key]
         return _scan_telegram(group_key, group_name)
@@ -479,21 +483,21 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         else VK_TARGETS[group_key][0]
     )
     try:
-        found = _scan_group(platform, group_key)
+        found, scanned = _scan_group(platform, group_key)
         candidates, total_pending = _store_candidates(found)
         if not candidates:
             _bot_message(
                 token,
                 chat_id,
-                f"Проверка «{group_name}» завершена. Новых карточек нет; "
-                f"активных кандидатов в этом запуске: {total_pending}.",
+                f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}. "
+                f"Новых карточек нет; текущих кандидатов: {total_pending}.",
             )
             return
         _bot_message(
             token,
             chat_id,
-            f"Проверка «{group_name}» завершена. Найдено кандидатов: "
-            f"{total_pending}. Отправляю карточки на проверку.",
+            f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}; "
+            f"кандидатов: {total_pending}. Отправляю карточки на проверку.",
         )
         shown = candidates[:MAX_MESSAGES_PER_SCAN]
         for candidate in shown:
