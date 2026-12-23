@@ -397,7 +397,7 @@ def _batch_text(category: str, entries: list[dict[str, Any]], batch_number: int)
         if len(_clean(item.get("text"))) > 260:
             preview += "…"
         lines.extend((f"{index}. {item['title']}", preview, item["url"], ""))
-    lines.append("Удалить — кнопка под списком. Оставить — снимет кнопки без удаления.")
+    lines.append("Удалить — удалит публикацию. «Отложить на сутки» оставит её и вернёт в список при следующей проверке через сутки.")
     return "\n".join(lines).strip()
 
 
@@ -578,7 +578,7 @@ def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
         short_key = item.get("callback_key") or hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
         rows.append([
             {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-            {"text": "Оставить", "callback_data": f"pa:k:{short_key}"},
+            {"text": "⏰ Отложить на сутки", "callback_data": f"pa:l:{short_key}"},
         ])
     return {"inline_keyboard": rows}
 
@@ -595,7 +595,7 @@ def handle_promo_callback(
     if str(chat.get("id") or "") not in {str(value) for value in allowed_chat_ids}:
         return True
     parts = data.split(":", 2)
-    if len(parts) != 3 or parts[1] not in {"d", "k"}:
+    if len(parts) != 3 or parts[1] not in {"d", "l"}:
         return True
     action, short_key = parts[1], parts[2]
     state = _load_state()
@@ -635,7 +635,7 @@ def handle_promo_callback(
         batch = state["batches"].get(batch_id) or {}
         try:
             _bot_api(token, "editMessageReplyMarkup", {
-                "chat_id": str(batch.get("chat_id") or allowed_chat_id),
+                "chat_id": str(batch.get("chat_id") or chat.get("id") or ""),
                 "message_id": int(batch.get("message_id") or message.get("message_id") or 0),
                 "reply_markup": _keyboard_for_batch(state, batch_id),
             })
