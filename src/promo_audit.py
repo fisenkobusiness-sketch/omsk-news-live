@@ -583,14 +583,16 @@ def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
     return {"inline_keyboard": rows}
 
 
-def handle_promo_callback(update: dict[str, Any], token: str, allowed_chat_id: str) -> bool:
+def handle_promo_callback(
+    update: dict[str, Any], token: str, allowed_chat_ids: set[str]
+) -> bool:
     callback = update.get("callback_query") or {}
     data = str(callback.get("data") or "")
     if not data.startswith("pa:"):
         return False
     message = callback.get("message") or {}
     chat = message.get("chat") or {}
-    if str(chat.get("id") or "") != str(allowed_chat_id):
+    if str(chat.get("id") or "") not in {str(value) for value in allowed_chat_ids}:
         return True
     parts = data.split(":", 2)
     if len(parts) != 3 or parts[1] not in {"d", "k"}:
