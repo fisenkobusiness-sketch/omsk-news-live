@@ -461,12 +461,12 @@ def _make_batches(
             for item in part:
                 item["batch_id"] = batch_id
             rows = []
-            for item in part:
+            for item_number, item in enumerate(part, start=1):
                 short_key = hashlib.sha1(item["key"].encode("utf-8")).hexdigest()[:12]
                 item["callback_key"] = short_key
                 rows.append([
-                    {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-                    {"text": "⏭ Пропустить", "callback_data": f"pa:i:{short_key}"},
+                    {"text": f"🗑 Удалить №{item_number}", "callback_data": f"pa:d:{short_key}"},
+                    {"text": f"⏭ Пропустить №{item_number}", "callback_data": f"pa:i:{short_key}"},
                 ])
             batches.append({
                 "batch_id": batch_id,
@@ -690,14 +690,14 @@ def _bot_api(token: str, method: str, data: dict[str, Any]) -> dict[str, Any]:
 def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
     batch = state["batches"].get(batch_id) or {}
     rows = []
-    for key in batch.get("keys", []):
+    for item_number, key in enumerate(batch.get("keys", []), start=1):
         item = state["candidates"].get(key) or {}
         if item.get("status") != "pending":
             continue
         short_key = item.get("callback_key") or hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
         rows.append([
-            {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-            {"text": "⏭ Пропустить", "callback_data": f"pa:i:{short_key}"},
+            {"text": f"🗑 Удалить №{item_number}", "callback_data": f"pa:d:{short_key}"},
+            {"text": f"⏭ Пропустить №{item_number}", "callback_data": f"pa:i:{short_key}"},
         ])
     return {"inline_keyboard": rows}
 
