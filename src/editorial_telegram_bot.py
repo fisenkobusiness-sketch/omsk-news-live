@@ -53,6 +53,10 @@ from promo_audit import (  # noqa: E402
     release_batch,
     run_promo_audit,
 )
+from member_cleanup import (  # noqa: E402
+    handle_member_cleanup_callback,
+    member_cleanup_menu,
+)
 
 
 def read_secret(filename: str, env_name: str) -> str:
@@ -1055,6 +1059,8 @@ def _handle_update_unlocked(
             return True
         try:
             allowed_promo_chats = {chat_id, community_inbox_chat_id}
+            if handle_member_cleanup_callback(update, token, allowed_promo_chats, chat_id):
+                return True
             if handle_promo_selection_callback(update, token, allowed_promo_chats, chat_id):
                 return True
             if handle_promo_callback(update, token, allowed_promo_chats, chat_id):
@@ -1089,6 +1095,25 @@ def _handle_update_unlocked(
                 "Для редакционных тем сохраните его в .secrets/telegram_chat_id.txt."
             )
         send_message(token, incoming_chat_id, reply)
+        return True
+    if command == "/clean":
+        if incoming_chat_id not in {chat_id, community_inbox_chat_id}:
+            return True
+        sender_id = str((message.get("from") or {}).get("id") or "")
+        if sender_id != chat_id:
+            send_message(token, incoming_chat_id, "Команду проверки участников может запускать владелец бота.")
+            return True
+        menu = member_cleanup_menu()
+        telegram_call(
+            "sendMessage",
+            token,
+            data={
+                "chat_id": incoming_chat_id,
+                "text": menu["text"],
+                "reply_markup": json.dumps(menu["reply_markup"], ensure_ascii=False),
+                "disable_web_page_preview": "true",
+            },
+        )
         return True
     direct_selection = parse_direct_command(command)
     if command in {"/gift", "/ad"}:
