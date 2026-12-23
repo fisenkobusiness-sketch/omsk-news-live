@@ -51,7 +51,7 @@ VK_GROUPS: dict[str, dict[str, str]] = {
 OK_GROUPS: dict[str, dict[str, str]] = {
     "omskgolos": {
         "label": "Голос Омска",
-        "token_file": "ok_group_access_token.txt",
+        "token_file": "ok_omskgolos_access_token.txt",
         "env": "OK_GROUP_ACCESS_TOKEN",
     },
     "omsknosti": {
