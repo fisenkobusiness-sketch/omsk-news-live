@@ -622,24 +622,26 @@ def _finish_action(
             current["handled_at"] = int(time.time())
             _save_state(state)
     if chat_id and message_id:
+        result_label = (
+            "✅ Участник удалён из сообщества."
+            if action == "delete"
+            else "⏭ Исключён из следующих проверок."
+        )
+        final_text = f"{message.get('text') or ''}\n\n{result_label}".strip()
         try:
             _bot_call(
                 token,
-                "editMessageReplyMarkup",
+                "editMessageText",
                 {
                     "chat_id": chat_id,
                     "message_id": message_id,
+                    "text": final_text[:3900],
+                    "disable_web_page_preview": True,
                     "reply_markup": {"inline_keyboard": []},
                 },
             )
         except Exception as exc:
-            print(f"[Member cleanup] Не удалось убрать кнопки: {exc}", flush=True)
-    toast = (
-        "Участник удалён из сообщества."
-        if action == "delete"
-        else "Исключил из следующих проверок."
-    )
-    _answer_callback(token, callback.get("id"), toast)
+            print(f"[Member cleanup] Не удалось обновить карточку: {exc}", flush=True)
 
 
 def handle_member_cleanup_callback(
@@ -699,17 +701,20 @@ def handle_member_cleanup_callback(
             _save_state(state)
         if action == "exclude":
             try:
+                result_text = f"{message.get('text') or ''}\n\n⏭ Исключён из следующих проверок.".strip()
                 _bot_call(
                     token,
-                    "editMessageReplyMarkup",
+                    "editMessageText",
                     {
                         "chat_id": chat_id,
                         "message_id": (message.get("message_id") or 0),
+                        "text": result_text[:3900],
+                        "disable_web_page_preview": True,
                         "reply_markup": {"inline_keyboard": []},
                     },
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось обновить карточку: {exc}", flush=True)
             _answer_callback(token, callback_id, "Исключил из следующих проверок.")
             return True
         _answer_callback(token, callback_id, "Удаляю участника…")
