@@ -461,7 +461,7 @@ def _make_batches(
             for item in part:
                 item["batch_id"] = batch_id
             rows = []
-            for item_number, item in enumerate(part, start=1):
+            for item in part:
                 short_key = hashlib.sha1(item["key"].encode("utf-8")).hexdigest()[:12]
                 item["callback_key"] = short_key
                 rows.append([
@@ -690,7 +690,7 @@ def _bot_api(token: str, method: str, data: dict[str, Any]) -> dict[str, Any]:
 def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
     batch = state["batches"].get(batch_id) or {}
     rows = []
-    for item_number, key in enumerate(batch.get("keys", []), start=1):
+    for key in batch.get("keys", []):
         item = state["candidates"].get(key) or {}
         if item.get("status") != "pending":
             continue
