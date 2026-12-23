@@ -421,7 +421,7 @@ def _batch_text(category: str, entries: list[dict[str, Any]], batch_number: int)
         if len(_clean(item.get("text"))) > 260:
             preview += "…"
         lines.extend((f"{index}. {item['title']}", preview, item["url"], ""))
-    lines.append("Удалить — удалит публикацию. «Отложить на сутки» оставит её и вернёт в список при следующей проверке через сутки.")
+    lines.append("🗑 Удалить — удалит публикацию. ⏭ Пропустить — оставит её и исключит из следующих проверок.")
     return "\n".join(lines).strip()
 
 
@@ -697,7 +697,7 @@ def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
         short_key = item.get("callback_key") or hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
         rows.append([
             {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-            {"text": "⏰ Отложить на сутки", "callback_data": f"pa:l:{short_key}"},
+            {"text": "⏭ Пропустить", "callback_data": f"pa:i:{short_key}"},
         ])
     return {"inline_keyboard": rows}
 
@@ -735,12 +735,12 @@ def handle_promo_callback(
         answer("Эту команду может запускать владелец.", alert=True)
         return True
     parts = data.split(":", 2)
-    if len(parts) != 3 or parts[1] not in {"d", "l"}:
+    if len(parts) != 3 or parts[1] not in {"d", "i", "l"}:
         answer("Кнопка устарела.", alert=True)
         return True
 
     action, short_key = parts[1], parts[2]
-    answer("Удаляю публикацию…" if action == "d" else "Откладываю публикацию…")
+    answer("Удаляю публикацию…" if action == "d" else ("Пропускаю публикацию…" if action == "i" else "Откладываю публикацию…"))
 
     def process_action() -> None:
         failure = ""
@@ -766,7 +766,26 @@ def handle_promo_callback(
                     except Exception as exc:
                         candidate["last_error"] = str(exc)[:300]
                         failure = str(exc)[:250]
+                elif action == "i":
+                    candidate["status"] = "skipped"
+                    candidate["reviewed_at"] = int(time.time())
+                    candidate["review_action"] = "skip"
+                    candidate.pop("review_after", None)
+                    candidate.pop("last_error", None)
+                    if candidate.get("category") == "ad":
+                        try:
+                            from ad_classifier import record_feedback
+
+                            record_feedback(
+                                f"{candidate.get('title') or ''} {candidate.get('text') or ''}",
+                                0,
+                                source_url=str(candidate.get("url") or ""),
+                                title=str(candidate.get("title") or ""),
+                            )
+                        except Exception as exc:
+                            failure = f"Пост скрыт, но метку фильтра не сохранил: {str(exc)[:180]}"
                 else:
+                    # Accept defer buttons in older Telegram messages.
                     candidate["status"] = "deferred"
                     candidate["review_after"] = int(time.time()) + 24 * 60 * 60
                     candidate.pop("batch_id", None)
@@ -796,7 +815,7 @@ def handle_promo_callback(
             try:
                 _bot_api(token, "sendMessage", {
                     "chat_id": chat_id,
-                    "text": f"Не удалось удалить публикацию: {failure}",
+                    "text": (f"Не удалось удалить публикацию: {failure}" if action == "d" else failure),
                     "disable_web_page_preview": True,
                 })
             except Exception as exc:
