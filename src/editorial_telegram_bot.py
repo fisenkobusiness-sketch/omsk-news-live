@@ -22,6 +22,7 @@ SECRETS = ROOT / ".secrets"
 TOKEN_FILE = SECRETS / "telegram_bot_token.txt"
 CHAT_ID_FILE = SECRETS / "telegram_chat_id.txt"
 STATE_FILE = RUNTIME / "editorial_telegram_state.json"
+OFFSET_FILE = RUNTIME / "editorial_telegram_offset.txt"
 QUEUE_FILE = RUNTIME / "predictor_queue.json"
 DUPLICATE_AUDIT_FILE = RUNTIME / "duplicate_skips.jsonl"
 QUALITY_AUDIT_FILE = RUNTIME / "editorial_quality_audit.jsonl"
@@ -33,6 +34,8 @@ GITHUB_BRANCH = "main"
 PUBLISHED_PATH = "PUBLISHED_TOPICS.json"
 TELEGRAM_API = "https://api.telegram.org"
 _PROMO_AUDIT_LOCK = threading.Lock()
+_BOT_STATE_LOCK = threading.RLock()
+_MAINTENANCE_LOCK = threading.Lock()
 
 sys.path.insert(0, str(ROOT / "src"))
 from live_monitor import get_github_token, github_request  # noqa: E402
@@ -70,10 +73,32 @@ def load_json(path: Path, default: Any) -> Any:
 
 
 def save_state(state: dict[str, Any]) -> None:
+    with _BOT_STATE_LOCK:
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        temp = STATE_FILE.with_suffix(".tmp")
+        temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(STATE_FILE)
+
+
+def load_update_offset(default: Any = None) -> int | None:
+    offsets = []
+    try:
+        if default is not None:
+            offsets.append(int(default))
+    except (TypeError, ValueError):
+        pass
+    try:
+        offsets.append(int(OFFSET_FILE.read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError):
+        pass
+    return max(offsets) if offsets else None
+
+
+def save_update_offset(offset: int) -> None:
     RUNTIME.mkdir(parents=True, exist_ok=True)
-    temp = STATE_FILE.with_suffix(".tmp")
-    temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    temp.replace(STATE_FILE)
+    temp = OFFSET_FILE.with_suffix(".tmp")
+    temp.write_text(str(int(offset)), encoding="utf-8")
+    temp.replace(OFFSET_FILE)
 
 
 def telegram_call(method: str, token: str, *, params=None, data=None) -> dict[str, Any]:
@@ -685,7 +710,7 @@ def find_duplicate_in_registry(
     return None
 
 
-def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
+def _deliver_candidates_unlocked(token: str, chat_id: str, state: dict[str, Any]) -> None:
     queue = load_json(QUEUE_FILE, {})
     if not isinstance(queue, dict) or str(queue.get("generated_at") or "")[:10] != current_date():
         return
@@ -754,6 +779,13 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
             return
         sent_topics = set(state["sent_topic_keys"])
         sent_members = set(state["sent_member_keys"])
+
+
+
+def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
+    with _BOT_STATE_LOCK:
+        _deliver_candidates_unlocked(token, chat_id, state)
+
 
 
 def normalize_title(value: str) -> str:
@@ -1005,7 +1037,7 @@ def handle_promo_selection_callback(
     start_promo_audit_results(token, chat_id, category, platform, group_key)
     return True
 
-def handle_update(
+def _handle_update_unlocked(
     update: dict[str, Any],
     token: str,
     chat_id: str,
@@ -1157,6 +1189,25 @@ def handle_update(
     return True
 
 
+
+def handle_update(
+    update: dict[str, Any],
+    token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    community_inbox_chat_id: str | None = None,
+) -> bool:
+    if update.get("callback_query"):
+        return _handle_update_unlocked(
+            update, token, chat_id, state, community_inbox_chat_id
+        )
+    with _BOT_STATE_LOCK:
+        return _handle_update_unlocked(
+            update, token, chat_id, state, community_inbox_chat_id
+        )
+
+
+
 def poll_updates(
     token: str,
     chat_id: str,
@@ -1168,11 +1219,62 @@ def poll_updates(
         params["offset"] = int(state["offset"])
     result = telegram_call("getUpdates", token, params=params)
     updates = result.get("result", [])
-    for update in updates:
+    # Dispatch button callbacks ahead of ordinary messages; message handling
+    # can wait on editor state writes but callback queries expire quickly.
+    ordered = [u for u in updates if u.get("callback_query")]
+    ordered.extend(u for u in updates if not u.get("callback_query"))
+    max_handled_id: int | None = None
+    failed_id: int | None = None
+    for update in ordered:
         if not handle_update(update, token, chat_id, state, community_inbox_chat_id):
+            failed_id = int(update.get("update_id") or 0)
             break
-        state["offset"] = int(update["update_id"]) + 1
-        save_state(state)
+        update_id = int(update.get("update_id") or 0)
+        max_handled_id = update_id if max_handled_id is None else max(max_handled_id, update_id)
+    if failed_id is not None:
+        # Keep the failed update available for a retry, even if a newer
+        # callback from this batch was handled first.
+        offset = max(int(state.get("offset") or 0), failed_id)
+    elif max_handled_id is not None:
+        offset = max(int(state.get("offset") or 0), max_handled_id + 1)
+    else:
+        return
+    state["offset"] = offset
+    # Store polling progress separately so callbacks never wait for the
+    # delivery worker's shared editorial-state file lock.
+    save_update_offset(offset)
+
+
+
+def start_maintenance_cycle(
+    token: str,
+    chat_id: str,
+    community_inbox_chat_id: str,
+    state: dict[str, Any],
+) -> bool:
+    if not _MAINTENANCE_LOCK.acquire(blocking=False):
+        return False
+
+    def worker() -> None:
+        try:
+            poll_inbox(token, community_inbox_chat_id)
+            deliver_candidates(token, chat_id, state)
+        except Exception as exc:
+            print(f"[Telegram bot] Ошибка фонового цикла: {exc}", flush=True)
+        finally:
+            _MAINTENANCE_LOCK.release()
+
+    try:
+        threading.Thread(
+            target=worker,
+            name="telegram-maintenance",
+            daemon=True,
+        ).start()
+    except Exception as exc:
+        _MAINTENANCE_LOCK.release()
+        print(f"[Telegram bot] Не удалось запустить фоновый цикл: {exc}", flush=True)
+        return False
+    return True
 
 
 def main() -> int:
@@ -1189,17 +1291,17 @@ def main() -> int:
         return 1
     RUNTIME.mkdir(parents=True, exist_ok=True)
     state = migrate_state(load_json(STATE_FILE, initial_state()))
+    state["offset"] = load_update_offset(state.get("offset"))
     save_state(state)
     print("Telegram-бот редакционных тем запущен.", flush=True)
     if community_inbox_chat_id != chat_id:
         print("[Telegram bot] Входящие ВК/ОК направляются в редакторскую группу.", flush=True)
     print("Проверка повторов работает локально, без внешнего API.", flush=True)
+    start_maintenance_cycle(token, chat_id, community_inbox_chat_id, state)
     while True:
         try:
-            state = migrate_state(load_json(STATE_FILE, state))
-            poll_inbox(token, community_inbox_chat_id)
-            deliver_candidates(token, chat_id, state)
             poll_updates(token, chat_id, state, community_inbox_chat_id)
+            start_maintenance_cycle(token, chat_id, community_inbox_chat_id, state)
         except KeyboardInterrupt:
             print("Telegram-бот остановлен.", flush=True)
             return 0
