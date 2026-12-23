@@ -158,9 +158,11 @@ def _vk_call(token: str, method: str, **params: Any) -> Any:
     return payload.get("response")
 
 
-def _scan_vk(state: dict[str, Any], errors: list[str]) -> None:
+def _scan_vk(state: dict[str, Any], errors: list[str], group_filter: str | None = None) -> None:
     service_token = _secret("vk_service_key.txt", "VK_SERVICE_KEY")
     for screen_name, (label, token_file, env_name) in VK_TARGETS.items():
+        if group_filter and screen_name != group_filter:
+            continue
         token = _secret(token_file, env_name)
         if not token:
             errors.append(f"VK · {label}: не найден токен {token_file}.")
@@ -211,7 +213,7 @@ def _scan_vk(state: dict[str, Any], errors: list[str]) -> None:
             errors.append(f"VK · {label}: {str(exc)[:240]}")
 
 
-def _scan_telegram(state: dict[str, Any], errors: list[str]) -> None:
+def _scan_telegram(state: dict[str, Any], errors: list[str], group_filter: str | None = None) -> None:
     """Read history with the existing authorized user session, never external sources."""
     try:
         from external_sources import _new_telegram_client
@@ -230,6 +232,8 @@ def _scan_telegram(state: dict[str, Any], errors: list[str]) -> None:
                 if not client.is_user_authorized():
                     raise RuntimeError("сессия пользователя Telegram не авторизована")
                 for username, label in TELEGRAM_TARGETS.items():
+                    if group_filter and username != group_filter:
+                        continue
                     cursor = int(state["cursors"]["telegram"].get(username, 0) or 0)
                     newest_id = cursor
                     try:
@@ -319,7 +323,7 @@ def _ok_topic_text(topic: dict[str, Any]) -> str:
     return "\n".join(dict.fromkeys(values))
 
 
-def _scan_ok(state: dict[str, Any], errors: list[str]) -> None:
+def _scan_ok(state: dict[str, Any], errors: list[str], group_filter: str | None = None) -> None:
     token = _secret("ok_content_access_token.txt", "OK_CONTENT_ACCESS_TOKEN")
     application_key = _secret("ok_application_key.txt", "OK_APPLICATION_KEY")
     application_secret = _secret("ok_application_secret.txt", "OK_APPLICATION_SECRET")
@@ -344,6 +348,8 @@ def _scan_ok(state: dict[str, Any], errors: list[str]) -> None:
         return
 
     for short_name, label in OK_TARGETS.items():
+        if group_filter and short_name != group_filter:
+            continue
         group_id = str(group_ids.get(short_name) or "").strip()
         if not group_id:
             errors.append(f"OK · {label}: нет числового ID в ok_promo_group_ids.json.")
@@ -417,7 +423,10 @@ def _batch_text(category: str, entries: list[dict[str, Any]], batch_number: int)
     return "\n".join(lines).strip()
 
 
-def _make_batches(state: dict[str, Any], category: str) -> list[dict[str, Any]]:
+def _make_batches(
+    state: dict[str, Any], category: str, platform: str | None = None,
+    group_key: str | None = None,
+) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     now = int(time.time())
     for item in state["candidates"].values():
@@ -433,6 +442,8 @@ def _make_batches(state: dict[str, Any], category: str) -> list[dict[str, Any]]:
         item for item in state["candidates"].values()
         if isinstance(item, dict) and item.get("status") == "pending"
         and item.get("category") == category and not item.get("batch_id")
+        and (platform is None or item.get("platform") == platform)
+        and (group_key is None or item.get("group_key") == group_key)
     ]
     pending.sort(key=lambda item: (item.get("group_name", ""), item.get("platform", ""), item.get("created_at", 0)))
     for item in pending[:MAX_REVIEW_ITEMS]:
@@ -465,22 +476,41 @@ def _make_batches(state: dict[str, Any], category: str) -> list[dict[str, Any]]:
     return batches
 
 
-def run_promo_audit(category: str) -> dict[str, Any]:
-    """Scan all configured owned sources and stage matching posts for review."""
+def run_promo_audit(
+    category: str, platform: str | None = None, group_key: str | None = None,
+) -> dict[str, Any]:
+    """Scan all configured sources or one selected community, then stage matches."""
     if category not in {"gift", "ad"}:
         raise ValueError("Поддерживаются только gift и ad.")
+    aliases = {"tg": "Telegram", "telegram": "Telegram", "vk": "VK", "ok": "OK"}
+    if platform is not None:
+        platform = aliases.get(str(platform).casefold(), str(platform))
+        targets = {"Telegram": TELEGRAM_TARGETS, "VK": VK_TARGETS, "OK": OK_TARGETS}
+        if platform not in targets:
+            raise ValueError("Неизвестная площадка.")
+        if group_key not in targets[platform]:
+            raise ValueError("Неизвестное сообщество для выбранной площадки.")
     state = _load_state()
     errors: list[str] = []
-    _scan_telegram(state, errors)
-    _scan_vk(state, errors)
-    _scan_ok(state, errors)
-    batches = _make_batches(state, category)
+    if platform is None or platform == "Telegram":
+        _scan_telegram(state, errors, group_filter=group_key if platform else None)
+    if platform is None or platform == "VK":
+        _scan_vk(state, errors, group_filter=group_key if platform else None)
+    if platform is None or platform == "OK":
+        _scan_ok(state, errors, group_filter=group_key if platform else None)
+    batches = _make_batches(state, category, platform=platform, group_key=group_key)
+    def in_scope(item: dict[str, Any]) -> bool:
+        return (
+            item.get("category") == category
+            and (platform is None or item.get("platform") == platform)
+            and (group_key is None or item.get("group_key") == group_key)
+        )
     pending_count = sum(
-        item.get("status") == "pending" and item.get("category") == category
+        item.get("status") == "pending" and in_scope(item)
         for item in state["candidates"].values() if isinstance(item, dict)
     )
     deferred_count = sum(
-        item.get("status") == "deferred" and item.get("category") == category
+        item.get("status") == "deferred" and in_scope(item)
         for item in state["candidates"].values() if isinstance(item, dict)
     )
     return {
@@ -490,6 +520,46 @@ def run_promo_audit(category: str) -> dict[str, Any]:
         "deferred_count": deferred_count,
     }
 
+
+def promo_selection_menu(category: str) -> dict[str, Any]:
+    if category not in {"gift", "ad"}:
+        raise ValueError("Поддерживаются только gift и ad.")
+    buttons: list[dict[str, str]] = []
+    for short_name, label in TELEGRAM_TARGETS.items():
+        buttons.append({"text": f"TG · {label}", "callback_data": f"pa:s:{category}:tg:{short_name}"})
+    for short_name, (label, _token_file, _env_name) in VK_TARGETS.items():
+        buttons.append({"text": f"VK · {label}", "callback_data": f"pa:s:{category}:vk:{short_name}"})
+    for short_name, label in OK_TARGETS.items():
+        buttons.append({"text": f"ОК · {label}", "callback_data": f"pa:s:{category}:ok:{short_name}"})
+    rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+    action = "розыгрыши" if category == "gift" else "рекламу"
+    return {
+        "text": f"Выбери одно сообщество — проверю только его публикации на {action}:",
+        "reply_markup": {"inline_keyboard": rows},
+    }
+
+
+def parse_selection_callback(data: str) -> tuple[str, str, str] | None:
+    parts = str(data or "").split(":", 4)
+    if len(parts) != 5 or parts[0] != "pa" or parts[1] != "s":
+        return None
+    category, alias, group_key = parts[2], parts[3], parts[4]
+    platform = {"tg": "Telegram", "vk": "VK", "ok": "OK"}.get(alias)
+    if category not in {"gift", "ad"} or platform is None:
+        return None
+    targets = {"Telegram": TELEGRAM_TARGETS, "VK": VK_TARGETS, "OK": OK_TARGETS}[platform]
+    if group_key not in targets:
+        return None
+    return category, platform, group_key
+
+
+def parse_direct_command(command: str) -> tuple[str, str, str] | None:
+    match = re.fullmatch(r"/(gift|ad)_(tg|vk|ok)_([a-z0-9_]+)", str(command or "").casefold())
+    if not match:
+        return None
+    category, alias, group_key = match.groups()
+    parsed = parse_selection_callback(f"pa:s:{category}:{alias}:{group_key}")
+    return parsed
 
 def bind_batch_message(batch_id: str, chat_id: str, message_id: int) -> None:
     state = _load_state()
