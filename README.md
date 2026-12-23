@@ -8,6 +8,7 @@
 2. Установите зависимость, если это новая среда: `python -m pip install requests`.
 3. Проверьте локальные секреты в `.secrets/`:
    - `vk_service_key.txt`
+   - `vk_inbox_user_token.txt` и `ok_group_access_token.txt` — для входящих предложений, если включаете этот модуль.
    - `github_token.txt`
    - секреты Telegram, если используете уведомления трекера.
 4. Запустите `run_smm_poiskovik.py`.
@@ -22,6 +23,7 @@
 - `src/predictor.py` — итоговый рейтинг `editorial_v2`; канонический рейтинг — `prediction.priority_score`.
 - `src/metrics.py` — общие расчёты метрик.
 - `src/editorial_rules.py` — единые жёсткие фильтры и удаление устаревших флагов из runtime-данных.
+- `src/community_inbox/` — отдельный сбор входящих сообщений и предложек ВК/ОК для редакционного Telegram-чата; ограничения и настройка описаны в `docs/community-inbox.md`.
 - `src/smm_poiskovik_engagement_tracker.py` — отдельное измерение динамики вовлечённости.
 - `tools/diagnostic.py` — диагностика очередей без изменения файлов.
 - `tools/check_smm_poiskovik_connections.py` — проверка подключений VK/Telegram без запуска монитора.
