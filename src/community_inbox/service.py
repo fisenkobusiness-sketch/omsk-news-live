@@ -253,11 +253,14 @@ def _send_item(
     body: str,
     url: str,
     details: dict[str, Any],
+    fallback_url: str = "",
 ) -> bool:
     item_id = uuid.uuid4().hex[:24]
     keyboard: list[list[dict[str, str]]] = []
     if url:
         keyboard.append([{"text": "Открыть", "url": url}])
+    if fallback_url and fallback_url != url:
+        keyboard.append([{"text": "С телефона", "url": fallback_url}])
     if kind == "suggestion":
         keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
     message = _telegram_text(title, body, platform)
@@ -637,6 +640,7 @@ def _process_ok_pending(
                 title="",
                 body=body or "Подписчик прислал сообщение без текста.",
                 url=source_url,
+                fallback_url=f"https://ok.ru/{group_key}/messages",
                 details={
                     "chat_id": chat_ref,
                     "message_id": event_key,
