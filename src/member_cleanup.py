@@ -186,7 +186,7 @@ def _telegram_reason(user: Any) -> str | None:
     signal = _profile_signal(name)
     if signal:
         prefix = "бот" if bool(getattr(user, "bot", False)) else "профиль"
-        return f"В имени или username {prefixа if False else prefix} найден маркер «{signal}»."
+        return f"В имени или username {prefix} найден маркер «{signal}»."
     return None
 
 
@@ -555,6 +555,7 @@ def _remove_candidate(candidate: dict[str, Any]) -> None:
         try:
             from external_sources import _new_telegram_client
             from telegram_session_lock import telegram_user_session_lock
+            from telethon.tl.types import InputPeerUser
         except Exception as exc:
             raise RuntimeError(f"Не удалось загрузить Telegram-сессию: {exc}") from exc
 
@@ -570,9 +571,7 @@ def _remove_candidate(candidate: dict[str, Any]) -> None:
                 participant: Any = (
                     client.get_input_entity(user_id)
                     if access_hash is None
-                    else __import__(
-                        "telethon.tl.types", fromlist=["InputPeerUser"]
-                    ).InputPeerUser(user_id=user_id, access_hash=int(access_hash))
+                    else InputPeerUser(user_id=user_id, access_hash=int(access_hash))
                 )
                 # Telethon kick removes the participant without keeping a ban,
                 # so the account can rejoin later if the removal was mistaken.
