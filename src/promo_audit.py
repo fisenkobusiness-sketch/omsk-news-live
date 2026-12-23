@@ -618,6 +618,7 @@ def handle_promo_callback(
          if isinstance(item, dict) and item.get("callback_key") == short_key),
         None,
     )
+    candidate_batch_id = str(candidate.get("batch_id") or "") if candidate else ""
     answer = "Эта кнопка уже обработана."
     alert = False
     if candidate and candidate.get("status") == "pending":
@@ -634,6 +635,8 @@ def handle_promo_callback(
         else:
             candidate["status"] = "deferred"
             candidate["review_after"] = int(time.time()) + 24 * 60 * 60
+            candidate.pop("batch_id", None)
+            candidate.pop("callback_key", None)
             answer = "Отложил на сутки. Публикация осталась на месте."
         _save_state(state)
     try:
@@ -645,7 +648,7 @@ def handle_promo_callback(
     except Exception:
         pass
     if candidate:
-        batch_id = str(candidate.get("batch_id") or "")
+        batch_id = candidate_batch_id
         batch = state["batches"].get(batch_id) or {}
         try:
             _bot_api(token, "editMessageReplyMarkup", {
