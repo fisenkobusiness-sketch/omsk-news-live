@@ -112,7 +112,11 @@ def _ok_call(
     query = {"access_token": token, **(params or {})}
     if method.upper() == "POST":
         response = requests.post(
-            url, params=query, json=body or {}, timeout=HTTP_TIMEOUT
+            url,
+            params=query,
+            json=body or {},
+            headers={"Content-Type": "application/json;charset=utf-8"},
+            timeout=HTTP_TIMEOUT,
         )
     else:
         response = requests.get(url, params=query, timeout=HTTP_TIMEOUT)
@@ -169,7 +173,7 @@ def _attachment_lines(attachments: Any) -> tuple[list[str], str]:
             or ""
         ).strip()
         if not url and kind == "video" and item.get("owner_id") and item.get("id"):
-            url = f"https://vk.com/video{item['owner_id']}_{item['id']}"
+            url = f"https://vk.ru/video{item['owner_id']}_{item['id']}"
         if url and not first_url:
             first_url = url
         label = kind or "вложение"
@@ -315,7 +319,7 @@ def _poll_vk_messages(token: str, group_id: int, chat_token: str, chat_id: str, 
             body, attachment_url = _vk_message_text(message)
             sender_id = int(message.get("from_id") or 0)
             sender = profiles.get(sender_id, f"ID {sender_id}" if sender_id else "подписчик")
-            source_url = attachment_url or f"https://vk.com/im?sel={peer_id}"
+            source_url = attachment_url or f"https://vk.ru/im?sel={peer_id}"
             title = f"Сообщение от {sender}"
             if _send_item(
                 chat_token,
@@ -367,7 +371,7 @@ def _poll_vk_suggestions(token: str, group_id: int, chat_token: str, chat_id: st
         if source_key in state["seen_ids"]:
             continue
         body, attachment_url = _vk_message_text(post)
-        url = f"https://vk.com/wall-{group_id}_{post_id}"
+        url = f"https://vk.ru/wall-{group_id}_{post_id}"
         if attachment_url:
             body = "\n".join(part for part in [body, attachment_url] if part)
         _send_item(
@@ -572,22 +576,6 @@ def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
             toast = "Убрано из очереди; исходное сообщение уже отмечено прочитанным."
         del state["items"][item_id]
         _save_state(state)
-        message = callback.get("message") or {}
-        if message.get("message_id") and message.get("chat"):
-            _telegram_call(
-                telegram_token,
-                "editMessageReplyMarkup",
-                {
-                    "chat_id": message["chat"]["id"],
-                    "message_id": message["message_id"],
-                    "reply_markup": {"inline_keyboard": []},
-                },
-            )
-        _telegram_call(
-            telegram_token,
-            "answerCallbackQuery",
-            {"callback_query_id": callback.get("id"), "text": toast},
-        )
     except Exception as exc:
         _telegram_call(
             telegram_token,
@@ -598,4 +586,25 @@ def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
                 "show_alert": True,
             },
         )
+        return True
+
+    message = callback.get("message") or {}
+    if message.get("message_id") and message.get("chat"):
+        try:
+            _telegram_call(
+                telegram_token,
+                "editMessageReplyMarkup",
+                {
+                    "chat_id": message["chat"]["id"],
+                    "message_id": message["message_id"],
+                    "reply_markup": {"inline_keyboard": []},
+                },
+            )
+        except Exception as exc:
+            print(f"[Inbox] Не удалось убрать кнопку после действия: {exc}", flush=True)
+    _telegram_call(
+        telegram_token,
+        "answerCallbackQuery",
+        {"callback_query_id": callback.get("id"), "text": toast},
+    )
     return True
