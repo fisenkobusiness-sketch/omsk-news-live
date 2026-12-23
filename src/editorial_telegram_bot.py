@@ -912,7 +912,7 @@ def send_promo_audit_results(
         send_message(token, chat_id, reply_text)
     errors = audit.get("errors") or []
     if errors:
-        error_text = "Не удалось проверить источник:\\n" + "\\n".join(f"• {item}" for item in errors)
+        error_text = "Не удалось проверить источник:\n" + "\n".join(f"• {item}" for item in errors)
         send_message(token, chat_id, truncate_telegram_text(error_text, 3500))
 
 
