@@ -517,17 +517,23 @@ def _poll_ok(token: str, chat_token: str, chat_id: str, state: dict[str, Any]) -
 def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
     """Poll supported VK/OK inboxes once; errors never stop the editorial bot."""
     state = _load_state()
-    vk_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
+    vk_user_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
+    vk_group_token = _secret("vk_inbox_group_token.txt", "VK_INBOX_GROUP_TOKEN")
     ok_token = _secret("ok_group_access_token.txt", "OK_GROUP_ACCESS_TOKEN")
-    if vk_token:
+    if vk_user_token and vk_group_token:
         try:
-            group_id = _vk_group_id(vk_token, state)
-            _poll_vk_messages(vk_token, group_id, telegram_token, telegram_chat_id, state)
-            _poll_vk_suggestions(vk_token, group_id, telegram_token, telegram_chat_id, state)
+            group_id = _vk_group_id(vk_user_token, state)
+            _poll_vk_messages(vk_group_token, group_id, telegram_token, telegram_chat_id, state)
+            _poll_vk_suggestions(vk_user_token, group_id, telegram_token, telegram_chat_id, state)
         except Exception as exc:
-            print(f"[Inbox VK] Не удалось получить новые обращения: {exc}", flush=True)
+            print(f"[Inbox VK] Не удалось получить новые обращения: ${exc}", flush=True)
     elif "vk" not in _warned:
-        print("[Inbox VK] Настройте .secrets/vk_inbox_user_token.txt.", flush=True)
+        missing = []
+        if not vk_user_token:
+            missing.append(".secrets/vk_inbox_user_token.txt")
+        if not vk_group_token:
+            missing.append(".secrets/vk_inbox_group_token.txt")
+        print("[Inbox VK] Не настроены: " + ", ".join(missing) + ".", flush=True)
         _warned.add("vk")
     if ok_token:
         try:
