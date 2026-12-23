@@ -908,7 +908,7 @@ def send_promo_audit_results(
         elif pending_count:
             reply_text = f"Новых сообщений нет. В очереди уже есть {pending_count}; предыдущая карточка должна быть выше."
         elif deferred_count:
-            reply_text = f"Новых кандидатов нет. {deferred_count} публикаций отложены на сутки."
+            reply_text = f"Новых кандидатов нет. {deferred_count} публикаций отложены на 3 дня."
         else:
             reply_text = f"Кандидатов на {category_label} в выбранной группе не найдено."
         send_message(token, chat_id, reply_text)
