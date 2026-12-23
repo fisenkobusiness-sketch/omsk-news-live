@@ -49,6 +49,13 @@ def _secret(filename: str, env_name: str) -> str:
         return ""
 
 
+def _vk_member_token() -> str:
+    return (
+        _secret("vk_member_cleanup_user_token.txt", "VK_MEMBER_CLEANUP_USER_TOKEN")
+        or _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
+    )
+
+
 def _vk_call(token: str, method: str, **params: Any) -> Any:
     response = requests.post(
         f"{VK_API}/{method}",
@@ -272,14 +279,11 @@ def _vk_group_id(group_key: str, user_token: str) -> int:
 
 
 def _scan_vk(group_key: str, group_name: str) -> list[dict[str, Any]]:
-    token = _secret(
-        "vk_member_cleanup_user_token.txt",
-        "VK_MEMBER_CLEANUP_USER_TOKEN",
-    )
+    token = _vk_member_token()
     if not token:
         raise RuntimeError(
-            "Не настроен .secrets/vk_member_cleanup_user_token.txt. "
-            "Нужен пользовательский токен администратора с доступом к управлению группой."
+            "Не найден пользовательский токен ВК. Настрой .secrets/vk_inbox_user_token.txt "
+            "или .secrets/vk_member_cleanup_user_token.txt."
         )
     group_id = _vk_group_id(group_key, token)
     found: list[dict[str, Any]] = []
@@ -529,14 +533,11 @@ def _answer_callback(token: str, callback_id: Any, text: str, show_alert: bool =
 def _remove_candidate(candidate: dict[str, Any]) -> None:
     platform = str(candidate.get("platform") or "")
     if platform == "VK":
-        token = _secret(
-            "vk_member_cleanup_user_token.txt",
-            "VK_MEMBER_CLEANUP_USER_TOKEN",
-        )
+        token = _vk_member_token()
         if not token:
             raise RuntimeError(
-                "Не настроен пользовательский токен администратора "
-                ".secrets/vk_member_cleanup_user_token.txt."
+                "Не найден пользовательский токен ВК. Настрой .secrets/vk_inbox_user_token.txt "
+                "или .secrets/vk_member_cleanup_user_token.txt."
             )
         group_id = int(candidate.get("group_id") or 0)
         if not group_id:
