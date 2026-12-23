@@ -60,7 +60,7 @@ def main() -> int:
         "client_id": client_id,
         "redirect_uri": REDIRECT_URI,
         "display": "page",
-        "scope": "wall,groups,offline",
+        "scope": "wall",
         "response_type": "code",
         "state": state,
     }
