@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T00:02:01+06:00",
+  "generated_at": "2026-12-24T00:13:11+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,128 @@
   },
   "topics": [
     {
-      "score": 54.3,
+      "score": 49.6,
+      "base_score": 32.5,
+      "recency_score": 93.7,
+      "age_minutes": 11.3,
+      "newest_source_timestamp": 1798048916.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "tg_omsk_smi",
+          "id": 34772,
+          "source_name": "Новости Омска и Области",
+          "source_type": "telegram",
+          "timestamp": 1798048916,
+          "date": "2026-12-24 00:01:56",
+          "text": "Спортсмену вручили удостоверение заслуженного мастера спорта России\n⠀\nОн поблагодарил губернатора Омской области Виталия Хоценко за возможность работать в одной команде.\n⠀\nСпортсмен также поблагодарил министра спорта России Михаила Дегтярёва, Бату Хасикова и своего тренера Сергея Старовойта.\n\n📲 Читайте нас в МАКС\n😊 Подписаться | Прислать новость",
+          "url": "https://t.me/omsk_smi/34772",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "Спортсмену вручили удостоверение заслуженного мастера спорта России\n⠀\nОн поблагодарил губернатора Омской области Виталия Хоценко за возможность работать в одной команде.\n⠀\nСпортсмен также поблагодарил министра спорта России Михаила Дегтярёва, Бату Хасикова и своего тренера Сергея Старовойта.\n\n📲 Читайте нас в МАКС\n😊 Подписаться | Прислать новость",
+      "primary_source": "tg_omsk_smi",
+      "primary_url": "https://t.me/omsk_smi/34772",
+      "source_urls": [
+        "https://t.me/omsk_smi/34772"
+      ],
+      "prediction": {
+        "priority_score": 59.9,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 42.9,
+        "training_samples_1h": 947,
+        "training_samples_3h": 880,
+        "predicted_engagement_1h": 0.008022,
+        "predicted_engagement_3h": 0.008326,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.012434,
+            "engagement_3h": 0.011815,
+            "priority_score": 53.4,
+            "training_samples_1h": 458,
+            "training_samples_3h": 427
+          },
+          "zhest": {
+            "engagement_1h": 0.003749,
+            "engagement_3h": 0.004268,
+            "priority_score": 24.5,
+            "training_samples_1h": 489,
+            "training_samples_3h": 453
+          }
+        },
+        "editorial_quality_score": 46.7,
+        "editorial_quality_components": {
+          "audience_model": 53.4,
+          "event_impact": 20.0,
+          "editorial_priority": 59.9
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 93.7,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 49.6,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 52.6,
       "base_score": 36.9,
-      "recency_score": 99.0,
-      "age_minutes": 1.7,
+      "recency_score": 92.8,
+      "age_minutes": 12.9,
       "newest_source_timestamp": 1798048817.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -98,7 +216,7 @@
         "https://vk.ru/wall-65278212_737884"
       ],
       "prediction": {
-        "priority_score": 61.7,
+        "priority_score": 59.6,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -126,11 +244,11 @@
             "training_samples_3h": 453
           }
         },
-        "editorial_quality_score": 51.8,
+        "editorial_quality_score": 51.3,
         "editorial_quality_components": {
           "audience_model": 62.8,
           "event_impact": 20.0,
-          "editorial_priority": 61.7
+          "editorial_priority": 59.6
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -141,7 +259,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 99.0,
+          "freshness": 92.8,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -158,7 +276,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 54.3,
+          "analyzer_score": 52.6,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
