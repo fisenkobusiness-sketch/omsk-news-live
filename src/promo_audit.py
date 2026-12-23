@@ -597,26 +597,32 @@ def release_batch(batch_id: str) -> None:
 
 
 def _telegram_mtproto_delete(candidate: dict[str, Any]) -> None:
-    from external_sources import _telegram_settings
-
     try:
-        from telethon.sync import TelegramClient
+        from external_sources import _new_telegram_client
+        from telegram_session_lock import telegram_user_session_lock
+        from telethon.tl.functions.channels import DeleteMessagesRequest
+        from telethon.tl.types import InputChannel
     except ImportError as exc:
         raise RuntimeError("Не установлена Telethon.") from exc
-    token = _secret("telegram_bot_token.txt", "TELEGRAM_BOT_TOKEN")
-    if not token:
-        raise RuntimeError("не найден .secrets/telegram_bot_token.txt")
-    api_id, api_hash, proxy = _telegram_settings()
-    session = SECRETS / "telegram_promo_delete_bot"
-    client = TelegramClient(str(session), api_id, api_hash, proxy=proxy, timeout=15, request_retries=2)
-    try:
-        client.start(bot_token=token)
-        entity = client.get_entity(str(candidate["channel"]))
-        client.delete_messages(entity, [int(candidate["post_id"])])
-    finally:
-        if client.is_connected():
-            client.disconnect()
 
+    # Delete as the already-authorized owner account, not as the bot account.
+    # This is the same account that reads the channel history and avoids the
+    # bot-session rejection observed for channel posts.
+    with telegram_user_session_lock():
+        client = _new_telegram_client()
+        try:
+            client.connect()
+            if not client.is_user_authorized():
+                raise RuntimeError("пользовательская Telegram-сессия не авторизована")
+            entity = client.get_entity(str(candidate["channel"]))
+            access_hash = getattr(entity, "access_hash", None)
+            if access_hash is None:
+                raise RuntimeError("не удалось получить канал для удаления")
+            channel = InputChannel(int(entity.id), int(access_hash))
+            client(DeleteMessagesRequest(channel=channel, id=[int(candidate["post_id"])]))
+        finally:
+            if client.is_connected():
+                client.disconnect()
 
 def _delete_candidate(candidate: dict[str, Any]) -> None:
     platform = candidate.get("platform")
