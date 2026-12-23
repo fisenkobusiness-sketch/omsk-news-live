@@ -1,0 +1,618 @@
+# -*- coding: utf-8 -*-
+"""Review and selectively remove old giveaways/ads from owned social pages."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+SECRETS = ROOT / ".secrets"
+RUNTIME = ROOT / "runtime"
+STATE_FILE = RUNTIME / "promo_audit_state.json"
+HTTP_TIMEOUT = 20
+PAGE_SIZE = 100
+MAX_REVIEW_ITEMS = 32
+ITEMS_PER_MESSAGE = 6
+
+TELEGRAM_TARGETS = {
+    "ghest_omska": "Жесть Омска",
+    "golosomska": "Голос Омска",
+    "omsknewstrain": "Омск News Train",
+    "chp_omsk": "ЧП Омск",
+    "omsk_ed": "Омск Эд",
+}
+VK_TARGETS = {
+    "omskgolos": ("Голос Омска", "vk_omskgolos_group_token.txt", "VK_OMSKGOLOS_GROUP_TOKEN"),
+    "ghest_omska": ("Жесть Омска", "vk_ghest_omska_group_token.txt", "VK_GHEST_OMSKA_GROUP_TOKEN"),
+    "talking_omsk": ("Говорящий Омск", "vk_talking_omsk_group_token.txt", "VK_TALKING_OMSK_GROUP_TOKEN"),
+    "you_love_omsk": ("Подслушано Омск | Левый берег", "vk_you_love_omsk_group_token.txt", "VK_YOU_LOVE_OMSK_GROUP_TOKEN"),
+}
+OK_TARGETS = {
+    "omskgolos": "Голос Омска",
+    "omskincident": "ЧП ОМСК",
+    "omsknovosti": "Новости Омска",
+    "omsknosti": "Омскности — Новости Омск",
+}
+VK_API = "https://api.vk.com/method"
+OK_API = "https://api.ok.ru/fb.do"
+VK_API_VERSION = "5.199"
+
+sys_path_added = False
+
+
+def _secret(filename: str, env_name: str = "") -> str:
+    value = os.getenv(env_name, "").strip() if env_name else ""
+    if value:
+        return value
+    try:
+        return (SECRETS / filename).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _load_state() -> dict[str, Any]:
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.setdefault("cursors", {"telegram": {}, "vk": {}, "ok": {}})
+    data.setdefault("candidates", {})
+    data.setdefault("batches", {})
+    if not isinstance(data["candidates"], dict):
+        data["candidates"] = {}
+    if not isinstance(data["batches"], dict):
+        data["batches"] = {}
+    # Recover a batch that was staged but never sent before a crash.
+    for batch_id, batch in list(data["batches"].items()):
+        if not isinstance(batch, dict) or batch.get("message_id") is not None:
+            continue
+        for key in batch.get("keys", []):
+            candidate = data["candidates"].get(key)
+            if isinstance(candidate, dict) and candidate.get("batch_id") == batch_id:
+                candidate.pop("batch_id", None)
+        data["batches"].pop(batch_id, None)
+    return data
+
+
+def _save_state(state: dict[str, Any]) -> None:
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    temporary = STATE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(STATE_FILE)
+
+
+def _classify(text: str) -> set[str]:
+    """Use the project's ad classifier; gifts are kept in their own category."""
+    from ad_classifier import _assessment
+
+    assessment = _assessment(text)
+    giveaway_reason = "анонс или продвижение розыгрыша"
+    if giveaway_reason in assessment.get("signals", []):
+        return {"gift"}
+    if assessment.get("excluded"):
+        return {"ad"}
+    return set()
+
+
+def _clean(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def _title(text: str) -> str:
+    return next((line.strip() for line in str(text or "").splitlines() if line.strip()), "Без заголовка")[:220]
+
+
+def _candidate_key(platform: str, group: str, post_id: Any) -> str:
+    return f"{platform}:{group}:{post_id}"
+
+
+def _add_candidate(
+    state: dict[str, Any], *, platform: str, group_key: str, group_name: str,
+    post_id: Any, text: str, url: str, categories: set[str], extra: dict[str, Any] | None = None,
+) -> None:
+    if not categories:
+        return
+    for category in categories:
+        key = _candidate_key(platform, group_key, post_id) + ":" + category
+        if key in state["candidates"]:
+            continue
+        entry: dict[str, Any] = {
+            "key": key,
+            "platform": platform,
+            "group_key": group_key,
+            "group_name": group_name,
+            "post_id": str(post_id),
+            "category": category,
+            "title": _title(text),
+            "text": str(text or "")[:2500],
+            "url": url,
+            "status": "pending",
+            "created_at": int(time.time()),
+        }
+        if extra:
+            entry.update(extra)
+        state["candidates"][key] = entry
+
+
+def _vk_call(token: str, method: str, **params: Any) -> Any:
+    response = requests.post(
+        f"{VK_API}/{method}",
+        data={"access_token": token, "v": VK_API_VERSION, **params},
+        timeout=HTTP_TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("error"):
+        error = payload["error"]
+        raise RuntimeError(f"VK {method}: {error.get('error_msg') or 'ошибка API'}")
+    return payload.get("response")
+
+
+def _scan_vk(state: dict[str, Any], errors: list[str]) -> None:
+    service_token = _secret("vk_service_key.txt", "VK_SERVICE_KEY")
+    for screen_name, (label, token_file, env_name) in VK_TARGETS.items():
+        token = _secret(token_file, env_name)
+        if not token:
+            errors.append(f"VK · {label}: не найден токен {token_file}.")
+            continue
+        try:
+            lookup_token = service_token or token
+            groups = _vk_call(lookup_token, "groups.getById", group_ids=screen_name)
+            if not isinstance(groups, list) or not groups:
+                raise RuntimeError("groups.getById не вернул ID сообщества")
+            owner_id = -int(groups[0]["id"])
+            cursor = int(state["cursors"]["vk"].get(screen_name, 0) or 0)
+            newest_id = cursor
+            offset = 0
+            while True:
+                result = _vk_call(
+                    token, "wall.get", owner_id=owner_id, count=PAGE_SIZE,
+                    offset=offset, filter="owner",
+                )
+                posts = result.get("items", []) if isinstance(result, dict) else []
+                if not posts:
+                    break
+                reached_cursor = False
+                for post in posts:
+                    post_id = int(post.get("id") or 0)
+                    if cursor and post_id <= cursor:
+                        reached_cursor = True
+                        continue
+                    newest_id = max(newest_id, post_id)
+                    text = str(post.get("text") or "").strip()
+                    url = f"https://vk.ru/wall{owner_id}_{post_id}"
+                    _add_candidate(
+                        state, platform="VK", group_key=screen_name, group_name=label,
+                        post_id=post_id, text=text, url=url, categories=_classify(text),
+                        extra={"owner_id": owner_id},
+                    )
+                if reached_cursor or len(posts) < PAGE_SIZE:
+                    break
+                offset += len(posts)
+                time.sleep(0.35)
+            state["cursors"]["vk"][screen_name] = newest_id
+        except Exception as exc:
+            errors.append(f"VK · {label}: {str(exc)[:240]}")
+
+
+def _scan_telegram(state: dict[str, Any], errors: list[str]) -> None:
+    """Read history with the existing authorized user session, never external sources."""
+    try:
+        from external_sources import _new_telegram_client
+    except Exception as exc:
+        errors.append(f"Telegram: не удалось загрузить клиент: {str(exc)[:200]}")
+        return
+    client = None
+    try:
+        client = _new_telegram_client()
+        client.connect()
+        if not client.is_user_authorized():
+            raise RuntimeError("сессия пользователя Telegram не авторизована")
+        for username, label in TELEGRAM_TARGETS.items():
+            cursor = int(state["cursors"]["telegram"].get(username, 0) or 0)
+            newest_id = cursor
+            try:
+                entity = client.get_entity(username)
+                reached_cursor = False
+                for message in client.iter_messages(entity, limit=None, wait_time=1):
+                    post_id = int(getattr(message, "id", 0) or 0)
+                    if cursor and post_id <= cursor:
+                        reached_cursor = True
+                        break
+                    newest_id = max(newest_id, post_id)
+                    text = str(getattr(message, "message", None) or "").strip()
+                    if not text:
+                        continue
+                    _add_candidate(
+                        state, platform="Telegram", group_key=username, group_name=label,
+                        post_id=post_id, text=text,
+                        url=f"https://t.me/{username}/{post_id}",
+                        categories=_classify(text), extra={"channel": username},
+                    )
+                if not reached_cursor:
+                    state["cursors"]["telegram"][username] = newest_id
+                else:
+                    state["cursors"]["telegram"][username] = max(cursor, newest_id)
+            except Exception as exc:
+                errors.append(f"Telegram · {label}: {str(exc)[:240]}")
+    except Exception as exc:
+        errors.append(f"Telegram: {str(exc)[:240]}")
+    finally:
+        if client is not None and client.is_connected():
+            client.disconnect()
+
+
+def _ok_signed_call(application_key: str, application_secret: str, token: str, method: str, **params: Any) -> Any:
+    import hashlib
+
+    request_params: dict[str, Any] = {
+        "application_key": application_key,
+        "format": "json",
+        "method": method,
+        "access_token": token,
+        **params,
+    }
+    session_secret = hashlib.md5((token + application_secret).encode("utf-8")).hexdigest()
+    sign_values = "".join(
+        f"{key}={request_params[key]}"
+        for key in sorted(request_params)
+        if key not in {"access_token", "sig"} and request_params[key] is not None
+    )
+    request_params["sig"] = hashlib.md5((sign_values + session_secret).encode("utf-8")).hexdigest()
+    response = requests.get(OK_API, params=request_params, timeout=HTTP_TIMEOUT)
+    response.raise_for_status()
+    payload = response.json()
+    if isinstance(payload, dict) and (payload.get("error_code") or payload.get("error")):
+        message = payload.get("error_msg") or payload.get("error_description") or "ошибка API"
+        raise RuntimeError(f"OK {method}: {message}")
+    return payload
+
+
+def _ok_topics(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if not isinstance(payload, dict):
+        return []
+    for key in ("topics", "mediatopics", "media_topics", "items", "results"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+    return []
+
+
+def _ok_topic_text(topic: dict[str, Any]) -> str:
+    values = []
+    for key in ("title", "text", "message", "description", "content"):
+        value = topic.get(key)
+        if isinstance(value, str) and value.strip():
+            values.append(value.strip())
+    if not values:
+        blocks = topic.get("media")
+        if isinstance(blocks, list):
+            for block in blocks:
+                if isinstance(block, dict):
+                    for key in ("text", "title", "description"):
+                        value = block.get(key)
+                        if isinstance(value, str) and value.strip():
+                            values.append(value.strip())
+    return "\n".join(dict.fromkeys(values))
+
+
+def _scan_ok(state: dict[str, Any], errors: list[str]) -> None:
+    token = _secret("ok_content_access_token.txt", "OK_CONTENT_ACCESS_TOKEN")
+    application_key = _secret("ok_application_key.txt", "OK_APPLICATION_KEY")
+    application_secret = _secret("ok_application_secret.txt", "OK_APPLICATION_SECRET")
+    ids_path = SECRETS / "ok_promo_group_ids.json"
+    try:
+        group_ids = json.loads(ids_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        group_ids = {}
+    if not token or not application_key or not application_secret:
+        errors.append(
+            "OK: настройте .secrets/ok_content_access_token.txt, "
+            "ok_application_key.txt и ok_application_secret.txt."
+        )
+        return
+    if not isinstance(group_ids, dict):
+        group_ids = {}
+    if not group_ids:
+        errors.append(
+            "OK: добавьте числовые ID четырёх групп в "
+            ".secrets/ok_promo_group_ids.json."
+        )
+        return
+
+    for short_name, label in OK_TARGETS.items():
+        group_id = str(group_ids.get(short_name) or "").strip()
+        if not group_id:
+            errors.append(f"OK · {label}: нет числового ID в ok_promo_group_ids.json.")
+            continue
+        try:
+            cursor = int(state["cursors"]["ok"].get(short_name, 0) or 0)
+            newest_id = cursor
+            offset = 0
+            while True:
+                payload = _ok_signed_call(
+                    application_key, application_secret, token,
+                    "mediatopic.getTopics", gid=group_id,
+                    filter="GROUP_THEMES", count=PAGE_SIZE, offset=offset,
+                )
+                topics = _ok_topics(payload)
+                if not topics:
+                    if offset == 0:
+                        errors.append(
+                            f"OK · {label}: mediatopic.getTopics не вернул список публикаций "
+                            "(старый метод может быть недоступен)."
+                        )
+                    break
+                reached_cursor = False
+                for topic in topics:
+                    raw_id = topic.get("delete_id") or topic.get("topic_id") or topic.get("topicId") or topic.get("id")
+                    if raw_id is None:
+                        continue
+                    topic_id = str(raw_id)
+                    numeric_id = int(topic_id) if topic_id.isdigit() else 0
+                    if cursor and numeric_id and numeric_id <= cursor:
+                        reached_cursor = True
+                        continue
+                    newest_id = max(newest_id, numeric_id)
+                    text = _ok_topic_text(topic)
+                    _add_candidate(
+                        state, platform="OK", group_key=short_name, group_name=label,
+                        post_id=topic_id, text=text,
+                        url=f"https://ok.ru/group/{group_id}/topic/{topic_id}",
+                        categories=_classify(text),
+                        extra={"group_id": group_id, "delete_id": topic_id},
+                    )
+                if reached_cursor or len(topics) < PAGE_SIZE:
+                    break
+                offset += len(topics)
+                time.sleep(0.35)
+            if newest_id:
+                state["cursors"]["ok"][short_name] = newest_id
+        except Exception as exc:
+            errors.append(f"OK · {label}: {str(exc)[:240]}")
+
+
+def _batch_text(category: str, entries: list[dict[str, Any]], batch_number: int) -> str:
+    category_name = "Розыгрыши" if category == "gift" else "Реклама"
+    first = entries[0]
+    lines = [f"{first['group_name']}|{first['platform']}|{category_name}"]
+    for index, item in enumerate(entries, start=1):
+        preview = _clean(item.get("text"))[:260]
+        if len(_clean(item.get("text"))) > 260:
+            preview += "…"
+        lines.extend((f"{index}. {item['title']}", preview, item["url"], ""))
+    lines.append("Удалить — кнопка под списком. Оставить — снимет кнопки без удаления.")
+    return "\n".join(lines).strip()
+
+
+def _make_batches(state: dict[str, Any], category: str) -> list[dict[str, Any]]:
+    groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    pending = [
+        item for item in state["candidates"].values()
+        if isinstance(item, dict) and item.get("status") == "pending"
+        and item.get("category") == category and not item.get("batch_id")
+    ]
+    pending.sort(key=lambda item: (item.get("group_name", ""), item.get("platform", ""), item.get("created_at", 0)))
+    for item in pending[:MAX_REVIEW_ITEMS]:
+        key = (item["group_name"], item["platform"], category)
+        groups.setdefault(key, []).append(item)
+    batches = []
+    for entries in groups.values():
+        for start in range(0, len(entries), ITEMS_PER_MESSAGE):
+            part = entries[start:start + ITEMS_PER_MESSAGE]
+            batch_id = uuid.uuid4().hex[:10]
+            keys = [item["key"] for item in part]
+            state["batches"][batch_id] = {"keys": keys, "message_id": None, "chat_id": None}
+            for item in part:
+                item["batch_id"] = batch_id
+            rows = []
+            for item in part:
+                short_key = hashlib.sha1(item["key"].encode("utf-8")).hexdigest()[:12]
+                item["callback_key"] = short_key
+                rows.append([
+                    {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
+                    {"text": "Оставить", "callback_data": f"pa:k:{short_key}"},
+                ])
+            batches.append({
+                "batch_id": batch_id,
+                "keys": keys,
+                "text": _batch_text(category, part, start // ITEMS_PER_MESSAGE + 1),
+                "reply_markup": {"inline_keyboard": rows},
+            })
+    _save_state(state)
+    return batches
+
+
+def run_promo_audit(category: str) -> dict[str, Any]:
+    """Scan all configured owned sources and stage matching posts for review."""
+    if category not in {"gift", "ad"}:
+        raise ValueError("Поддерживаются только gift и ad.")
+    state = _load_state()
+    errors: list[str] = []
+    _scan_telegram(state, errors)
+    _scan_vk(state, errors)
+    _scan_ok(state, errors)
+    batches = _make_batches(state, category)
+    pending_count = sum(
+        item.get("status") == "pending" and item.get("category") == category
+        for item in state["candidates"].values() if isinstance(item, dict)
+    )
+    return {"batches": batches, "errors": errors, "pending_count": pending_count}
+
+
+def bind_batch_message(batch_id: str, chat_id: str, message_id: int) -> None:
+    state = _load_state()
+    batch = state["batches"].get(batch_id)
+    if not isinstance(batch, dict):
+        return
+    batch["chat_id"] = str(chat_id)
+    batch["message_id"] = int(message_id)
+    _save_state(state)
+
+
+def release_batch(batch_id: str) -> None:
+    state = _load_state()
+    batch = state["batches"].pop(batch_id, None)
+    if isinstance(batch, dict):
+        for key in batch.get("keys", []):
+            item = state["candidates"].get(key)
+            if isinstance(item, dict) and item.get("batch_id") == batch_id:
+                item.pop("batch_id", None)
+                item.pop("callback_key", None)
+        _save_state(state)
+
+
+def _telegram_mtproto_delete(candidate: dict[str, Any]) -> None:
+    from external_sources import _telegram_settings
+
+    try:
+        from telethon.sync import TelegramClient
+    except ImportError as exc:
+        raise RuntimeError("Не установлена Telethon.") from exc
+    token = _secret("telegram_bot_token.txt", "TELEGRAM_BOT_TOKEN")
+    if not token:
+        raise RuntimeError("не найден .secrets/telegram_bot_token.txt")
+    api_id, api_hash, proxy = _telegram_settings()
+    session = SECRETS / "telegram_promo_delete_bot"
+    client = TelegramClient(str(session), api_id, api_hash, proxy=proxy, timeout=15, request_retries=2)
+    try:
+        client.start(bot_token=token)
+        entity = client.get_entity(str(candidate["channel"]))
+        client.delete_messages(entity, [int(candidate["post_id"])])
+    finally:
+        if client.is_connected():
+            client.disconnect()
+
+
+def _delete_candidate(candidate: dict[str, Any]) -> None:
+    platform = candidate.get("platform")
+    if platform == "Telegram":
+        _telegram_mtproto_delete(candidate)
+        return
+    if platform == "VK":
+        screen_name = str(candidate.get("group_key") or "")
+        config = VK_TARGETS.get(screen_name)
+        if not config:
+            raise RuntimeError("неизвестное VK-сообщество")
+        token = _secret(config[1], config[2])
+        result = _vk_call(
+            token, "wall.delete", owner_id=int(candidate["owner_id"]),
+            post_id=int(candidate["post_id"]),
+        )
+        if result != 1:
+            raise RuntimeError(f"wall.delete вернул {result!r}")
+        return
+    if platform == "OK":
+        token = _secret("ok_content_access_token.txt", "OK_CONTENT_ACCESS_TOKEN")
+        key = _secret("ok_application_key.txt", "OK_APPLICATION_KEY")
+        secret = _secret("ok_application_secret.txt", "OK_APPLICATION_SECRET")
+        if not token or not key or not secret:
+            raise RuntimeError("не настроен отдельный REST-доступ ОК")
+        delete_id = str(candidate.get("delete_id") or candidate["post_id"])
+        try:
+            _ok_signed_call(key, secret, token, "mediatopic.deleteTopic", delete_id=delete_id)
+        except Exception as first_error:
+            try:
+                _ok_signed_call(key, secret, token, "mediatopic.deleteTopic", topic_id=delete_id)
+            except Exception:
+                raise first_error
+        return
+    raise RuntimeError("неизвестная площадка")
+
+
+def _bot_api(token: str, method: str, data: dict[str, Any]) -> dict[str, Any]:
+    response = requests.post(
+        f"https://api.telegram.org/bot{token}/{method}",
+        json=data,
+        timeout=HTTP_TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not payload.get("ok"):
+        raise RuntimeError(payload.get("description") or f"Telegram {method}: ошибка")
+    return payload.get("result") or {}
+
+
+def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
+    batch = state["batches"].get(batch_id) or {}
+    rows = []
+    for key in batch.get("keys", []):
+        item = state["candidates"].get(key) or {}
+        if item.get("status") != "pending":
+            continue
+        short_key = item.get("callback_key") or hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
+        rows.append([
+            {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
+            {"text": "Оставить", "callback_data": f"pa:k:{short_key}"},
+        ])
+    return {"inline_keyboard": rows}
+
+
+def handle_promo_callback(update: dict[str, Any], token: str, allowed_chat_id: str) -> bool:
+    callback = update.get("callback_query") or {}
+    data = str(callback.get("data") or "")
+    if not data.startswith("pa:"):
+        return False
+    message = callback.get("message") or {}
+    chat = message.get("chat") or {}
+    if str(chat.get("id") or "") != str(allowed_chat_id):
+        return True
+    parts = data.split(":", 2)
+    if len(parts) != 3 or parts[1] not in {"d", "k"}:
+        return True
+    action, short_key = parts[1], parts[2]
+    state = _load_state()
+    candidate = next(
+        (item for item in state["candidates"].values()
+         if isinstance(item, dict) and item.get("callback_key") == short_key),
+        None,
+    )
+    answer = "Эта кнопка уже обработана."
+    alert = False
+    if candidate and candidate.get("status") == "pending":
+        if action == "d":
+            try:
+                _delete_candidate(candidate)
+                candidate["status"] = "deleted"
+                candidate.pop("last_error", None)
+                answer = "Удалено."
+            except Exception as exc:
+                candidate["last_error"] = str(exc)[:300]
+                answer = f"Не удалось удалить: {str(exc)[:160]}"
+                alert = True
+        else:
+            candidate["status"] = "kept"
+            answer = "Оставлено, публикация не удалена."
+        _save_state(state)
+    try:
+        _bot_api(token, "answerCallbackQuery", {
+            "callback_query_id": callback.get("id"),
+            "text": answer[:190],
+            "show_alert": alert,
+        })
+    except Exception:
+        pass
+    if candidate:
+        batch_id = str(candidate.get("batch_id") or "")
+        batch = state["batches"].get(batch_id) or {}
+        try:
+            _bot_api(token, "editMessageReplyMarkup", {
+                "chat_id": str(batch.get("chat_id") or allowed_chat_id),
+                "message_id": int(batch.get("message_id") or message.get("message_id") or 0),
+                "reply_markup": _keyboard_for_batch(state, batch_id),
+            })
+        except Exception:
+            pass
+    return True
