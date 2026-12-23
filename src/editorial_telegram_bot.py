@@ -907,15 +907,15 @@ def handle_update(
         send_message(token, incoming_chat_id, reply)
         return True
     if command in {"/gift", "/ad"}:
-        if incoming_chat_id != chat_id:
+        if incoming_chat_id not in {chat_id, community_inbox_chat_id}:
             return True
         category = "gift" if command == "/gift" else "ad"
         label = "розыгрыши" if category == "gift" else "рекламу"
-        send_message(token, chat_id, f"🔎 Проверяю наши публикации и собираю список на просмотр: {label}. Ничего не удалю без нажатия кнопки.")
+        send_message(token, incoming_chat_id, f"🔎 Проверяю наши публикации и собираю список на просмотр: {label}. Ничего не удалю без нажатия кнопки.")
         try:
             audit = run_promo_audit(category)
         except Exception as exc:
-            send_message(token, chat_id, f"Проверка не завершилась: {str(exc)[:500]}")
+            send_message(token, incoming_chat_id, f"Проверка не завершилась: {str(exc)[:500]}")
             return True
         sent_count = 0
         for batch in audit.get("batches", []):
@@ -924,18 +924,18 @@ def handle_update(
                     "sendMessage",
                     token,
                     data={
-                        "chat_id": chat_id,
+                        "chat_id": incoming_chat_id,
                         "text": batch["text"],
                         "reply_markup": json.dumps(batch["reply_markup"], ensure_ascii=False),
                         "disable_web_page_preview": "true",
                     },
                 )
                 sent = result.get("result") or {}
-                bind_batch_message(batch["batch_id"], chat_id, int(sent["message_id"]))
+                bind_batch_message(batch["batch_id"], incoming_chat_id, int(sent["message_id"]))
                 sent_count += len(batch.get("keys", []))
             except Exception as exc:
                 release_batch(batch["batch_id"])
-                send_message(token, chat_id, f"Не удалось отправить часть списка: {str(exc)[:250]}")
+                send_message(token, incoming_chat_id, f"Не удалось отправить часть списка: {str(exc)[:250]}")
         if not sent_count:
             pending_count = int(audit.get("pending_count") or 0)
             deferred_count = int(audit.get("deferred_count") or 0)
@@ -944,7 +944,7 @@ def handle_update(
             elif pending_count:
                 reply_text = (
                     f"Новых сообщений для проверки нет. В очереди уже есть {pending_count}; "
-                    "предыдущий список должен быть выше в этом чате."
+                    "проверь список сообщений выше в этом чате."
                 )
             elif deferred_count:
                 reply_text = (
@@ -953,11 +953,11 @@ def handle_update(
                 )
             else:
                 reply_text = f"Новых кандидатов на {label} не найдено."
-            send_message(token, chat_id, reply_text)
+            send_message(token, incoming_chat_id, reply_text)
         errors = audit.get("errors") or []
         if errors:
             error_text = "Не удалось проверить некоторые источники:\n" + "\n".join(f"• {item}" for item in errors)
-            send_message(token, chat_id, truncate_telegram_text(error_text, 3500))
+            send_message(token, incoming_chat_id, truncate_telegram_text(error_text, 3500))
         return True
     if incoming_chat_id != chat_id:
         return True
