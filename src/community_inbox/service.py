@@ -26,8 +26,8 @@ VK_GROUPS: dict[str, dict[str, str]] = {
     "omskgolos": {
         "screen_name": "omskgolos",
         "label": "Голос Омска",
-        "token_file": "vk_inbox_group_token.txt",
-        "env": "VK_INBOX_GROUP_TOKEN",
+        "token_file": "vk_omskgolos_group_token.txt",
+        "env": "VK_OMSKGOLOS_GROUP_TOKEN",
     },
     "ghest_omska": {
         "screen_name": "ghest_omska",
@@ -52,7 +52,7 @@ OK_GROUPS: dict[str, dict[str, str]] = {
     "omskgolos": {
         "label": "Голос Омска",
         "token_file": "ok_omskgolos_access_token.txt",
-        "env": "OK_GROUP_ACCESS_TOKEN",
+        "env": "OK_OMSKGOLOS_ACCESS_TOKEN",
     },
     "omsknosti": {
         "label": "Омскности — Новости Омск",
