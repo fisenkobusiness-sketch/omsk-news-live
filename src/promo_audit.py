@@ -171,10 +171,19 @@ def _scan_vk(state: dict[str, Any], errors: list[str], group_filter: str | None 
             continue
         try:
             lookup_token = service_token or token
-            groups = _vk_call(lookup_token, "groups.getById", group_ids=screen_name)
+            groups_response = _vk_call(lookup_token, "groups.getById", group_ids=screen_name)
+            if isinstance(groups_response, dict):
+                groups = groups_response.get("groups")
+                if groups is None and (groups_response.get("id") or groups_response.get("gid")):
+                    groups = [groups_response]
+            else:
+                groups = groups_response
             if not isinstance(groups, list) or not groups:
                 raise RuntimeError("groups.getById не вернул ID сообщества")
-            owner_id = -int(groups[0]["id"])
+            group_id = groups[0].get("id") or groups[0].get("gid")
+            if not group_id:
+                raise RuntimeError("groups.getById вернул сообщество без ID")
+            owner_id = -int(group_id)
             display_label = str(groups[0].get("name") or label)
             cursor = int(state["cursors"]["vk"].get(screen_name, 0) or 0)
             newest_id = cursor
