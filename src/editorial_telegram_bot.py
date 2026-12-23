@@ -873,7 +873,7 @@ def handle_update(
         if str(callback_chat.get("id") or "") not in {str(chat_id), community_inbox_chat_id}:
             return True
         try:
-            if handle_promo_callback(update, token, chat_id):
+            if handle_promo_callback(update, token, {chat_id, community_inbox_chat_id}):
                 return True
             if handle_inbox_callback(update, token):
                 return True
