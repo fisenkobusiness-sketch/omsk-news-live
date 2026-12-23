@@ -23,7 +23,43 @@ VK_API = "https://api.vk.com/method"
 OK_API = "https://api.ok.ru/graph"
 API_VERSION = "5.199"
 VK_GROUP_SCREEN_NAME = "omskgolos"
-OK_GROUP_SCREEN_NAME = "omskgolos"
+OK_GROUPS: dict[str, dict[str, str]] = {
+    "omskgolos": {
+        "label": "Голос Омска",
+        "token_file": "ok_group_access_token.txt",
+        "env": "OK_GROUP_ACCESS_TOKEN",
+    },
+    "omsknosti": {
+        "label": "Омскности — Новости Омск",
+        "token_file": "ok_omsknosti_access_token.txt",
+        "env": "OK_OMSKNOSTI_ACCESS_TOKEN",
+    },
+    "omskincident": {
+        "label": "ЧП ОМСК",
+        "token_file": "ok_omskincident_access_token.txt",
+        "env": "OK_OMSKINCIDENT_ACCESS_TOKEN",
+    },
+    "omsknovosti": {
+        "label": "Новости Омска",
+        "token_file": "ok_omsknovosti_access_token.txt",
+        "env": "OK_OMSKNOVOSTI_ACCESS_TOKEN",
+    },
+    "netolkoomsk": {
+        "label": "Омск и не только!",
+        "token_file": "ok_netolkoomsk_access_token.txt",
+        "env": "OK_NETOLKOOMSK_ACCESS_TOKEN",
+    },
+    "life55": {
+        "label": "Live Омск",
+        "token_file": "ok_life55_access_token.txt",
+        "env": "OK_LIFE55_ACCESS_TOKEN",
+    },
+    "avariaomsk": {
+        "label": "avariaomsk",
+        "token_file": "ok_avariaomsk_access_token.txt",
+        "env": "OK_AVARIAOMSK_ACCESS_TOKEN",
+    },
+}
 HTTP_TIMEOUT = 15
 MAX_TELEGRAM_TEXT = 3900
 
@@ -48,6 +84,7 @@ def _initial_state() -> dict[str, Any]:
         "ok_marker": None,
         "ok_subscribed": False,
         "ok_pending_events": [],
+        "ok_groups": {},
     }
 
 
@@ -70,6 +107,8 @@ def _load_state() -> dict[str, Any]:
         data["vk_read_pending"] = []
     if not isinstance(data.get("ok_pending_events"), list):
         data["ok_pending_events"] = []
+    if not isinstance(data.get("ok_groups"), dict):
+        data["ok_groups"] = {}
     return data
 
 
@@ -439,17 +478,54 @@ def _mark_ok_seen(token: str, chat_id: str) -> None:
     )
 
 
-def _process_ok_pending(token: str, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
-    pending = list(state.get("ok_pending_events") or [])
+def _ok_group_state(state: dict[str, Any], group_key: str) -> dict[str, Any]:
+    groups = state.setdefault("ok_groups", {})
+    if not isinstance(groups, dict):
+        groups = {}
+        state["ok_groups"] = groups
+    if group_key not in groups:
+        if group_key == "omskgolos":
+            # Move the former single-group cursor forward without replaying old events.
+            group_state = {
+                "marker": state.get("ok_marker"),
+                "subscribed": bool(state.get("ok_subscribed")),
+                "pending_events": list(state.get("ok_pending_events") or []),
+            }
+        else:
+            group_state = {"marker": None, "subscribed": False, "pending_events": []}
+        groups[group_key] = group_state
+    group_state = groups[group_key]
+    if not isinstance(group_state, dict):
+        group_state = {"marker": None, "subscribed": False, "pending_events": []}
+        groups[group_key] = group_state
+    group_state.setdefault("marker", None)
+    group_state.setdefault("subscribed", False)
+    if not isinstance(group_state.get("pending_events"), list):
+        group_state["pending_events"] = []
+    return group_state
+
+
+def _process_ok_pending(
+    token: str,
+    chat_token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    group_state: dict[str, Any],
+    group_key: str,
+    group_label: str,
+) -> None:
+    pending = list(group_state.get("pending_events") or [])
     for event in pending:
         message = event.get("message") or {}
         chat_ref = _ok_chat_id(event)
         event_key = _ok_event_key(event)
         if not chat_ref or not event_key:
-            state["ok_pending_events"].remove(event)
+            group_state["pending_events"] = [
+                item for item in group_state["pending_events"] if item is not event
+            ]
             _save_state(state)
             continue
-        source_key = f"ok:message:{event_key}"
+        source_key = f"ok:message:{group_key}:{event_key}"
         if source_key not in state["seen_ids"]:
             body = _plain_text(message.get("text"))
             attachment_lines, _ = _attachment_lines(message.get("attachments"))
@@ -460,29 +536,45 @@ def _process_ok_pending(token: str, chat_token: str, chat_id: str, state: dict[s
                 chat_token,
                 chat_id,
                 state,
-                platform="ОК",
+                platform=f"ОК · {group_label}",
                 kind="message",
                 source_key=source_key,
                 title=f"Сообщение от {sender}",
                 body=body or "Подписчик прислал сообщение без текста.",
                 url=source_url,
-                details={"chat_id": chat_ref, "message_id": event_key},
+                details={
+                    "chat_id": chat_ref,
+                    "message_id": event_key,
+                    "ok_group_key": group_key,
+                    "ok_group_label": group_label,
+                },
             )
         _mark_ok_seen(token, chat_ref)
-        state["ok_pending_events"] = [
-            item for item in state["ok_pending_events"] if _ok_event_key(item) != event_key
+        group_state["pending_events"] = [
+            item for item in group_state["pending_events"]
+            if _ok_event_key(item) != event_key
         ]
         _save_state(state)
 
 
-def _poll_ok(token: str, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
-    _ok_subscribe(token, state)
-    _process_ok_pending(token, chat_token, chat_id, state)
+def _poll_ok(
+    token: str,
+    chat_token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    group_state: dict[str, Any],
+    group_key: str,
+    group_label: str,
+) -> None:
+    _ok_subscribe(token, group_state)
+    _process_ok_pending(
+        token, chat_token, chat_id, state, group_state, group_key, group_label
+    )
     result = _ok_call(
         token,
         "me/updates",
         params={
-            "marker": state.get("ok_marker") or "",
+            "marker": group_state.get("marker") or "",
             "types": "MESSAGE_CREATED",
             "count": 50,
             "timeout": 1,
@@ -491,15 +583,17 @@ def _poll_ok(token: str, chat_token: str, chat_id: str, state: dict[str, Any]) -
     )
     events = result.get("events") or result.get("updates") or result.get("items") or []
     marker = result.get("marker")
-    existing = {_ok_event_key(item) for item in state["ok_pending_events"]}
+    existing = {_ok_event_key(item) for item in group_state["pending_events"]}
     for event in events:
         if isinstance(event, dict) and _ok_event_key(event) not in existing:
-            state["ok_pending_events"].append(event)
+            group_state["pending_events"].append(event)
             existing.add(_ok_event_key(event))
     if marker is not None:
-        state["ok_marker"] = marker
+        group_state["marker"] = marker
     _save_state(state)
-    _process_ok_pending(token, chat_token, chat_id, state)
+    _process_ok_pending(
+        token, chat_token, chat_id, state, group_state, group_key, group_label
+    )
     if marker is not None:
         _ok_call(
             token,
@@ -535,17 +629,40 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
             missing.append(".secrets/vk_inbox_group_token.txt")
         print("[Inbox VK] Не настроены: " + ", ".join(missing) + ".", flush=True)
         _warned.add("vk")
-    if ok_token:
+    for group_key, config in OK_GROUPS.items():
+        warning_key = f"ok:{group_key}"
+        ok_token = _secret(config["token_file"], config["env"])
+        if not ok_token:
+            if warning_key not in _warned:
+                print(
+                    f"[Inbox OK] {config['label']}: настройте "
+                    f".secrets/{config['token_file']}.",
+                    flush=True,
+                )
+                _warned.add(warning_key)
+            continue
         try:
-            _poll_ok(ok_token, telegram_token, telegram_chat_id, state)
-            if "ok" not in _warned:
-                print("[Inbox OK] Личные сообщения подключены; API очереди предложек ОК не подтверждено.", flush=True)
-                _warned.add("ok")
+            group_state = _ok_group_state(state, group_key)
+            _poll_ok(
+                ok_token,
+                telegram_token,
+                telegram_chat_id,
+                state,
+                group_state,
+                group_key,
+                config["label"],
+            )
+            if warning_key not in _warned:
+                print(
+                    f"[Inbox OK] Личные сообщения подключены: {config['label']}.",
+                    flush=True,
+                )
+                _warned.add(warning_key)
         except Exception as exc:
-            print(f"[Inbox OK] Не удалось получить новые обращения: {exc}", flush=True)
-    elif "ok" not in _warned:
-        print("[Inbox OK] Настройте .secrets/ok_group_access_token.txt.", flush=True)
-        _warned.add("ok")
+            print(
+                f"[Inbox OK · {config['label']}] Не удалось получить новые обращения: {exc}",
+                flush=True,
+            )
 
 
 def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
