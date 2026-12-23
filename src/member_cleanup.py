@@ -30,10 +30,20 @@ from promo_audit import TELEGRAM_TARGETS, VK_TARGETS  # noqa: E402
 # ordinary personal name is never enough to suggest removal.
 ADULT_SPAM_SIGNAL = re.compile(
     r"(?:порно|porn|onlyfans|(?:^|[^a-z])sex(?:$|[^a-z])|секс|интим|эротик|"
-    r"раздень|разден|голая|нюдс|nude|strip|xxx|18\s*\+|бесплатн\w*\s+генерац|"
+    r"раздень|разден|голая|нюдс|nude|strip|18\s*\+|бесплатн\w*\s+генерац|"
     r"генерац\w*\s+фото)",
     re.IGNORECASE,
 )
+FEMALE_NAME_SIGNAL = re.compile(
+    r"(?<![а-яё])(?:аня|анна|анночка|вика|виктория|викочка|лера|лерочка|лерка|"
+    r"валерия|катя|катюша|катюшка|екатерина|настя|настенька|анастасия|даша|"
+    r"дашенька|дарья|маша|машенька|мария|оля|ольга|наташа|наталья|юля|юлия|"
+    r"света|светлана|софия|соня|алина|алиса|полина|ксения|вероника|ева|милана|"
+    r"диана|лиза|елизавета|карина|ира|ирина|таня|татьяна|лена|елена|марина|"
+    r"оксана|галина|жанна|белла|элина)(?![а-яё])",
+    re.IGNORECASE,
+)
+EMOJI_SIGNAL = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF]")
 
 _STATE_LOCK = threading.RLock()
 _SCAN_LOCK = threading.Lock()
@@ -179,9 +189,21 @@ def _profile_signal(value: str) -> str | None:
     return match.group(0) if match else None
 
 
+def _female_name_with_emoji(value: str) -> bool:
+    value = str(value or "")
+    return bool(FEMALE_NAME_SIGNAL.search(value) and EMOJI_SIGNAL.search(value))
+
+
 def _telegram_reason(user: Any) -> str | None:
     if bool(getattr(user, "deleted", False)):
         return "Telegram помечает аккаунт как удалённый."
+    display_name = " ".join(
+        str(value or "")
+        for value in (
+            getattr(user, "first_name", ""),
+            getattr(user, "last_name", ""),
+        )
+    )
     name = " ".join(
         str(value or "")
         for value in (
@@ -194,6 +216,8 @@ def _telegram_reason(user: Any) -> str | None:
     if signal:
         prefix = "бот" if bool(getattr(user, "bot", False)) else "профиль"
         return f"В имени или username {prefix} найден маркер «{signal}»."
+    if _female_name_with_emoji(display_name):
+        return "Женское имя с эмодзи — подозрительный признак спам-профиля."
     return None
 
 
@@ -201,6 +225,10 @@ def _vk_reason(user: dict[str, Any]) -> str | None:
     deactivated = str(user.get("deactivated") or "").casefold()
     if deactivated in {"deleted", "banned"}:
         return "ВК помечает аккаунт как удалённый или заблокированный."
+    display_name = " ".join(
+        str(user.get(field) or "")
+        for field in ("first_name", "last_name")
+    )
     profile_text = " ".join(
         str(user.get(field) or "")
         for field in ("first_name", "last_name", "screen_name", "status", "site")
@@ -208,6 +236,8 @@ def _vk_reason(user: dict[str, Any]) -> str | None:
     signal = _profile_signal(profile_text)
     if signal:
         return f"В публичных данных профиля есть маркер «{signal}»."
+    if _female_name_with_emoji(display_name):
+        return "Женское имя с эмодзи — подозрительный признак спам-профиля."
     return None
 
 
