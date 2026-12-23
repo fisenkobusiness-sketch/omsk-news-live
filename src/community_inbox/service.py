@@ -613,7 +613,6 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
     state = _load_state()
     vk_user_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
     vk_group_token = _secret("vk_inbox_group_token.txt", "VK_INBOX_GROUP_TOKEN")
-    ok_token = _secret("ok_group_access_token.txt", "OK_GROUP_ACCESS_TOKEN")
     if vk_user_token and vk_group_token:
         try:
             group_id = _vk_group_id(vk_user_token, state)
