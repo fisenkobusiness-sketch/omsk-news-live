@@ -142,7 +142,12 @@ def _media_type(message) -> str | None:
         if mime.startswith("image/"):
             return "image"
         return "document"
-    if getattr(message, "web_previedef fetch_telegram_posts(
+    if getattr(message, "web_preview", None):
+        return "link_preview"
+    return "media"
+
+
+def fetch_telegram_posts(
     channels: dict[str, str], limit: int = 100, log_callback=None,
 ) -> list[dict[str, Any]]:
     """Read recent full text posts from channels available to the logged-in user."""
@@ -206,10 +211,7 @@ def _media_type(message) -> str | None:
         finally:
             if client.is_connected():
                 client.disconnect()
-    return postsconnected():
-            client.disconnect()
     return posts
-
 
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()
