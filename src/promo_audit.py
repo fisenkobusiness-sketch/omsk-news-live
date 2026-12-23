@@ -170,8 +170,9 @@ def _scan_vk(state: dict[str, Any], errors: list[str], group_filter: str | None 
             errors.append(f"VK · {label}: не найден токен {token_file}.")
             continue
         try:
-            lookup_token = service_token or token
-            groups_response = _vk_call(lookup_token, "groups.getById", group_ids=screen_name)
+            if not service_token:
+                raise RuntimeError("не найден сервисный ключ .secrets/vk_service_key.txt")
+            groups_response = _vk_call(service_token, "groups.getById", group_ids=screen_name)
             if isinstance(groups_response, dict):
                 groups = groups_response.get("groups")
                 if groups is None and (groups_response.get("id") or groups_response.get("gid")):
@@ -191,7 +192,7 @@ def _scan_vk(state: dict[str, Any], errors: list[str], group_filter: str | None 
             seen_pages: set[tuple[str, str]] = set()
             while True:
                 result = _vk_call(
-                    token, "wall.get", owner_id=owner_id, count=PAGE_SIZE,
+                    service_token, "wall.get", owner_id=owner_id, count=PAGE_SIZE,
                     offset=offset, filter="owner",
                 )
                 posts = result.get("items", []) if isinstance(result, dict) else []
