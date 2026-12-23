@@ -8,7 +8,7 @@
 2. Установите зависимость, если это новая среда: `python -m pip install requests`.
 3. Проверьте локальные секреты в `.secrets/`:
    - `vk_service_key.txt`
-   - `vk_inbox_user_token.txt` и `ok_group_access_token.txt` — для входящих предложений, если включаете этот модуль.
+   - `vk_inbox_user_token.txt`, `vk_inbox_group_token.txt` и `ok_group_access_token.txt` — для входящих предложений, если включаете этот модуль.
    - `github_token.txt`
    - секреты Telegram, если используете уведомления трекера.
 4. Запустите `run_smm_poiskovik.py`.
