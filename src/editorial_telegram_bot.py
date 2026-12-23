@@ -39,6 +39,12 @@ from analysis import similar as content_similar  # noqa: E402
 from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
+from promo_audit import (  # noqa: E402
+    bind_batch_message,
+    handle_promo_callback,
+    release_batch,
+    run_promo_audit,
+)
 
 
 def read_secret(filename: str, env_name: str) -> str:
@@ -867,10 +873,12 @@ def handle_update(
         if str(callback_chat.get("id") or "") not in {str(chat_id), community_inbox_chat_id}:
             return True
         try:
+            if handle_promo_callback(update, token, chat_id):
+                return True
             if handle_inbox_callback(update, token):
                 return True
         except Exception as exc:
-            print(f"[Telegram bot] Не удалось обработать кнопку входящего предложения: {exc}", flush=True)
+            print(f"[Telegram bot] Не удалось обработать кнопку: {exc}", flush=True)
             return False
         return True
     message = update.get("message") or {}
@@ -897,6 +905,51 @@ def handle_update(
                 "Для редакционных тем сохраните его в .secrets/telegram_chat_id.txt."
             )
         send_message(token, incoming_chat_id, reply)
+        return True
+    if command in {"/gift", "/ad"}:
+        if incoming_chat_id != chat_id:
+            return True
+        category = "gift" if command == "/gift" else "ad"
+        label = "розыгрыши" if category == "gift" else "рекламу"
+        send_message(token, chat_id, f"🔎 Проверяю наши публикации и собираю список на просмотр: {label}. Ничего не удалю без нажатия кнопки.")
+        try:
+            audit = run_promo_audit(category)
+        except Exception as exc:
+            send_message(token, chat_id, f"Проверка не завершилась: {str(exc)[:500]}")
+            return True
+        sent_count = 0
+        for batch in audit.get("batches", []):
+            try:
+                result = telegram_call(
+                    "sendMessage",
+                    token,
+                    data={
+                        "chat_id": chat_id,
+                        "text": batch["text"],
+                        "reply_markup": json.dumps(batch["reply_markup"], ensure_ascii=False),
+                        "disable_web_page_preview": "true",
+                    },
+                )
+                sent = result.get("result") or {}
+                bind_batch_message(batch["batch_id"], chat_id, int(sent["message_id"]))
+                sent_count += len(batch.get("keys", []))
+            except Exception as exc:
+                release_batch(batch["batch_id"])
+                send_message(token, chat_id, f"Не удалось отправить часть списка: {str(exc)[:250]}")
+        if not sent_count:
+            pending_count = int(audit.get("pending_count") or 0)
+            if pending_count:
+                reply_text = (
+                    f"Новых сообщений для проверки нет. В очереди уже есть {pending_count}; "
+                    "предыдущий список должен быть выше в этом чате."
+                )
+            else:
+                reply_text = f"Новых кандидатов на {label} не найдено."
+            send_message(token, chat_id, reply_text)
+        errors = audit.get("errors") or []
+        if errors:
+            error_text = "Не удалось проверить некоторые источники:\n" + "\n".join(f"• {item}" for item in errors)
+            send_message(token, chat_id, truncate_telegram_text(error_text, 3500))
         return True
     if incoming_chat_id != chat_id:
         return True
