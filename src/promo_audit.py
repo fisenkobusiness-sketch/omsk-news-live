@@ -658,10 +658,14 @@ def _delete_candidate(candidate: dict[str, Any]) -> None:
         return
     if platform == "VK":
         screen_name = str(candidate.get("group_key") or "")
-        config = VK_TARGETS.get(screen_name)
-        if not config:
+        if screen_name not in VK_TARGETS:
             raise RuntimeError("неизвестное VK-сообщество")
-        token = _secret(config[1], config[2])
+        token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
+        if not token:
+            raise RuntimeError(
+                "для удаления VK-публикаций настройте "
+                ".secrets/vk_inbox_user_token.txt"
+            )
         result = _vk_call(
             token, "wall.delete", owner_id=int(candidate["owner_id"]),
             post_id=int(candidate["post_id"]),
