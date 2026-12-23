@@ -1,0 +1,597 @@
+# -*- coding: utf-8 -*-
+"""Collect reader submissions from VK and OK and forward them to the editorial bot.
+
+Rejected items are not added to PUBLISHED_TOPICS.json. Source IDs are kept in
+runtime state only to avoid delivering the same inbox item again after restart.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+from typing import Any
+
+import requests
+
+ROOT = Path(__file__).resolve().parents[2]
+SECRETS = ROOT / ".secrets"
+RUNTIME = ROOT / "runtime"
+STATE_FILE = RUNTIME / "community_inbox_state.json"
+VK_API = "https://api.vk.com/method"
+OK_API = "https://api.ok.ru/graph"
+API_VERSION = "5.199"
+VK_GROUP_SCREEN_NAME = "omskgolos"
+OK_GROUP_SCREEN_NAME = "omskgolos"
+HTTP_TIMEOUT = 15
+MAX_TELEGRAM_TEXT = 3900
+
+_warned: set[str] = set()
+
+
+def _secret(filename: str, env_name: str) -> str:
+    value = os.getenv(env_name, "").strip()
+    path = SECRETS / filename
+    if not value and path.exists():
+        value = path.read_text(encoding="utf-8").strip()
+    return value
+
+
+def _initial_state() -> dict[str, Any]:
+    return {
+        "vk_group_id": None,
+        "vk_suggestions_initialized": False,
+        "seen_ids": [],
+        "items": {},
+        "vk_read_pending": [],
+        "ok_marker": None,
+        "ok_subscribed": False,
+        "ok_pending_events": [],
+    }
+
+
+def _load_state() -> dict[str, Any]:
+    if not STATE_FILE.exists():
+        return _initial_state()
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return _initial_state()
+    if not isinstance(data, dict):
+        return _initial_state()
+    for key, default in _initial_state().items():
+        data.setdefault(key, default)
+    if not isinstance(data.get("items"), dict):
+        data["items"] = {}
+    if not isinstance(data.get("seen_ids"), list):
+        data["seen_ids"] = []
+    if not isinstance(data.get("vk_read_pending"), list):
+        data["vk_read_pending"] = []
+    if not isinstance(data.get("ok_pending_events"), list):
+        data["ok_pending_events"] = []
+    return data
+
+
+def _save_state(state: dict[str, Any]) -> None:
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(STATE_FILE)
+
+
+def _remember_seen(state: dict[str, Any], source_key: str) -> None:
+    seen = state["seen_ids"]
+    if source_key not in seen:
+        seen.append(source_key)
+    state["seen_ids"] = seen[-5000:]
+
+
+def _vk_call(token: str, method: str, **params: Any) -> dict[str, Any]:
+    payload = {"access_token": token, "v": API_VERSION, **params}
+    response = requests.post(f"{VK_API}/{method}", data=payload, timeout=HTTP_TIMEOUT)
+    response.raise_for_status()
+    body = response.json()
+    if body.get("error"):
+        error = body["error"]
+        raise RuntimeError(f"VK {method}: {error.get('error_msg', 'API error')}")
+    result = body.get("response")
+    if not isinstance(result, dict):
+        raise RuntimeError(f"VK {method}: unexpected response")
+    return result
+
+
+def _ok_call(
+    token: str,
+    path: str,
+    *,
+    params: dict[str, Any] | None = None,
+    body: dict[str, Any] | None = None,
+    method: str = "GET",
+) -> dict[str, Any]:
+    url = f"{OK_API}/{path.lstrip('/')}"
+    query = {"access_token": token, **(params or {})}
+    if method.upper() == "POST":
+        response = requests.post(
+            url, params=query, json=body or {}, timeout=HTTP_TIMEOUT
+        )
+    else:
+        response = requests.get(url, params=query, timeout=HTTP_TIMEOUT)
+    response.raise_for_status()
+    result = response.json()
+    if isinstance(result, dict) and result.get("error"):
+        raise RuntimeError(f"OK {path}: {result.get('error_description') or 'API error'}")
+    if not isinstance(result, dict):
+        raise RuntimeError(f"OK {path}: unexpected response")
+    return result
+
+
+def _telegram_call(token: str, method: str, data: dict[str, Any]) -> dict[str, Any]:
+    response = requests.post(
+        f"https://api.telegram.org/bot{token}/{method}",
+        json=data,
+        timeout=HTTP_TIMEOUT,
+    )
+    response.raise_for_status()
+    result = response.json()
+    if not result.get("ok"):
+        raise RuntimeError(
+            f"Telegram {method}: {result.get('description') or 'API error'}"
+        )
+    return result.get("result") or {}
+
+
+def _plain_text(value: Any) -> str:
+    text = str(value or "")
+    text = re.sub(r"<[^>]*>", " ", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    return text.strip()
+
+
+def _attachment_lines(attachments: Any) -> tuple[list[str], str]:
+    lines: list[str] = []
+    first_url = ""
+    if not isinstance(attachments, list):
+        return lines, first_url
+    for attachment in attachments:
+        if not isinstance(attachment, dict):
+            continue
+        kind = str(attachment.get("type") or "").lower()
+        item = attachment.get(kind) or {}
+        if not isinstance(item, dict):
+            item = {}
+        url = str(
+            item.get("url")
+            or item.get("src")
+            or item.get("link_url")
+            or item.get("external_url")
+            or ""
+        ).strip()
+        if not url and kind == "video" and item.get("owner_id") and item.get("id"):
+            url = f"https://vk.com/video{item['owner_id']}_{item['id']}"
+        if url and not first_url:
+            first_url = url
+        label = kind or "вложение"
+        lines.append(f"[{label}]" + (f" {url}" if url else ""))
+    return lines, first_url
+
+
+def _telegram_text(title: str, body: str, platform: str, url: str) -> str:
+    parts = [f"📨 Предложка · {platform}", title.strip()]
+    if body.strip() and body.strip() != title.strip():
+        parts.append(body.strip())
+    if url:
+        parts.append(f"Источник: {url}")
+    value = "\n\n".join(part for part in parts if part)
+    return value[:MAX_TELEGRAM_TEXT]
+
+
+def _send_item(
+    token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    *,
+    platform: str,
+    kind: str,
+    source_key: str,
+    title: str,
+    body: str,
+    url: str,
+    details: dict[str, Any],
+) -> bool:
+    item_id = uuid.uuid4().hex[:24]
+    keyboard: list[list[dict[str, str]]] = []
+    if url:
+        keyboard.append([{"text": "Открыть", "url": url}])
+    keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
+    message = _telegram_text(title, body, platform, url)
+    sent = _telegram_call(
+        token,
+        "sendMessage",
+        {
+            "chat_id": chat_id,
+            "text": message,
+            "disable_web_page_preview": True,
+            "reply_markup": {"inline_keyboard": keyboard},
+        },
+    )
+    details = dict(details)
+    details.update(
+        {
+            "platform": platform,
+            "kind": kind,
+            "source_key": source_key,
+            "telegram_chat_id": str(chat_id),
+            "telegram_message_id": int(sent["message_id"]),
+            "title": title[:240],
+        }
+    )
+    state["items"][item_id] = details
+    _remember_seen(state, source_key)
+    _save_state(state)
+    return True
+
+
+def _vk_group_id(token: str, state: dict[str, Any]) -> int:
+    cached = state.get("vk_group_id")
+    if isinstance(cached, int) and cached > 0:
+        return cached
+    result = _vk_call(
+        token,
+        "groups.getById",
+        group_ids=VK_GROUP_SCREEN_NAME,
+        fields="name,screen_name",
+    )
+    groups = result.get("groups") or []
+    group_id = next(
+        (
+            int(item["id"])
+            for item in groups
+            if str(item.get("screen_name", "")).casefold()
+            == VK_GROUP_SCREEN_NAME.casefold()
+        ),
+        None,
+    )
+    if not group_id:
+        raise RuntimeError(f"VK community not found: {VK_GROUP_SCREEN_NAME}")
+    state["vk_group_id"] = group_id
+    _save_state(state)
+    return group_id
+
+
+def _vk_message_text(message: dict[str, Any]) -> tuple[str, str]:
+    text = _plain_text(message.get("text"))
+    lines, attachment_url = _attachment_lines(message.get("attachments"))
+    if lines:
+        text = "\n".join(part for part in [text, *lines] if part)
+    return text or "Подписчик прислал сообщение без текста.", attachment_url
+
+
+def _mark_vk_read(token: str, group_id: int, state: dict[str, Any]) -> None:
+    pending = list(state.get("vk_read_pending") or [])
+    still_pending = []
+    for entry in pending:
+        try:
+            _vk_call(
+                token,
+                "messages.markAsRead",
+                group_id=group_id,
+                peer_id=int(entry["peer_id"]),
+                message_ids=[int(entry["message_id"])],
+            )
+        except Exception:
+            still_pending.append(entry)
+    state["vk_read_pending"] = still_pending
+    _save_state(state)
+
+
+def _poll_vk_messages(token: str, group_id: int, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
+    result = _vk_call(
+        token,
+        "messages.getConversations",
+        group_id=group_id,
+        filter="unread",
+        count=100,
+        extended=1,
+        fields="first_name,last_name",
+    )
+    profiles = {
+        int(profile["id"]): " ".join(
+            part for part in [profile.get("first_name"), profile.get("last_name")] if part
+        )
+        for profile in result.get("profiles", [])
+        if profile.get("id")
+    }
+    for entry in result.get("items", []):
+        message = entry.get("last_message") or {}
+        peer_id = int(message.get("peer_id") or (entry.get("conversation") or {}).get("peer", {}).get("id") or 0)
+        message_id = int(message.get("id") or 0)
+        if not peer_id or not message_id:
+            continue
+        source_key = f"vk:message:{peer_id}:{message_id}"
+        if source_key not in state["seen_ids"]:
+            body, attachment_url = _vk_message_text(message)
+            sender_id = int(message.get("from_id") or 0)
+            sender = profiles.get(sender_id, f"ID {sender_id}" if sender_id else "подписчик")
+            source_url = attachment_url or f"https://vk.com/im?sel={peer_id}"
+            title = f"Сообщение от {sender}"
+            if _send_item(
+                chat_token,
+                chat_id,
+                state,
+                platform="ВК",
+                kind="message",
+                source_key=source_key,
+                title=title,
+                body=body,
+                url=source_url,
+                details={"group_id": group_id, "peer_id": peer_id, "message_id": message_id},
+            ):
+                state["vk_read_pending"].append({"peer_id": peer_id, "message_id": message_id})
+                _save_state(state)
+        else:
+            pending = any(
+                int(item.get("peer_id") or 0) == peer_id
+                and int(item.get("message_id") or 0) == message_id
+                for item in state["vk_read_pending"]
+            )
+            if pending:
+                _mark_vk_read(token, group_id, state)
+    _mark_vk_read(token, group_id, state)
+
+
+def _poll_vk_suggestions(token: str, group_id: int, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
+    result = _vk_call(
+        token,
+        "wall.get",
+        owner_id=-group_id,
+        filter="suggests",
+        count=100,
+    )
+    posts = result.get("items", [])
+    if not state.get("vk_suggestions_initialized"):
+        for post in posts:
+            post_id = post.get("id")
+            if post_id:
+                _remember_seen(state, f"vk:suggestion:{group_id}:{post_id}")
+        state["vk_suggestions_initialized"] = True
+        _save_state(state)
+        return
+    for post in reversed(posts):
+        post_id = int(post.get("id") or 0)
+        if not post_id:
+            continue
+        source_key = f"vk:suggestion:{group_id}:{post_id}"
+        if source_key in state["seen_ids"]:
+            continue
+        body, attachment_url = _vk_message_text(post)
+        url = f"https://vk.com/wall-{group_id}_{post_id}"
+        if attachment_url:
+            body = "\n".join(part for part in [body, attachment_url] if part)
+        _send_item(
+            chat_token,
+            chat_id,
+            state,
+            platform="ВК",
+            kind="suggestion",
+            source_key=source_key,
+            title="Предложенная публикация",
+            body=body or "Текст публикации отсутствует.",
+            url=url,
+            details={"group_id": group_id, "post_id": post_id},
+        )
+
+
+def _ok_subscribe(token: str, state: dict[str, Any]) -> None:
+    if state.get("ok_subscribed"):
+        return
+    _ok_call(
+        token,
+        "me/subscribe",
+        method="POST",
+        body={"types": ["MESSAGE_CREATED"], "longPolling": True},
+    )
+    state["ok_subscribed"] = True
+    _save_state(state)
+
+
+def _ok_event_key(event: dict[str, Any]) -> str:
+    message = event.get("message") or {}
+    return str(message.get("mid") or message.get("seq") or event.get("timestamp") or "")
+
+
+def _ok_chat_id(event: dict[str, Any]) -> str:
+    recipient = event.get("recipient") or {}
+    chat_id = str(recipient.get("chat_id") or event.get("chat_id") or "")
+    return chat_id.removeprefix("chat:")
+
+
+def _ok_event_url(token: str, chat_id: str, message: dict[str, Any]) -> str:
+    _, attachment_url = _attachment_lines(message.get("attachments"))
+    if attachment_url:
+        return attachment_url
+    for attachment in message.get("attachments") or []:
+        if not isinstance(attachment, dict):
+            continue
+        payload = attachment.get("payload") or {}
+        url = str(payload.get("url") or "").strip()
+        if url:
+            return url
+    try:
+        result = _ok_call(token, f"chat:{chat_id}/url")
+        return str(result.get("url") or "https://ok.ru/messages")
+    except Exception:
+        return "https://ok.ru/messages"
+
+
+def _mark_ok_seen(token: str, chat_id: str) -> None:
+    _ok_call(
+        token,
+        f"chat:{chat_id}/action",
+        method="POST",
+        body={"action": "MARK_SEEN"},
+    )
+
+
+def _process_ok_pending(token: str, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
+    pending = list(state.get("ok_pending_events") or [])
+    for event in pending:
+        message = event.get("message") or {}
+        chat_ref = _ok_chat_id(event)
+        event_key = _ok_event_key(event)
+        if not chat_ref or not event_key:
+            state["ok_pending_events"].remove(event)
+            _save_state(state)
+            continue
+        source_key = f"ok:message:{event_key}"
+        if source_key not in state["seen_ids"]:
+            body = _plain_text(message.get("text"))
+            attachment_lines, _ = _attachment_lines(message.get("attachments"))
+            body = "\n".join(part for part in [body, *attachment_lines] if part)
+            sender = str((event.get("sender") or {}).get("user_id") or "подписчик")
+            source_url = _ok_event_url(token, chat_ref, message)
+            _send_item(
+                chat_token,
+                chat_id,
+                state,
+                platform="ОК",
+                kind="message",
+                source_key=source_key,
+                title=f"Сообщение от {sender}",
+                body=body or "Подписчик прислал сообщение без текста.",
+                url=source_url,
+                details={"chat_id": chat_ref, "message_id": event_key},
+            )
+        _mark_ok_seen(token, chat_ref)
+        state["ok_pending_events"] = [
+            item for item in state["ok_pending_events"] if _ok_event_key(item) != event_key
+        ]
+        _save_state(state)
+
+
+def _poll_ok(token: str, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
+    _ok_subscribe(token, state)
+    _process_ok_pending(token, chat_token, chat_id, state)
+    result = _ok_call(
+        token,
+        "me/updates",
+        params={
+            "marker": state.get("ok_marker") or "",
+            "types": "MESSAGE_CREATED",
+            "count": 50,
+            "timeout": 1,
+            "commit": "false",
+        },
+    )
+    events = result.get("events") or result.get("updates") or result.get("items") or []
+    marker = result.get("marker")
+    existing = {_ok_event_key(item) for item in state["ok_pending_events"]}
+    for event in events:
+        if isinstance(event, dict) and _ok_event_key(event) not in existing:
+            state["ok_pending_events"].append(event)
+            existing.add(_ok_event_key(event))
+    if marker is not None:
+        state["ok_marker"] = marker
+    _save_state(state)
+    _process_ok_pending(token, chat_token, chat_id, state)
+    if marker is not None:
+        _ok_call(
+            token,
+            "me/updates",
+            params={
+                "marker": marker,
+                "types": "MESSAGE_CREATED",
+                "count": 1,
+                "timeout": 0,
+                "commit": "true",
+            },
+        )
+
+
+def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
+    """Poll supported VK/OK inboxes once; errors never stop the editorial bot."""
+    state = _load_state()
+    vk_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
+    ok_token = _secret("ok_group_access_token.txt", "OK_GROUP_ACCESS_TOKEN")
+    if vk_token:
+        try:
+            group_id = _vk_group_id(vk_token, state)
+            _poll_vk_messages(vk_token, group_id, telegram_token, telegram_chat_id, state)
+            _poll_vk_suggestions(vk_token, group_id, telegram_token, telegram_chat_id, state)
+        except Exception as exc:
+            print(f"[Inbox VK] Не удалось получить новые обращения: {exc}", flush=True)
+    elif "vk" not in _warned:
+        print("[Inbox VK] Настройте .secrets/vk_inbox_user_token.txt.", flush=True)
+        _warned.add("vk")
+    if ok_token:
+        try:
+            _poll_ok(ok_token, telegram_token, telegram_chat_id, state)
+            if "ok" not in _warned:
+                print("[Inbox OK] Личные сообщения подключены; API очереди предложек ОК не подтверждено.", flush=True)
+                _warned.add("ok")
+        except Exception as exc:
+            print(f"[Inbox OK] Не удалось получить новые обращения: {exc}", flush=True)
+    elif "ok" not in _warned:
+        print("[Inbox OK] Настройте .secrets/ok_group_access_token.txt.", flush=True)
+        _warned.add("ok")
+
+
+def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
+    """Handle only community inbox callbacks. Return False for unrelated callbacks."""
+    callback = update.get("callback_query") or {}
+    data = str(callback.get("data") or "")
+    if not data.startswith("ci:reject:"):
+        return False
+    item_id = data.rsplit(":", 1)[-1]
+    state = _load_state()
+    item = state["items"].get(item_id)
+    if not isinstance(item, dict):
+        _telegram_call(
+            telegram_token,
+            "answerCallbackQuery",
+            {"callback_query_id": callback.get("id"), "text": "Уже обработано."},
+        )
+        return True
+    try:
+        if item.get("kind") == "suggestion" and item.get("platform") == "ВК":
+            vk_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
+            if not vk_token:
+                raise RuntimeError("Не настроен токен администратора ВК.")
+            _vk_call(
+                vk_token,
+                "wall.delete",
+                owner_id=-int(item["group_id"]),
+                post_id=int(item["post_id"]),
+            )
+            toast = "Удалено из предложки ВК."
+        else:
+            toast = "Убрано из очереди; исходное сообщение уже отмечено прочитанным."
+        del state["items"][item_id]
+        _save_state(state)
+        message = callback.get("message") or {}
+        if message.get("message_id") and message.get("chat"):
+            _telegram_call(
+                telegram_token,
+                "editMessageReplyMarkup",
+                {
+                    "chat_id": message["chat"]["id"],
+                    "message_id": message["message_id"],
+                    "reply_markup": {"inline_keyboard": []},
+                },
+            )
+        _telegram_call(
+            telegram_token,
+            "answerCallbackQuery",
+            {"callback_query_id": callback.get("id"), "text": toast},
+        )
+    except Exception as exc:
+        _telegram_call(
+            telegram_token,
+            "answerCallbackQuery",
+            {
+                "callback_query_id": callback.get("id"),
+                "text": f"Не получилось: {str(exc)[:180]}",
+                "show_alert": True,
+            },
+        )
+    return True
