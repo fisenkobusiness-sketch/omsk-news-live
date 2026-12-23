@@ -44,21 +44,6 @@ OK_GROUPS: dict[str, dict[str, str]] = {
         "token_file": "ok_omsknovosti_access_token.txt",
         "env": "OK_OMSKNOVOSTI_ACCESS_TOKEN",
     },
-    "netolkoomsk": {
-        "label": "Омск и не только!",
-        "token_file": "ok_netolkoomsk_access_token.txt",
-        "env": "OK_NETOLKOOMSK_ACCESS_TOKEN",
-    },
-    "life55": {
-        "label": "Live Омск",
-        "token_file": "ok_life55_access_token.txt",
-        "env": "OK_LIFE55_ACCESS_TOKEN",
-    },
-    "avariaomsk": {
-        "label": "avariaomsk",
-        "token_file": "ok_avariaomsk_access_token.txt",
-        "env": "OK_AVARIAOMSK_ACCESS_TOKEN",
-    },
 }
 HTTP_TIMEOUT = 15
 MAX_TELEGRAM_TEXT = 3900
