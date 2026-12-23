@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+import threading
 import uuid
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,7 @@ OK_API = "https://api.ok.ru/fb.do"
 VK_API_VERSION = "5.199"
 
 sys_path_added = False
+_PROMO_STATE_LOCK = threading.RLock()
 
 
 def _secret(filename: str, env_name: str = "") -> str:
@@ -476,7 +478,7 @@ def _make_batches(
     return batches
 
 
-def run_promo_audit(
+def _run_promo_audit_unlocked(
     category: str, platform: str | None = None, group_key: str | None = None,
 ) -> dict[str, Any]:
     """Scan all configured sources or one selected community, then stage matches."""
@@ -519,6 +521,16 @@ def run_promo_audit(
         "pending_count": pending_count,
         "deferred_count": deferred_count,
     }
+
+
+
+def run_promo_audit(
+    category: str, platform: str | None = None, group_key: str | None = None,
+) -> dict[str, Any]:
+    # Scans and review actions share a JSON state file. Serialize them so a
+    # scan cannot overwrite a just-completed delete/deferral.
+    with _PROMO_STATE_LOCK:
+        return _run_promo_audit_unlocked(category, platform=platform, group_key=group_key)
 
 
 def promo_selection_menu(category: str) -> dict[str, Any]:
@@ -575,25 +587,27 @@ def parse_direct_command(command: str) -> tuple[str, str, str] | None:
     return parsed
 
 def bind_batch_message(batch_id: str, chat_id: str, message_id: int) -> None:
-    state = _load_state()
-    batch = state["batches"].get(batch_id)
-    if not isinstance(batch, dict):
-        return
-    batch["chat_id"] = str(chat_id)
-    batch["message_id"] = int(message_id)
-    _save_state(state)
+    with _PROMO_STATE_LOCK:
+        state = _load_state()
+        batch = state["batches"].get(batch_id)
+        if not isinstance(batch, dict):
+            return
+        batch["chat_id"] = str(chat_id)
+        batch["message_id"] = int(message_id)
+        _save_state(state)
 
 
 def release_batch(batch_id: str) -> None:
-    state = _load_state()
-    batch = state["batches"].pop(batch_id, None)
-    if isinstance(batch, dict):
-        for key in batch.get("keys", []):
-            item = state["candidates"].get(key)
-            if isinstance(item, dict) and item.get("batch_id") == batch_id:
-                item.pop("batch_id", None)
-                item.pop("callback_key", None)
-        _save_state(state)
+    with _PROMO_STATE_LOCK:
+        state = _load_state()
+        batch = state["batches"].pop(batch_id, None)
+        if isinstance(batch, dict):
+            for key in batch.get("keys", []):
+                item = state["candidates"].get(key)
+                if isinstance(item, dict) and item.get("batch_id") == batch_id:
+                    item.pop("batch_id", None)
+                    item.pop("callback_key", None)
+            _save_state(state)
 
 
 def _telegram_mtproto_delete(candidate: dict[str, Any]) -> None:
@@ -700,66 +714,106 @@ def handle_promo_callback(
         return False
     message = callback.get("message") or {}
     chat = message.get("chat") or {}
-    if str(chat.get("id") or "") not in {str(value) for value in allowed_chat_ids}:
+    chat_id = str(chat.get("id") or "")
+    if chat_id not in {str(value) for value in allowed_chat_ids}:
         return True
-    sender = callback.get("from") or {}
-    if str(sender.get("id") or "") != str(owner_user_id):
+    callback_id = callback.get("id")
+
+    def answer(text: str, *, alert: bool = False) -> None:
         try:
             _bot_api(token, "answerCallbackQuery", {
-                "callback_query_id": callback.get("id"),
-                "text": "Эту команду может запускать владелец.",
-                "show_alert": True,
+                "callback_query_id": callback_id,
+                "text": text,
+                "show_alert": alert,
             })
-        except Exception:
-            pass
+        except Exception as exc:
+            # Even an expired callback must not block the requested action.
+            print(f"[Telegram bot] Не удалось подтвердить кнопку списка: {exc}", flush=True)
+
+    sender = callback.get("from") or {}
+    if str(sender.get("id") or "") != str(owner_user_id):
+        answer("Эту команду может запускать владелец.", alert=True)
         return True
     parts = data.split(":", 2)
     if len(parts) != 3 or parts[1] not in {"d", "l"}:
+        answer("Кнопка устарела.", alert=True)
         return True
+
     action, short_key = parts[1], parts[2]
-    state = _load_state()
-    candidate = next(
-        (item for item in state["candidates"].values()
-         if isinstance(item, dict) and item.get("callback_key") == short_key),
-        None,
-    )
-    candidate_batch_id = str(candidate.get("batch_id") or "") if candidate else ""
-    answer = "Эта кнопка уже обработана."
-    alert = False
-    if candidate and candidate.get("status") == "pending":
-        if action == "d":
+    answer("Удаляю публикацию…" if action == "d" else "Откладываю публикацию…")
+
+    def process_action() -> None:
+        failure = ""
+        missing = False
+        with _PROMO_STATE_LOCK:
+            state = _load_state()
+            candidate = next(
+                (item for item in state["candidates"].values()
+                 if isinstance(item, dict) and item.get("callback_key") == short_key),
+                None,
+            )
+            if not candidate or candidate.get("status") != "pending":
+                missing = True
+                batch_id = ""
+                keyboard = None
+            else:
+                batch_id = str(candidate.get("batch_id") or "")
+                if action == "d":
+                    try:
+                        _delete_candidate(candidate)
+                        candidate["status"] = "deleted"
+                        candidate.pop("last_error", None)
+                    except Exception as exc:
+                        candidate["last_error"] = str(exc)[:300]
+                        failure = str(exc)[:250]
+                else:
+                    candidate["status"] = "deferred"
+                    candidate["review_after"] = int(time.time()) + 24 * 60 * 60
+                    candidate.pop("batch_id", None)
+                    candidate.pop("callback_key", None)
+                _save_state(state)
+                batch = state["batches"].get(batch_id) or {}
+                keyboard = _keyboard_for_batch(state, batch_id)
+                try:
+                    _bot_api(token, "editMessageReplyMarkup", {
+                        "chat_id": str(batch.get("chat_id") or chat_id),
+                        "message_id": int(batch.get("message_id") or message.get("message_id") or 0),
+                        "reply_markup": keyboard,
+                    })
+                except Exception as exc:
+                    print(f"[Telegram bot] Не удалось обновить кнопки списка: {exc}", flush=True)
+
+        if missing:
             try:
-                _delete_candidate(candidate)
-                candidate["status"] = "deleted"
-                candidate.pop("last_error", None)
-                answer = "Удалено."
+                _bot_api(token, "sendMessage", {
+                    "chat_id": chat_id,
+                    "text": "Эта кнопка уже обработана или устарела.",
+                    "disable_web_page_preview": True,
+                })
             except Exception as exc:
-                candidate["last_error"] = str(exc)[:300]
-                answer = f"Не удалось удалить: {str(exc)[:160]}"
-                alert = True
-        else:
-            candidate["status"] = "deferred"
-            candidate["review_after"] = int(time.time()) + 24 * 60 * 60
-            candidate.pop("batch_id", None)
-            candidate.pop("callback_key", None)
-            answer = "Отложил на сутки. Публикация осталась на месте."
-        _save_state(state)
+                print(f"[Telegram bot] Не удалось сообщить об устаревшей кнопке: {exc}", flush=True)
+        elif failure:
+            try:
+                _bot_api(token, "sendMessage", {
+                    "chat_id": chat_id,
+                    "text": f"Не удалось удалить публикацию: {failure}",
+                    "disable_web_page_preview": True,
+                })
+            except Exception as exc:
+                print(f"[Telegram bot] Не удалось сообщить об ошибке удаления: {exc}", flush=True)
+
     try:
-        _bot_api(token, "answerCallbackQuery", {
-            "callback_query_id": callback.get("id"),
-            "text": answer[:190],
-            "show_alert": alert,
-        })
-    except Exception:
-        pass
-    if candidate:
-        batch_id = candidate_batch_id
-        batch = state["batches"].get(batch_id) or {}
+        threading.Thread(
+            target=process_action,
+            name="promo-review-action",
+            daemon=True,
+        ).start()
+    except Exception as exc:
+        print(f"[Telegram bot] Не удалось запустить действие по списку: {exc}", flush=True)
         try:
-            _bot_api(token, "editMessageReplyMarkup", {
-                "chat_id": str(batch.get("chat_id") or chat.get("id") or ""),
-                "message_id": int(batch.get("message_id") or message.get("message_id") or 0),
-                "reply_markup": _keyboard_for_batch(state, batch_id),
+            _bot_api(token, "sendMessage", {
+                "chat_id": chat_id,
+                "text": f"Не удалось запустить действие: {str(exc)[:250]}",
             })
         except Exception:
             pass
