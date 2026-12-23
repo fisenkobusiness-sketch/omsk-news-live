@@ -466,7 +466,7 @@ def _make_batches(
                 item["callback_key"] = short_key
                 rows.append([
                     {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-                    {"text": "⏰ Отложить на сутки", "callback_data": f"pa:l:{short_key}"},
+                    {"text": "⏭ Пропустить", "callback_data": f"pa:i:{short_key}"},
                 ])
             batches.append({
                 "batch_id": batch_id,
