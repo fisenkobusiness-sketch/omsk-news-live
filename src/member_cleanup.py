@@ -338,7 +338,8 @@ def _scan_vk(group_key: str, group_name: str) -> tuple[list[dict[str, Any]], int
             # Omitting filter requests the full member list; VK accepts only named subsets.
             count=PAGE_SIZE,
             offset=offset,
-            fields="first_name,last_name,domain,status,site",
+            # Include deactivated so VK returns deleted and banned account markers.
+            fields="first_name,last_name,domain,status,site,deactivated",
         )
         items = response.get("items") or []
         if not items:
