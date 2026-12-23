@@ -557,7 +557,10 @@ def _ok_event_url(token: str, chat_id: str, message: dict[str, Any]) -> str:
             return url
     try:
         result = _ok_call(token, f"chat:{chat_id}/url")
-        return str(result.get("url") or "https://ok.ru/messages")
+        url = str(result.get("url") or "https://ok.ru/messages").strip()
+        # OK returns canonical chat links as /messages/g<ID>; some responses
+        # include a slash after "g", which breaks opening the chat on mobile.
+        return re.sub(r"(?i)(https://(?:www\\.)?ok\\.ru/messages/g)/(?=[a-z0-9])", r"\\1", url)
     except Exception:
         return "https://ok.ru/messages"
 
