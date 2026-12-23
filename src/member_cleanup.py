@@ -509,6 +509,8 @@ def _create_deleted_batch(
             "status": "pending",
             "candidate_keys": [str(item["key"]) for item in candidates],
             "chat_id": str(chat_id),
+            "platform": str(candidates[0].get("platform") or "") if candidates else "",
+            "group_key": str(candidates[0].get("group_key") or "") if candidates else "",
             "summary_text": summary_text,
             "summary_message_id": 0,
             "created_at": int(time.time()),
@@ -637,6 +639,7 @@ def start_deleted_batch(token: str, chat_id: str, batch_key: str) -> bool:
         for candidate in candidates:
             state["candidates"][candidate["key"]]["status"] = "deleting"
         snapshot = dict(batch)
+        snapshot["key"] = batch_key
         _save_state(state)
 
     def worker() -> None:
