@@ -938,10 +938,18 @@ def handle_update(
                 send_message(token, chat_id, f"Не удалось отправить часть списка: {str(exc)[:250]}")
         if not sent_count:
             pending_count = int(audit.get("pending_count") or 0)
-            if pending_count:
+            deferred_count = int(audit.get("deferred_count") or 0)
+            if audit.get("batches"):
+                reply_text = "Список не удалось доставить. Повтори команду, чтобы отправить его снова."
+            elif pending_count:
                 reply_text = (
                     f"Новых сообщений для проверки нет. В очереди уже есть {pending_count}; "
                     "предыдущий список должен быть выше в этом чате."
+                )
+            elif deferred_count:
+                reply_text = (
+                    f"Новых кандидатов нет. {deferred_count} публикаций отложены на сутки; "
+                    "после этого они снова появятся при следующей команде."
                 )
             else:
                 reply_text = f"Новых кандидатов на {label} не найдено."
