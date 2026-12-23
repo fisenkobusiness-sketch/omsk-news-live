@@ -496,6 +496,306 @@ def _store_candidates(
     return new_for_review, current_pending
 
 
+def _create_deleted_batch(
+    candidates: list[dict[str, Any]],
+    *,
+    chat_id: str,
+    summary_text: str,
+) -> str:
+    batch_key = uuid.uuid4().hex[:12]
+    with _STATE_LOCK:
+        state = _load_state()
+        state["batches"][batch_key] = {
+            "status": "pending",
+            "candidate_keys": [str(item["key"]) for item in candidates],
+            "chat_id": str(chat_id),
+            "summary_text": summary_text,
+            "summary_message_id": 0,
+            "created_at": int(time.time()),
+            "total": len(candidates),
+            "removed": 0,
+        }
+        # Keep the local state small; old completed batches are no longer actionable.
+        batches = state["batches"]
+        completed = sorted(
+            (
+                key for key, value in batches.items()
+                if isinstance(value, dict) and value.get("status") == "completed"
+            ),
+            key=lambda key: int((batches[key] or {}).get("created_at") or 0),
+        )
+        for old_key in completed[:-50]:
+            batches.pop(old_key, None)
+        _save_state(state)
+    return batch_key
+
+
+def _bind_deleted_batch_message(batch_key: str, message_id: int) -> None:
+    with _STATE_LOCK:
+        state = _load_state()
+        batch = state.get("batches", {}).get(batch_key)
+        if isinstance(batch, dict):
+            batch["summary_message_id"] = int(message_id or 0)
+            _save_state(state)
+
+
+def _set_candidate_cleanup_status(candidate_key: str, status: str) -> None:
+    with _STATE_LOCK:
+        state = _load_state()
+        candidate = state.get("candidates", {}).get(candidate_key)
+        if isinstance(candidate, dict):
+            candidate["status"] = status
+            if status in {"removed", "excluded"}:
+                candidate["handled_at"] = int(time.time())
+            _save_state(state)
+
+
+def _edit_deleted_batch_summary(
+    token: str,
+    chat_id: str,
+    message_id: int,
+    text: str,
+    batch_key: str | None = None,
+    remaining: int = 0,
+) -> None:
+    if not message_id:
+        _bot_message(token, chat_id, text)
+        return
+    keyboard = (
+        {
+            "inline_keyboard": [[
+                {
+                    "text": f"Повторить для оставшихся ({remaining})",
+                    "callback_data": f"mc:a:{batch_key}",
+                }
+            ]]
+        }
+        if batch_key and remaining > 0
+        else {"inline_keyboard": []}
+    )
+    _bot_call(
+        token,
+        "editMessageText",
+        {
+            "chat_id": str(chat_id),
+            "message_id": int(message_id),
+            "text": text[:3900],
+            "disable_web_page_preview": True,
+            "reply_markup": keyboard,
+        },
+    )
+
+
+def start_deleted_batch(token: str, chat_id: str, batch_key: str) -> bool:
+    if not _BULK_DELETE_LOCK.acquire(blocking=False):
+        _bot_message(token, chat_id, "Массовое удаление уже выполняется. Дождись результата.")
+        return False
+
+    with _STATE_LOCK:
+        state = _load_state()
+        batch = state.get("batches", {}).get(batch_key)
+        if (
+            not isinstance(batch, dict)
+            or str(batch.get("chat_id") or "") != str(chat_id)
+            or batch.get("status") != "pending"
+        ):
+            _BULK_DELETE_LOCK.release()
+            _bot_message(token, chat_id, "Этот список уже обработан или устарел. Запусти /clean ещё раз.")
+            return False
+
+        candidate_keys = [str(key) for key in batch.get("candidate_keys", [])]
+        candidates: list[dict[str, Any]] = []
+        for key in candidate_keys:
+            candidate = state.get("candidates", {}).get(key)
+            # Bulk action is deliberately restricted to exact platform-deleted status.
+            if (
+                not isinstance(candidate, dict)
+                or candidate.get("status") != "pending"
+                or candidate.get("reason_code") != "deleted"
+                or candidate.get("platform") != batch.get("platform")
+            ):
+                continue
+            candidates.append(dict(candidate))
+        if not candidates:
+            batch["status"] = "completed"
+            batch["candidate_keys"] = []
+            _save_state(state)
+            _BULK_DELETE_LOCK.release()
+            message_id = int(batch.get("summary_message_id") or 0)
+            _edit_deleted_batch_summary(
+                token,
+                chat_id,
+                message_id,
+                "Удалённых аккаунтов для обработки больше нет. Запусти /clean для новой проверки.",
+            )
+            return False
+
+        valid_keys = {str(candidate["key"]) for candidate in candidates}
+        batch["candidate_keys"] = [key for key in candidate_keys if key in valid_keys]
+        batch["status"] = "deleting"
+        batch["started_at"] = int(time.time())
+        for candidate in candidates:
+            state["candidates"][candidate["key"]]["status"] = "deleting"
+        snapshot = dict(batch)
+        _save_state(state)
+
+    def worker() -> None:
+        try:
+            _process_deleted_batch(token, snapshot, candidates)
+        finally:
+            _BULK_DELETE_LOCK.release()
+
+    try:
+        threading.Thread(
+            target=worker,
+            name="member-cleanup-bulk-delete",
+            daemon=True,
+        ).start()
+    except Exception:
+        with _STATE_LOCK:
+            state = _load_state()
+            current = state.get("batches", {}).get(batch_key)
+            if isinstance(current, dict):
+                current["status"] = "pending"
+            for candidate in candidates:
+                saved = state.get("candidates", {}).get(candidate["key"])
+                if isinstance(saved, dict) and saved.get("status") == "deleting":
+                    saved["status"] = "pending"
+            _save_state(state)
+        _BULK_DELETE_LOCK.release()
+        raise
+    return True
+
+
+def _process_deleted_batch(
+    token: str,
+    batch: dict[str, Any],
+    candidates: list[dict[str, Any]],
+) -> None:
+    batch_key = str(batch.get("key") or "")
+    # The key is included in callback state at runtime and passed separately below if absent.
+    if not batch_key:
+        with _STATE_LOCK:
+            batch_key = next(
+                (
+                    key for key, value in _load_state().get("batches", {}).items()
+                    if isinstance(value, dict)
+                    and value.get("status") == "deleting"
+                    and value.get("candidate_keys") == [item["key"] for item in candidates]
+                ),
+                "",
+            )
+    chat_id = str(batch.get("chat_id") or "")
+    message_id = int(batch.get("summary_message_id") or 0)
+    removed_now = 0
+    failed_index: int | None = None
+    failure = ""
+
+    try:
+        platform = str(candidates[0].get("platform") or "") if candidates else ""
+        if platform == "Telegram":
+            from external_sources import _new_telegram_client
+            from telegram_session_lock import telegram_user_session_lock
+            from telethon.tl.types import InputPeerUser
+
+            with telegram_user_session_lock():
+                client = _new_telegram_client()
+                try:
+                    client.connect()
+                    if not client.is_user_authorized():
+                        raise RuntimeError("пользовательская Telegram-сессия не авторизована")
+                    entity = client.get_entity(str(candidates[0]["group_key"]))
+                    for index, candidate in enumerate(candidates):
+                        try:
+                            user_id = int(candidate["user_id"])
+                            access_hash = candidate.get("access_hash")
+                            participant = (
+                                client.get_input_entity(user_id)
+                                if access_hash is None
+                                else InputPeerUser(user_id=user_id, access_hash=int(access_hash))
+                            )
+                            client.kick_participant(entity, participant)
+                            _set_candidate_cleanup_status(str(candidate["key"]), "removed")
+                            removed_now += 1
+                        except Exception as exc:
+                            failed_index = index
+                            failure = str(exc)
+                            break
+                finally:
+                    if client.is_connected():
+                        client.disconnect()
+        elif platform == "VK":
+            token_value = _vk_member_token()
+            if not token_value:
+                raise RuntimeError(
+                    "Не найден пользовательский токен ВК. Настрой .secrets/vk_inbox_user_token.txt "
+                    "или .secrets/vk_member_cleanup_user_token.txt."
+                )
+            group_id = _vk_group_id(str(candidates[0]["group_key"]), token_value)
+            for index, candidate in enumerate(candidates):
+                try:
+                    response = _vk_call(
+                        token_value,
+                        "groups.removeUser",
+                        group_id=group_id,
+                        user_id=int(candidate["user_id"]),
+                    )
+                    if response != 1:
+                        raise RuntimeError("ВК не подтвердил удаление участника.")
+                    _set_candidate_cleanup_status(str(candidate["key"]), "removed")
+                    removed_now += 1
+                except Exception as exc:
+                    failed_index = index
+                    failure = str(exc)
+                    break
+        else:
+            raise RuntimeError("Неизвестная площадка для массового удаления.")
+    except Exception as exc:
+        failed_index = 0
+        failure = str(exc)
+
+    if failed_index is None:
+        remaining: list[dict[str, Any]] = []
+    else:
+        remaining = candidates[failed_index:]
+        for candidate in remaining:
+            _set_candidate_cleanup_status(str(candidate["key"]), "pending")
+
+    with _STATE_LOCK:
+        state = _load_state()
+        saved_batch = state.get("batches", {}).get(batch_key)
+        if isinstance(saved_batch, dict):
+            saved_batch["removed"] = int(saved_batch.get("removed") or 0) + removed_now
+            saved_batch["candidate_keys"] = [str(item["key"]) for item in remaining]
+            saved_batch["status"] = "pending" if remaining else "completed"
+            saved_batch["finished_at"] = int(time.time())
+            _save_state(state)
+            batch = dict(saved_batch)
+
+    total = int(batch.get("total") or len(candidates))
+    removed_total = int(batch.get("removed") or removed_now)
+    if remaining:
+        result_text = (
+            f"{batch.get('summary_text') or 'Проверка завершена.'}\n\n"
+            f"Удалено: {removed_total} из {total}. Не удалось удалить оставшиеся: "
+            f"{len(remaining)}. Причина: {failure[:450]}"
+        )
+        _edit_deleted_batch_summary(
+            token,
+            chat_id,
+            message_id,
+            result_text,
+            batch_key=batch_key,
+            remaining=len(remaining),
+        )
+    else:
+        result_text = (
+            f"{batch.get('summary_text') or 'Проверка завершена.'}\n\n"
+            f"✅ Удаление завершено: {removed_total} аккаунтов."
+        )
+        _edit_deleted_batch_summary(token, chat_id, message_id, result_text)
+
+
 def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
     group_name = (
         TELEGRAM_TARGETS[group_key]
