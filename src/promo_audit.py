@@ -696,8 +696,8 @@ def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
             continue
         short_key = item.get("callback_key") or hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
         rows.append([
-            {"text": f"🗑 Удалить №{item_number}", "callback_data": f"pa:d:{short_key}"},
-            {"text": f"⏭ Пропустить №{item_number}", "callback_data": f"pa:i:{short_key}"},
+            {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
+            {"text": "⏭ Пропустить", "callback_data": f"pa:i:{short_key}"},
         ])
     return {"inline_keyboard": rows}
 
