@@ -260,7 +260,8 @@ def _send_item(
     keyboard: list[list[dict[str, str]]] = []
     if url:
         keyboard.append([{"text": "Открыть", "url": url}])
-    keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
+    if kind == "suggestion":
+        keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
     message = _telegram_text(title, body, platform, url)
     sent = _telegram_call(
         token,
