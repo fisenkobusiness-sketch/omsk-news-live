@@ -20,6 +20,15 @@ DIGEST_FORMAT_PATTERNS = (
     r"\b(?:главные|коротко о)\s+новост\w*\b.{0,100}\b(?:за\s+)?(?:день|сутки|недел\w*)\b",
     r"\b(?:главное|итоги|итог)\s+(?:за\s+)?(?:день|сутки|недел\w*)\b",
 )
+PROGRAM_ANNOUNCEMENT_PATTERNS = (
+    r"\b(?:тема|гость|герой|вопросы?)\s+(?:(?:сегодняшн\w*|нов\w*|очередн\w*)\s+)?(?:выпуск\w*\s+)?(?:программ\w*|передач\w*|шоу)\b",
+    r"\b(?:в\s+)?(?:новом|сегодняшнем|очередном)\s+выпуске\s+(?:программ\w*|передач\w*|шоу|подкаст\w*)\b",
+    r"\b(?:новый|сегодняшний|очередной)\s+выпуск\s+(?:программ\w*|передач\w*|шоу|подкаст\w*)\b",
+    r"\b(?:анонс|премьера)\s+(?:нов\w*\s+)?(?:программ\w*|передач\w*|шоу|подкаст\w*)\b",
+    r"\bсегодня\s+в\s+(?:программ\w*|передач\w*|эфир\w*)\b",
+    r"\b(?:смотрите|слушайте)\s+(?:сегодня\s+)?(?:в\s+)?(?:нов\w*\s+)?(?:выпуск\w*|программ\w*|передач\w*|шоу|эфир\w*)\b",
+    r"\b(?:сегодня|завтра)\s+в\s+эфире\b",
+)
 PET_SPECIES_PATTERN = re.compile(
     r"\b(?:кот\w*|кошк\w*|щен\w*|собак\w*|п[её]с\w*|животн\w*)\b",
     re.IGNORECASE,
@@ -81,6 +90,7 @@ def is_excluded_topic(value: Any) -> bool:
     return (
         any(pattern in text for pattern in EXCLUDED_TOPIC_PATTERNS)
         or any(re.search(pattern, text, re.IGNORECASE) for pattern in DIGEST_FORMAT_PATTERNS)
+        or any(re.search(pattern, text, re.IGNORECASE) for pattern in PROGRAM_ANNOUNCEMENT_PATTERNS)
         or is_pet_adoption_request(value)
     )
 

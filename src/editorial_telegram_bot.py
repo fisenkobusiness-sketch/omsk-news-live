@@ -25,7 +25,10 @@ QUEUE_FILE = RUNTIME / "predictor_queue.json"
 DUPLICATE_AUDIT_FILE = RUNTIME / "duplicate_skips.jsonl"
 QUALITY_AUDIT_FILE = RUNTIME / "editorial_quality_audit.jsonl"
 POLL_TIMEOUT = 15
-MAX_INITIAL_TOPICS = 3
+MAX_INITIAL_TOPICS_PER_AUDIENCE = 5
+MAX_RANKED_CANDIDATES = 50
+MAX_NEW_TOPICS_PER_AUDIENCE_PER_CYCLE = 5
+AUDIENCE_BALANCE_SCORE_MARGIN = 8.0
 OMSK_TZ = timezone(timedelta(hours=6), name="Asia/Omsk")
 GITHUB_REPO = "fisenkobusiness-sketch/omsk-news-live"
 GITHUB_BRANCH = "main"
@@ -40,12 +43,14 @@ from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality  # noqa: E402
 
 
+
 def read_secret(filename: str, env_name: str) -> str:
     value = os.getenv(env_name, "").strip()
     path = SECRETS / filename
     if not value and path.exists():
         value = path.read_text(encoding="utf-8").strip()
     return value
+
 
 
 def load_json(path: Path, default: Any) -> Any:
@@ -57,11 +62,13 @@ def load_json(path: Path, default: Any) -> Any:
         return default
 
 
+
 def save_state(state: dict[str, Any]) -> None:
     RUNTIME.mkdir(parents=True, exist_ok=True)
     temp = STATE_FILE.with_suffix(".tmp")
     temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     temp.replace(STATE_FILE)
+
 
 
 def telegram_call(method: str, token: str, *, params=None, data=None) -> dict[str, Any]:
@@ -86,8 +93,10 @@ def telegram_call(method: str, token: str, *, params=None, data=None) -> dict[st
     return result
 
 
+
 def telegram_text_units(value: str) -> int:
     return len(value.encode("utf-16-le")) // 2
+
 
 
 def truncate_telegram_text(value: str, max_units: int) -> str:
@@ -102,6 +111,7 @@ def truncate_telegram_text(value: str, max_units: int) -> str:
     return "".join(chunks)
 
 
+
 def send_message(token: str, chat_id: str, message: str) -> dict[str, Any]:
     return telegram_call(
         "sendMessage",
@@ -110,13 +120,16 @@ def send_message(token: str, chat_id: str, message: str) -> dict[str, Any]:
     )["result"]
 
 
+
 def current_date() -> str:
     return datetime.now(OMSK_TZ).date().isoformat()
+
 
 
 def topic_title(topic: dict[str, Any]) -> str:
     text = str(topic.get("text") or "").strip()
     return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
 
 
 def source_for(topic: dict[str, Any]) -> tuple[str, str, str]:
@@ -146,6 +159,7 @@ RAPID_SPREAD_MIN_SOURCES = 3
 MAX_SENT_STORY_HISTORY = 3000
 
 
+
 def audience_model_scores(topic: dict[str, Any]) -> dict[str, float]:
     """Return usable 3-hour ML scores only for models trained on enough data."""
     models = (topic.get("prediction") or {}).get("audience_model_predictions") or {}
@@ -165,15 +179,18 @@ def audience_model_scores(topic: dict[str, Any]) -> dict[str, float]:
     return scores
 
 
-def audience_label(topic: dict[str, Any]) -> str:
+
+def audience_label(topic: dict[str, Any], audience_key: str | None = None) -> str:
     labels = {"golos": "Голос Омска", "zhest": "Жесть Омска"}
+    if audience_key in labels:
+        return labels[audience_key]
     scores = audience_model_scores(topic)
     if not scores:
         return "Аудиторию выбери по ситуации"
     if len(scores) == 1:
         return labels[next(iter(scores))]
     names = list(scores)
-    if abs(scores[names[0]] - scores[names[1]]) < 0.05:
+    if abs(scores[names[0]] - scores[names[1]]) <= AUDIENCE_BALANCE_SCORE_MARGIN:
         return "Подходит обоим пабликам"
     return labels[max(scores, key=scores.get)]
 
@@ -198,6 +215,7 @@ def topic_keys(topic: dict[str, Any]) -> tuple[str, set[str]]:
     return primary_url or title.casefold()[:240], member_keys
 
 
+
 def recent_source_count(topic: dict[str, Any], now: float | None = None) -> int:
     """Count distinct monitored source accounts reporting the topic in the last 30 minutes."""
     now = time.time() if now is None else now
@@ -219,6 +237,7 @@ def recent_source_count(topic: dict[str, Any], now: float | None = None) -> int:
     return len(sources)
 
 
+
 def has_source_link(topic: dict[str, Any]) -> bool:
     return bool(
         topic.get("primary_url")
@@ -228,6 +247,7 @@ def has_source_link(topic: dict[str, Any]) -> bool:
             for member in topic.get("members", []) or []
         )
     )
+
 
 
 def is_actionable(topic: Any) -> bool:
@@ -269,9 +289,11 @@ def is_actionable(topic: Any) -> bool:
     )
 
 
+
 def audience_model_score(topic: dict[str, Any]) -> float | None:
     scores = audience_model_scores(topic)
     return max(scores.values()) if scores else None
+
 
 
 def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
@@ -306,6 +328,7 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
 
 
 _QUALITY_AUDIT_KEYS: set[str] | None = None
+
 
 
 def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -> None:
@@ -359,6 +382,7 @@ def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -
         pass
 
 
+
 def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
     topics = []
     for topic in queue.get("topics", []):
@@ -391,6 +415,47 @@ def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
     return unique_topics
 
 
+
+def select_candidates_by_audience(
+    topics: list[dict[str, Any]],
+    per_audience_limit: int,
+) -> list[tuple[dict[str, Any], str]]:
+    """Select a separate, balanced shortlist for each audience without duplicating stories."""
+    selected: dict[str, list[dict[str, Any]]] = {"golos": [], "zhest": []}
+    for topic in topics:
+        scores = audience_model_scores(topic)
+        available = [
+            audience
+            for audience in ("golos", "zhest")
+            if audience in scores and len(selected[audience]) < per_audience_limit
+        ]
+        if not available:
+            continue
+
+        if len(scores) == 1:
+            audience = available[0]
+        else:
+            gap = abs(scores["golos"] - scores["zhest"])
+            preferred = max(scores, key=scores.get)
+            if gap <= AUDIENCE_BALANCE_SCORE_MARGIN:
+                # Close forecasts may go to the less represented page in this batch.
+                audience = min(
+                    available,
+                    key=lambda key: (len(selected[key]), -scores[key]),
+                )
+            elif preferred in available:
+                audience = preferred
+            else:
+                continue
+        selected[audience].append(topic)
+
+    return [
+        (topic, audience)
+        for audience in ("golos", "zhest")
+        for topic in selected[audience]
+    ]
+
+
 def clean_editorial_text(value: str) -> str:
     # Remove common Unicode emoji ranges while keeping ordinary punctuation and letters.
     value = re.sub(
@@ -408,6 +473,7 @@ def clean_editorial_text(value: str) -> str:
     return " ".join(value.split())
 
 
+
 def display_source_name(value: str) -> str:
     name = " ".join(str(value or "Источник").split())
     if name and name.isupper():
@@ -419,6 +485,7 @@ def display_source_name(value: str) -> str:
     return name or "Источник"
 
 
+
 def story_record_for_topic(topic: dict[str, Any]) -> dict[str, str]:
     source_text, _, source_url = source_for(topic)
     return {
@@ -426,6 +493,7 @@ def story_record_for_topic(topic: dict[str, Any]) -> dict[str, str]:
         "story_text": clean_editorial_text(source_text)[:900],
         "source_url": source_url,
     }
+
 
 
 def is_duplicate_story(
@@ -479,6 +547,7 @@ FOLLOW_UP_MARKERS = {
 FOLLOW_UP_ORDER = {"расследование": 1, "развязка": 2, "суд": 3}
 
 
+
 def follow_up_markers(value: str) -> set[str]:
     text = " ".join(str(value or "").casefold().replace("ё", "е").split())
     return {
@@ -486,6 +555,7 @@ def follow_up_markers(value: str) -> set[str]:
         for stage, phrases in FOLLOW_UP_MARKERS.items()
         if any(phrase in text for phrase in phrases)
     }
+
 
 
 def record_duplicate_skip(
@@ -521,6 +591,7 @@ def record_duplicate_skip(
     save_state(state)
 
 
+
 def first_sentence(value: str) -> str:
     text = clean_editorial_text(value)
     if not text:
@@ -532,10 +603,15 @@ def first_sentence(value: str) -> str:
     return shortened if shortened == text else shortened + "…"
 
 
-def build_message(topic: dict[str, Any], rank: int) -> tuple[str, dict[str, Any]]:
+
+def build_message(
+    topic: dict[str, Any],
+    rank: int,
+    audience_key: str | None = None,
+) -> tuple[str, dict[str, Any]]:
     source_text, _, source_url = source_for(topic)
     title = clean_editorial_text(topic_title(topic)) or first_sentence(source_text)
-    category_label = audience_label(topic)
+    category_label = audience_label(topic, audience_key)
     audience_tag = {
         "Голос Омска": "Г:",
         "Жесть Омска": "Ж:",
@@ -556,6 +632,7 @@ def build_message(topic: dict[str, Any], rank: int) -> tuple[str, dict[str, Any]
     }
     return message, metadata
 
+
 def initial_state() -> dict[str, Any]:
     return {
         "date": current_date(),
@@ -567,6 +644,7 @@ def initial_state() -> dict[str, Any]:
         "logged_duplicate_keys": [],
         "message_topics": {},
     }
+
 
 
 def migrate_state(state: Any) -> dict[str, Any]:
@@ -603,11 +681,19 @@ def migrate_state(state: Any) -> dict[str, Any]:
     return state
 
 
-def send_candidate(token: str, chat_id: str, topic: dict[str, Any], rank: int, state: dict[str, Any]) -> bool:
+
+def send_candidate(
+    token: str,
+    chat_id: str,
+    topic: dict[str, Any],
+    rank: int,
+    state: dict[str, Any],
+    audience_key: str,
+) -> bool:
     source_text, _, source_url = source_for(topic)
     if not source_text or not source_url:
         return False
-    message, metadata = build_message(topic, rank)
+    message, metadata = build_message(topic, rank, audience_key)
     try:
         sent = send_message(token, chat_id, message)
     except Exception as exc:
@@ -647,6 +733,7 @@ def load_published_records() -> list[dict[str, Any]]:
         return []
 
 
+
 def find_duplicate_in_registry(
     topic: dict[str, Any],
     records: list[dict[str, Any]],
@@ -671,6 +758,7 @@ def find_duplicate_in_registry(
         if reason:
             return record, reason
     return None
+
 
 
 def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
@@ -714,16 +802,25 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
         seen_members.update(members)
 
     if not state["initialized"]:
-        # Send only the top three already collected candidates on first start.
-        selected = fresh[:MAX_INITIAL_TOPICS]
-        for rank, topic in enumerate(selected, 1):
-            if not send_candidate(token, chat_id, topic, rank, state):
+        selected = select_candidates_by_audience(
+            fresh,
+            MAX_INITIAL_TOPICS_PER_AUDIENCE,
+        )
+        selected_keys = {topic_keys(topic)[0] for topic, _ in selected}
+        audience_ranks: dict[str, int] = {}
+        for topic, audience_key in selected:
+            audience_ranks[audience_key] = audience_ranks.get(audience_key, 0) + 1
+            if not send_candidate(
+                token, chat_id, topic, audience_ranks[audience_key], state, audience_key
+            ):
                 return
-            sent_topics = set(state["sent_topic_keys"])
-            sent_members = set(state["sent_member_keys"])
-        # Keep the rest of the pre-existing queue from arriving as a backlog.
-        for topic in fresh[MAX_INITIAL_TOPICS:]:
+
+        # Do not dump an old queue into the editorial chat after first startup.
+        # Mark the remaining initial candidates as seen so only new topics arrive later.
+        for topic in fresh:
             key, members = topic_keys(topic)
+            if key in selected_keys:
+                continue
             if key:
                 state["sent_topic_keys"].append(key)
             state["sent_member_keys"].extend(members)
@@ -735,17 +832,22 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
         save_state(state)
         return
 
-    for topic in fresh[:MAX_NEW_TOPICS_PER_CYCLE]:
-        key, _ = topic_keys(topic)
-        rank = next((i for i, item in enumerate(topics, 1) if topic_keys(item)[0] == key), 0)
-        if not send_candidate(token, chat_id, topic, rank or 1, state):
+    selected = select_candidates_by_audience(
+        fresh,
+        MAX_NEW_TOPICS_PER_AUDIENCE_PER_CYCLE,
+    )
+    audience_ranks: dict[str, int] = {}
+    for topic, audience_key in selected:
+        audience_ranks[audience_key] = audience_ranks.get(audience_key, 0) + 1
+        if not send_candidate(
+            token, chat_id, topic, audience_ranks[audience_key], state, audience_key
+        ):
             return
-        sent_topics = set(state["sent_topic_keys"])
-        sent_members = set(state["sent_member_keys"])
 
 
 def normalize_title(value: str) -> str:
     return " ".join(value.casefold().split())
+
 
 
 def rejection_reply_title(metadata: dict[str, Any]) -> str:
@@ -756,6 +858,7 @@ def rejection_reply_title(metadata: dict[str, Any]) -> str:
     if match and match.end() < len(title):
         return title[:match.end()].strip()
     return title[:240].rstrip()
+
 
 
 def append_topic_status(
@@ -840,8 +943,10 @@ def append_topic_status(
     raise RuntimeError("Не удалось обновить реестр тем.")
 
 
+
 def append_published_topic(metadata: dict[str, Any]) -> bool:
     return append_topic_status(metadata, "published", "+", ad_label=False)
+
 
 
 def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> bool:
@@ -849,6 +954,7 @@ def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> b
         metadata, "rejected", "-реклама" if is_ad else "-",
         ad_label=True if is_ad else None,
     )
+
 
 
 def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[str, Any]) -> bool:
@@ -935,6 +1041,7 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
     return True
 
 
+
 def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
     params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message"])}
     if state.get("offset") is not None:
@@ -946,6 +1053,7 @@ def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
             break
         state["offset"] = int(update["update_id"]) + 1
         save_state(state)
+
 
 
 def main() -> int:
