@@ -811,7 +811,7 @@ def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
         )
         return True
     try:
-        if item.get("kind") == "suggestion" and item.get("platform") == "ВК":
+        if item.get("kind") == "suggestion" and str(item.get("platform") or "").startswith("ВК"):
             vk_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
             if not vk_token:
                 raise RuntimeError("Не настроен токен администратора ВК.")
