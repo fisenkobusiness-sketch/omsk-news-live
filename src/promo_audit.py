@@ -34,7 +34,7 @@ VK_TARGETS = {
     "omskgolos": ("Голос Омска", "vk_omskgolos_group_token.txt", "VK_OMSKGOLOS_GROUP_TOKEN"),
     "ghest_omska": ("Жесть Омска", "vk_ghest_omska_group_token.txt", "VK_GHEST_OMSKA_GROUP_TOKEN"),
     "talking_omsk": ("Говорящий Омск", "vk_talking_omsk_group_token.txt", "VK_TALKING_OMSK_GROUP_TOKEN"),
-    "you_love_omsk": ("Подслушано Омск | Левый берег", "vk_you_love_omsk_group_token.txt", "VK_YOU_LOVE_OMSK_GROUP_TOKEN"),
+    "you_love_omsk": ("ПОЛБ", "vk_you_love_omsk_group_token.txt", "VK_YOU_LOVE_OMSK_GROUP_TOKEN"),
 }
 OK_TARGETS = {
     "omskgolos": "Голос Омска",
