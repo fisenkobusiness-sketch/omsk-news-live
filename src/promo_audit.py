@@ -26,9 +26,9 @@ ITEMS_PER_MESSAGE = 1
 TELEGRAM_TARGETS = {
     "ghest_omska": "Жесть Омска",
     "golosomska": "Голос Омска",
-    "omsknewstrain": "Омск News Train",
-    "chp_omsk": "ЧП Омск",
-    "omsk_ed": "Омск Эд",
+    "omsknewstrain": "Омский новостной поезд",
+    "chp_omsk": "Омичи читают",
+    "omsk_ed": "ОКД",
 }
 VK_TARGETS = {
     "omskgolos": ("Голос Омска", "vk_omskgolos_group_token.txt", "VK_OMSKGOLOS_GROUP_TOKEN"),
@@ -550,7 +550,7 @@ def promo_selection_menu(category: str) -> dict[str, Any]:
         raise ValueError("Поддерживаются только gift и ad.")
     buttons: list[dict[str, str]] = []
     for short_name, label in TELEGRAM_TARGETS.items():
-        display = f"@{short_name}" if short_name == "omsk_ed" else label
+        display = label
         buttons.append({"text": f"TG · {display}", "callback_data": f"pa:s:{category}:tg:{short_name}"})
     for short_name, (label, _token_file, _env_name) in VK_TARGETS.items():
         buttons.append({"text": f"VK · {label}", "callback_data": f"pa:s:{category}:vk:{short_name}"})
