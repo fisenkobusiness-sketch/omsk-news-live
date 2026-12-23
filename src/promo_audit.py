@@ -526,18 +526,31 @@ def promo_selection_menu(category: str) -> dict[str, Any]:
         raise ValueError("Поддерживаются только gift и ad.")
     buttons: list[dict[str, str]] = []
     for short_name, label in TELEGRAM_TARGETS.items():
-        buttons.append({"text": f"TG · {label}", "callback_data": f"pa:s:{category}:tg:{short_name}"})
+        display = f"@{short_name}" if short_name == "omsk_ed" else label
+        buttons.append({"text": f"TG · {display}", "callback_data": f"pa:s:{category}:tg:{short_name}"})
     for short_name, (label, _token_file, _env_name) in VK_TARGETS.items():
         buttons.append({"text": f"VK · {label}", "callback_data": f"pa:s:{category}:vk:{short_name}"})
-    for short_name, label in OK_TARGETS.items():
-        buttons.append({"text": f"ОК · {label}", "callback_data": f"pa:s:{category}:ok:{short_name}"})
+    ids_path = SECRETS / "ok_promo_group_ids.json"
+    try:
+        group_ids = json.loads(ids_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        group_ids = {}
+    ok_ready = bool(
+        _secret("ok_content_access_token.txt", "OK_CONTENT_ACCESS_TOKEN")
+        and _secret("ok_application_key.txt", "OK_APPLICATION_KEY")
+        and _secret("ok_application_secret.txt", "OK_APPLICATION_SECRET")
+        and isinstance(group_ids, dict)
+        and all(str(group_ids.get(name) or "").strip() for name in OK_TARGETS)
+    )
+    if ok_ready:
+        for short_name, label in OK_TARGETS.items():
+            buttons.append({"text": f"ОК · {label}", "callback_data": f"pa:s:{category}:ok:{short_name}"})
     rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
     action = "розыгрыши" if category == "gift" else "рекламу"
-    return {
-        "text": f"Выбери одно сообщество — проверю только его публикации на {action}:",
-        "reply_markup": {"inline_keyboard": rows},
-    }
-
+    text = f"Выбери одно сообщество — проверю только его публикации на {action}:"
+    if not ok_ready:
+        text += "\n\nСообщества ОК появятся после настройки отдельного REST-доступа и ID групп."
+    return {"text": text, "reply_markup": {"inline_keyboard": rows}}
 
 def parse_selection_callback(data: str) -> tuple[str, str, str] | None:
     parts = str(data or "").split(":", 4)
