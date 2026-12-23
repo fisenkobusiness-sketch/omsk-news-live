@@ -237,8 +237,6 @@ def _telegram_text(title: str, body: str, platform: str, url: str) -> str:
     parts = [f"📨 Предложка · {platform}", title.strip()]
     if body.strip() and body.strip() != title.strip():
         parts.append(body.strip())
-    if url:
-        parts.append(f"Источник: {url}")
     value = "\n\n".join(part for part in parts if part)
     return value[:MAX_TELEGRAM_TEXT]
 
@@ -437,7 +435,7 @@ def _poll_vk_messages(
         )
         if source_key not in state["seen_ids"]:
             body, _ = _vk_message_text(message)
-            sender = profiles.get(sender_id, f"ID {sender_id}" if sender_id else "подписчик")
+            sender = profiles.get(sender_id, "").strip()
             source_url = f"https://vk.com/gim{group_id}?sel={peer_id}"
             if _send_item(
                 chat_token,
@@ -446,7 +444,7 @@ def _poll_vk_messages(
                 platform=f"ВК · {group_label}",
                 kind="message",
                 source_key=source_key,
-                title=f"Сообщение от {sender}",
+                title=f"Сообщение от {sender}" if sender else "",
                 body=body,
                 url=source_url,
                 details={
@@ -625,7 +623,6 @@ def _process_ok_pending(
             body = _plain_text(message.get("text"))
             attachment_lines, _ = _attachment_lines(message.get("attachments"))
             body = "\n".join(part for part in [body, *attachment_lines] if part)
-            sender = str((event.get("sender") or {}).get("user_id") or "подписчик")
             source_url = _ok_event_url(token, chat_ref, message)
             _send_item(
                 chat_token,
@@ -634,7 +631,7 @@ def _process_ok_pending(
                 platform=f"ОК · {group_label}",
                 kind="message",
                 source_key=source_key,
-                title=f"Сообщение от {sender}",
+                title="",
                 body=body or "Подписчик прислал сообщение без текста.",
                 url=source_url,
                 details={
