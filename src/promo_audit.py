@@ -403,6 +403,16 @@ def _batch_text(category: str, entries: list[dict[str, Any]], batch_number: int)
 
 def _make_batches(state: dict[str, Any], category: str) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    now = int(time.time())
+    for item in state["candidates"].values():
+        if (
+            isinstance(item, dict)
+            and item.get("category") == category
+            and item.get("status") == "deferred"
+            and int(item.get("review_after") or 0) <= now
+        ):
+            item["status"] = "pending"
+            item.pop("review_after", None)
     pending = [
         item for item in state["candidates"].values()
         if isinstance(item, dict) and item.get("status") == "pending"
@@ -427,7 +437,7 @@ def _make_batches(state: dict[str, Any], category: str) -> list[dict[str, Any]]:
                 item["callback_key"] = short_key
                 rows.append([
                     {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-                    {"text": "Оставить", "callback_data": f"pa:k:{short_key}"},
+                    {"text": "⏰ Отложить на сутки", "callback_data": f"pa:l:{short_key}"},
                 ])
             batches.append({
                 "batch_id": batch_id,
@@ -453,7 +463,16 @@ def run_promo_audit(category: str) -> dict[str, Any]:
         item.get("status") == "pending" and item.get("category") == category
         for item in state["candidates"].values() if isinstance(item, dict)
     )
-    return {"batches": batches, "errors": errors, "pending_count": pending_count}
+    deferred_count = sum(
+        item.get("status") == "deferred" and item.get("category") == category
+        for item in state["candidates"].values() if isinstance(item, dict)
+    )
+    return {
+        "batches": batches,
+        "errors": errors,
+        "pending_count": pending_count,
+        "deferred_count": deferred_count,
+    }
 
 
 def bind_batch_message(batch_id: str, chat_id: str, message_id: int) -> None:
@@ -597,8 +616,9 @@ def handle_promo_callback(update: dict[str, Any], token: str, allowed_chat_id: s
                 answer = f"Не удалось удалить: {str(exc)[:160]}"
                 alert = True
         else:
-            candidate["status"] = "kept"
-            answer = "Оставлено, публикация не удалена."
+            candidate["status"] = "deferred"
+            candidate["review_after"] = int(time.time()) + 24 * 60 * 60
+            answer = "Отложил на сутки. Публикация осталась на месте."
         _save_state(state)
     try:
         _bot_api(token, "answerCallbackQuery", {
