@@ -260,7 +260,7 @@ def _send_item(
     if url:
         keyboard.append([{"text": "Открыть", "url": url}])
     if fallback_url and fallback_url != url:
-        keyboard.append([{"text": "Входящие ОК", "url": fallback_url}])
+        keyboard.append([{"text": "С телефона", "url": fallback_url}])
     if kind == "suggestion":
         keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
     message = _telegram_text(title, body, platform)
