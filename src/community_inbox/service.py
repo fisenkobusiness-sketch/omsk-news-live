@@ -50,21 +50,25 @@ VK_GROUPS: dict[str, dict[str, str]] = {
 }
 OK_GROUPS: dict[str, dict[str, str]] = {
     "omskgolos": {
+        "group_id": "56866266677309",
         "label": "Голос Омска",
         "token_file": "ok_omskgolos_access_token.txt",
         "env": "OK_OMSKGOLOS_ACCESS_TOKEN",
     },
     "omsknosti": {
+        "group_id": "53612720619627",
         "label": "Омскности — Новости Омск",
         "token_file": "ok_omsknosti_access_token.txt",
         "env": "OK_OMSKNOSTI_ACCESS_TOKEN",
     },
     "omskincident": {
+        "group_id": "52854330556588",
         "label": "ЧП ОМСК",
         "token_file": "ok_omskincident_access_token.txt",
         "env": "OK_OMSKINCIDENT_ACCESS_TOKEN",
     },
     "omsknovosti": {
+        "group_id": "54119427014885",
         "label": "Новости Омска",
         "token_file": "ok_omsknovosti_access_token.txt",
         "env": "OK_OMSKNOVOSTI_ACCESS_TOKEN",
@@ -640,7 +644,7 @@ def _process_ok_pending(
                 title="",
                 body=body or "Подписчик прислал сообщение без текста.",
                 url=source_url,
-                fallback_url=f"https://ok.ru/{group_key}/messages",
+                fallback_url=f"https://ok.ru/group/{OK_GROUPS[group_key]['group_id']}/messages",
                 details={
                     "chat_id": chat_ref,
                     "message_id": event_key,
