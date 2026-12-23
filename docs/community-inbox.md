@@ -39,7 +39,7 @@
 
 | Файл | Группа |
 | --- | --- |
-| `vk_inbox_group_token.txt` | Голос Омска — существующий ключ |
+| `vk_omskgolos_group_token.txt` | Голос Омска — существующий ключ |
 | `vk_ghest_omska_group_token.txt` | Жесть Омска |
 | `vk_you_love_omsk_group_token.txt` | `you_love_omsk` |
 | `vk_talking_omsk_group_token.txt` | `talking_omsk` |
