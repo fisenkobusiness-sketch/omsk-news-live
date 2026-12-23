@@ -8,6 +8,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,7 @@ EMOJI_SIGNAL = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF]")
 
 _STATE_LOCK = threading.RLock()
 _SCAN_LOCK = threading.Lock()
+_BULK_DELETE_LOCK = threading.Lock()
 
 
 def _secret(filename: str, env_name: str) -> str:
@@ -106,6 +108,8 @@ def _load_state() -> dict[str, Any]:
         data = {}
     if not isinstance(data.get("candidates"), dict):
         data["candidates"] = {}
+    if not isinstance(data.get("batches"), dict):
+        data["batches"] = {}
     return data
 
 
@@ -134,6 +138,7 @@ def _upsert_candidate(
     display_name: str,
     profile_url: str,
     reason: str,
+    reason_code: str,
     access_hash: int | None = None,
 ) -> tuple[dict[str, Any], bool]:
     key = _candidate_key(platform, group_key, user_id)
@@ -144,7 +149,6 @@ def _upsert_candidate(
     if isinstance(candidate, dict) and candidate.get("status") == "excluded":
         return candidate, False
     if isinstance(candidate, dict) and candidate.get("status") == "removed":
-        # If the same account has joined again, offer it for review again.
         candidate["status"] = "pending"
         candidate.pop("notified_at", None)
         candidate.pop("telegram_message_id", None)
@@ -172,6 +176,7 @@ def _upsert_candidate(
             "display_name": str(display_name or f"ID {user_id}")[:180],
             "profile_url": str(profile_url or "")[:300],
             "reason": str(reason or "подозрительный профиль")[:300],
+            "reason_code": reason_code,
             "last_seen_at": int(time.time()),
         }
     )
@@ -194,9 +199,9 @@ def _female_name_with_emoji(value: str) -> bool:
     return bool(FEMALE_NAME_SIGNAL.search(value) and EMOJI_SIGNAL.search(value))
 
 
-def _telegram_reason(user: Any) -> str | None:
+def _telegram_reason(user: Any) -> tuple[str, str] | None:
     if bool(getattr(user, "deleted", False)):
-        return "Telegram помечает аккаунт как удалённый."
+        return "deleted", "Telegram помечает аккаунт как удалённый."
     display_name = " ".join(
         str(value or "")
         for value in (
@@ -215,16 +220,18 @@ def _telegram_reason(user: Any) -> str | None:
     signal = _profile_signal(name)
     if signal:
         prefix = "бот" if bool(getattr(user, "bot", False)) else "профиль"
-        return f"В имени или username {prefix} найден маркер «{signal}»."
+        return "suspicious", f"В имени или username {prefix} найден маркер «{signal}»."
     if _female_name_with_emoji(display_name):
-        return "Женское имя с эмодзи — подозрительный признак спам-профиля."
+        return "suspicious", "Женское имя с эмодзи — подозрительный признак спам-профиля."
     return None
 
 
-def _vk_reason(user: dict[str, Any]) -> str | None:
+def _vk_reason(user: dict[str, Any]) -> tuple[str, str] | None:
     deactivated = str(user.get("deactivated") or "").casefold()
-    if deactivated in {"deleted", "banned"}:
-        return "ВК помечает аккаунт как удалённый или заблокированный."
+    if deactivated == "deleted":
+        return "deleted", "ВК помечает аккаунт как удалённый."
+    if deactivated == "banned":
+        return "banned", "ВК помечает аккаунт как заблокированный."
     display_name = " ".join(
         str(user.get(field) or "")
         for field in ("first_name", "last_name")
@@ -235,9 +242,9 @@ def _vk_reason(user: dict[str, Any]) -> str | None:
     )
     signal = _profile_signal(profile_text)
     if signal:
-        return f"В публичных данных профиля есть маркер «{signal}»."
+        return "suspicious", f"В публичных данных профиля есть маркер «{signal}»."
     if _female_name_with_emoji(display_name):
-        return "Женское имя с эмодзи — подозрительный признак спам-профиля."
+        return "suspicious", "Женское имя с эмодзи — подозрительный признак спам-профиля."
     return None
 
 
@@ -259,9 +266,10 @@ def _scan_telegram(group_key: str, group_name: str) -> tuple[list[dict[str, Any]
             entity = client.get_entity(group_key)
             for user in client.iter_participants(entity, limit=None):
                 scanned += 1
-                reason = _telegram_reason(user)
-                if not reason:
+                classification = _telegram_reason(user)
+                if not classification:
                     continue
+                reason_code, reason = classification
                 user_id = int(getattr(user, "id", 0) or 0)
                 if not user_id:
                     continue
@@ -286,6 +294,7 @@ def _scan_telegram(group_key: str, group_name: str) -> tuple[list[dict[str, Any]
                     ) or (f"@{username}" if username else f"ID {user_id}"),
                     "profile_url": profile_url,
                     "reason": reason,
+                    "reason_code": reason_code,
                     "access_hash": getattr(user, "access_hash", None),
                 }
                 found.append(candidate)
@@ -343,9 +352,10 @@ def _scan_vk(group_key: str, group_name: str) -> tuple[list[dict[str, Any]], int
                 continue
             if not user_id:
                 continue
-            reason = _vk_reason(user)
-            if not reason:
+            classification = _vk_reason(user)
+            if not classification:
                 continue
+            reason_code, reason = classification
             domain = str(user.get("domain") or "").strip()
             profile_url = (
                 f"https://vk.ru/{domain}"
@@ -367,6 +377,7 @@ def _scan_vk(group_key: str, group_name: str) -> tuple[list[dict[str, Any]], int
                     "display_name": display_name,
                     "profile_url": profile_url,
                     "reason": reason,
+                    "reason_code": reason_code,
                 }
             )
         offset += len(items)
@@ -452,9 +463,11 @@ def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> i
     return int(sent.get("message_id") or 0)
 
 
-def _store_candidates(found: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+def _store_candidates(
+    found: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     new_for_review: list[dict[str, Any]] = []
-    total_pending = 0
+    current_pending: list[dict[str, Any]] = []
     with _STATE_LOCK:
         state = _load_state()
         for item in found:
@@ -467,14 +480,20 @@ def _store_candidates(found: list[dict[str, Any]]) -> tuple[list[dict[str, Any]]
                 display_name=str(item.get("display_name") or ""),
                 profile_url=str(item.get("profile_url") or ""),
                 reason=str(item.get("reason") or ""),
+                reason_code=str(item.get("reason_code") or "suspicious"),
                 access_hash=item.get("access_hash"),
             )
-            if candidate.get("status") == "pending":
-                total_pending += 1
-                if is_new and not candidate.get("notified_at"):
-                    new_for_review.append(dict(candidate))
+            if candidate.get("status") != "pending":
+                continue
+            current_pending.append(dict(candidate))
+            if (
+                candidate.get("reason_code") != "deleted"
+                and is_new
+                and not candidate.get("notified_at")
+            ):
+                new_for_review.append(dict(candidate))
         _save_state(state)
-    return new_for_review, total_pending
+    return new_for_review, current_pending
 
 
 def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
@@ -485,23 +504,34 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
     )
     try:
         found, scanned = _scan_group(platform, group_key)
-        candidates, total_pending = _store_candidates(found)
-        if not candidates:
-            _bot_message(
-                token,
-                chat_id,
-                f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}. "
-                f"Новых карточек нет; текущих кандидатов: {total_pending}.",
-            )
-            return
-        _bot_message(
-            token,
-            chat_id,
-            f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}; "
-            f"кандидатов: {total_pending}. Отправляю карточки на проверку.",
+        new_candidates, current_pending = _store_candidates(found)
+        deleted = [candidate for candidate in current_pending if candidate.get("reason_code") == "deleted"]
+        suspicious = [candidate for candidate in current_pending if candidate.get("reason_code") != "deleted"]
+        summary_text = (
+            f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}.\n"
+            f"Удалённых аккаунтов: {len(deleted)}. Подозрительных или заблокированных: {len(suspicious)}."
         )
-        shown = candidates[:MAX_MESSAGES_PER_SCAN]
-        for candidate in shown:
+        reply_markup = None
+        batch_key = None
+        if deleted:
+            batch_key = _create_deleted_batch(
+                deleted,
+                chat_id=chat_id,
+                summary_text=summary_text,
+            )
+            reply_markup = {
+                "inline_keyboard": [[
+                    {
+                        "text": f"Удалить все удалённые ({len(deleted)})",
+                        "callback_data": f"mc:a:{batch_key}",
+                    }
+                ]]
+            }
+        summary = _bot_message(token, chat_id, summary_text, reply_markup)
+        if batch_key:
+            _bind_deleted_batch_message(batch_key, int(summary.get("message_id") or 0))
+
+        for candidate in new_candidates[:MAX_MESSAGES_PER_SCAN]:
             message_id = _candidate_message(token, chat_id, candidate)
             with _STATE_LOCK:
                 state = _load_state()
@@ -512,12 +542,12 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
                     stored["telegram_message_id"] = message_id
                     _save_state(state)
             time.sleep(0.08)
-        if len(candidates) > len(shown):
+        if len(new_candidates) > MAX_MESSAGES_PER_SCAN:
             _bot_message(
                 token,
                 chat_id,
-                f"За один запуск показал {len(shown)} карточек. Остальные появятся "
-                "при следующем /clean для этого сообщества.",
+                f"За один запуск показал {MAX_MESSAGES_PER_SCAN} карточек подозрительных профилей. "
+                "Остальные появятся при следующем /clean для этого сообщества.",
             )
     except Exception as exc:
         _bot_message(
@@ -710,6 +740,12 @@ def handle_member_cleanup_callback(
             return True
         _answer_callback(token, callback_id, "Начинаю проверку участников.")
         start_member_cleanup_scan(token, chat_id, platform, group_key)
+        return True
+
+    if len(parts) == 3 and parts[1] == "a":
+        batch_key = parts[2]
+        _answer_callback(token, callback_id, "Удаляю только подтверждённые удалённые аккаунты…")
+        start_deleted_batch(token, chat_id, batch_key)
         return True
 
     if len(parts) == 3 and parts[1] in {"d", "i"}:
