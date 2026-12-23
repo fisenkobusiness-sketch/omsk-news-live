@@ -109,6 +109,12 @@ CORPORATE_SUPPORT = re.compile(
     re.I,
 )
 BRANDED_MEDIA = re.compile(r"\b(?:видеопроект\w*|спецпроект\w*|брендированн\w+\s+проект\w*|имиджев\w+\s+проект\w*)\b", re.I)
+MEDIA_CROSS_PROMO = re.compile(
+    r"\b(?:наши\s+)?коллег\w*\s+(?:с|из)\s+[^.!?]{0,80}\b"
+    r"(?:запуска\w*|запуст\w*|анонсир\w*|представля\w*|приглаша\w*|премьера|старту\w*)\b"
+    r"[^.!?]{0,120}\b(?:спецвыпуск\w*|спецпроект\w*|проект\w*|программ\w*|передач\w*)\b",
+    re.I,
+)
 POSITIVE_PR = re.compile(r"\b(?:меня\w*|преображ\w*|обновлени\w*|развити\w*|возможност\w*\s+для\s+развити\w*|культурн\w+\s+облик\w*)\b", re.I)
 GOVERNMENT = re.compile(r"\b(?:губернатор\w*|мэр\w*|правительств\w*|администраци\w*)\b", re.I)
 OFFICIAL_PRAISE = re.compile(r"\b(?:отметил\w*|подчеркнул\w*|высоко оценил\w*|похвалил\w*)\b", re.I)
@@ -287,6 +293,7 @@ def _assessment(text: str) -> dict[str, Any]:
         and OFFICIAL_PRAISE.search(text) and GOVERNMENT_SUPPORT.search(text)
     )
     telco_pitch = bool(TELCO_PITCH.search(text))
+    media_cross_promo = bool(MEDIA_CROSS_PROMO.search(text))
 
     for matched, points, reason in (
         (explicit, 1.0, "есть прямая маркировка рекламы или спонсорства"),
@@ -323,9 +330,12 @@ def _assessment(text: str) -> dict[str, Any]:
     if telco_pitch:
         score = max(score, 0.86)
         reasons.append("предложение оператора связи с обещанием сохранить условия/номер")
+    if media_cross_promo:
+        score = max(score, 0.96)
+        reasons.append("перекрёстное продвижение медиапроекта или спецвыпуска")
     score = min(1.0, score)
     model_probability = _model_probability(text)
-    strong_signal_count = sum((explicit, offer, cta, provider, contact, commercial_copy, social_invite, program_promo, corporate_advertorial, official_business_promo, telco_pitch))
+    strong_signal_count = sum((explicit, offer, cta, provider, contact, commercial_copy, social_invite, program_promo, corporate_advertorial, official_business_promo, telco_pitch, media_cross_promo))
     model_confirms = bool(
         model_probability is not None
         and model_probability >= MODEL_THRESHOLD
