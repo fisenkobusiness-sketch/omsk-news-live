@@ -37,13 +37,13 @@ VK_GROUPS: dict[str, dict[str, str]] = {
     },
     "you_love_omsk": {
         "screen_name": "you_love_omsk",
-        "label": "you_love_omsk",
+        "label": "Подслушано Омск | Левый берег",
         "token_file": "vk_you_love_omsk_group_token.txt",
         "env": "VK_YOU_LOVE_OMSK_GROUP_TOKEN",
     },
     "talking_omsk": {
         "screen_name": "talking_omsk",
-        "label": "talking_omsk",
+        "label": "Говорящий Омск",
         "token_file": "vk_talking_omsk_group_token.txt",
         "env": "VK_TALKING_OMSK_GROUP_TOKEN",
     },
@@ -435,9 +435,9 @@ def _poll_vk_messages(
             else f"vk:message:{group_key}:{peer_id}:{message_id}"
         )
         if source_key not in state["seen_ids"]:
-            body, attachment_url = _vk_message_text(message)
+            body, _ = _vk_message_text(message)
             sender = profiles.get(sender_id, f"ID {sender_id}" if sender_id else "подписчик")
-            source_url = attachment_url or f"https://vk.ru/im?sel={peer_id}"
+            source_url = f"https://vk.com/gim{group_id}?sel={peer_id}"
             if _send_item(
                 chat_token,
                 chat_id,
