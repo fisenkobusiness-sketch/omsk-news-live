@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-24T00:31:58+06:00",
+  "generated_at": "2026-12-24T00:38:19+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,10 @@
   },
   "topics": [
     {
-      "score": 49.9,
+      "score": 49.0,
       "base_score": 32.5,
-      "recency_score": 94.8,
-      "age_minutes": 9.3,
+      "recency_score": 91.3,
+      "age_minutes": 15.6,
       "newest_source_timestamp": 1798050161.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -130,7 +130,7 @@
         "https://t.me/Om1_Omsk/56737"
       ],
       "prediction": {
-        "priority_score": 66.8,
+        "priority_score": 65.6,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 51.7,
         "eligible": true,
@@ -158,11 +158,11 @@
             "training_samples_3h": 454
           }
         },
-        "editorial_quality_score": 30.3,
+        "editorial_quality_score": 30.0,
         "editorial_quality_components": {
           "audience_model": 17.2,
           "event_impact": 20.0,
-          "editorial_priority": 66.8
+          "editorial_priority": 65.6
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -173,7 +173,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 94.8,
+          "freshness": 91.3,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -190,7 +190,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 49.9,
+          "analyzer_score": 49.0,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -200,10 +200,128 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 53.7,
+      "score": 51.0,
+      "base_score": 32.5,
+      "recency_score": 98.5,
+      "age_minutes": 2.7,
+      "newest_source_timestamp": 1798050937.0,
+      "viral_score": 3.5,
+      "editorial_score": 61.4,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "12kanalomsk",
+          "id": 557689,
+          "date": "2026-12-24 00:35:37",
+          "timestamp": 1798050937,
+          "text": "🔬 В Омском клиническом онкологическом диспансере начало работать новое диагностическое оборудование\n\nСовременный томограф стоимостью почти 42 миллиона рублей позволяет находить метастазы и проводить исследования органов на клеточном уровне. Подробнее о новых технологиях — в сюжете 👆",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-43078202_557689",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "🔬 В Омском клиническом онкологическом диспансере начало работать новое диагностическое оборудование\n\nСовременный томограф стоимостью почти 42 миллиона рублей позволяет находить метастазы и проводить исследования органов на клеточном уровне. Подробнее о новых технологиях — в сюжете 👆",
+      "primary_source": "12kanalomsk",
+      "primary_url": "https://vk.ru/wall-43078202_557689",
+      "source_urls": [
+        "https://vk.ru/wall-43078202_557689"
+      ],
+      "prediction": {
+        "priority_score": 61.5,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 56.5,
+        "training_samples_1h": 947,
+        "training_samples_3h": 882,
+        "predicted_engagement_1h": 0.012615,
+        "predicted_engagement_3h": 0.010971,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.015781,
+            "engagement_3h": 0.013929,
+            "priority_score": 62.6,
+            "training_samples_1h": 458,
+            "training_samples_3h": 428
+          },
+          "zhest": {
+            "engagement_1h": 0.008826,
+            "engagement_3h": 0.007685,
+            "priority_score": 44.2,
+            "training_samples_1h": 489,
+            "training_samples_3h": 454
+          }
+        },
+        "editorial_quality_score": 51.7,
+        "editorial_quality_components": {
+          "audience_model": 62.6,
+          "event_impact": 20.0,
+          "editorial_priority": 61.5
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 98.5,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 51.0,
+          "viral_score": 3.5,
+          "editorial_score": 61.4
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 52.7,
       "base_score": 36.9,
-      "recency_score": 96.9,
-      "age_minutes": 5.6,
+      "recency_score": 93.3,
+      "age_minutes": 12.0,
       "newest_source_timestamp": 1798050380.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -248,7 +366,7 @@
         "https://t.me/omskinform_news/19867"
       ],
       "prediction": {
-        "priority_score": 61.0,
+        "priority_score": 59.8,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -276,11 +394,11 @@
             "training_samples_3h": 454
           }
         },
-        "editorial_quality_score": 42.0,
+        "editorial_quality_score": 41.8,
         "editorial_quality_components": {
           "audience_model": 43.6,
           "event_impact": 20.0,
-          "editorial_priority": 61.0
+          "editorial_priority": 59.8
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -291,7 +409,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 96.9,
+          "freshness": 93.3,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -308,7 +426,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 53.7,
+          "analyzer_score": 52.7,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -318,10 +436,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 46.7,
+      "score": 45.7,
       "base_score": 32.5,
-      "recency_score": 83.3,
-      "age_minutes": 30.0,
+      "recency_score": 79.8,
+      "age_minutes": 36.4,
       "newest_source_timestamp": 1798048916.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -366,7 +484,7 @@
         "https://t.me/omsk_smi/34772"
       ],
       "prediction": {
-        "priority_score": 56.3,
+        "priority_score": 55.1,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -394,11 +512,11 @@
             "training_samples_3h": 454
           }
         },
-        "editorial_quality_score": 46.9,
+        "editorial_quality_score": 46.6,
         "editorial_quality_components": {
           "audience_model": 55.7,
           "event_impact": 20.0,
-          "editorial_priority": 56.3
+          "editorial_priority": 55.1
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -409,7 +527,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 83.3,
+          "freshness": 79.8,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -426,7 +544,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 46.7,
+          "analyzer_score": 45.7,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -436,10 +554,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 49.6,
+      "score": 48.7,
       "base_score": 36.9,
-      "recency_score": 82.4,
-      "age_minutes": 31.7,
+      "recency_score": 78.9,
+      "age_minutes": 38.0,
       "newest_source_timestamp": 1798048817.0,
       "viral_score": 9.8,
       "editorial_score": 63.9,
@@ -484,7 +602,7 @@
         "https://vk.ru/wall-65278212_737884"
       ],
       "prediction": {
-        "priority_score": 56.0,
+        "priority_score": 54.8,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -512,11 +630,11 @@
             "training_samples_3h": 454
           }
         },
-        "editorial_quality_score": 50.8,
+        "editorial_quality_score": 50.5,
         "editorial_quality_components": {
           "audience_model": 63.5,
           "event_impact": 20.0,
-          "editorial_priority": 56.0
+          "editorial_priority": 54.8
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -527,7 +645,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 82.4,
+          "freshness": 78.9,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -544,7 +662,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 49.6,
+          "analyzer_score": 48.7,
           "viral_score": 9.8,
           "editorial_score": 63.9
         }
@@ -554,10 +672,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 32.6,
+      "score": 31.7,
       "base_score": 9.0,
-      "recency_score": 93.4,
-      "age_minutes": 11.8,
+      "recency_score": 89.9,
+      "age_minutes": 18.2,
       "newest_source_timestamp": 1798050009.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -576,8 +694,8 @@
       "opinion_detected": false,
       "advertising_detected": false,
       "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
       "members": [
         {
           "source": "fcava",
@@ -602,8 +720,8 @@
         "https://vk.ru/wall-23766163_2462816"
       ],
       "prediction": {
-        "priority_score": 46.0,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "priority_score": 44.8,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
         "exclusion_reason": null,
@@ -630,11 +748,11 @@
             "training_samples_3h": 454
           }
         },
-        "editorial_quality_score": 48.2,
+        "editorial_quality_score": 47.9,
         "editorial_quality_components": {
           "audience_model": 63.4,
           "event_impact": 20.0,
-          "editorial_priority": 46.0
+          "editorial_priority": 44.8
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -645,7 +763,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 93.4,
+          "freshness": 89.9,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -662,20 +780,20 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 32.6,
+          "analyzer_score": 31.7,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
       },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 32.0,
+      "score": 31.0,
       "base_score": 9.0,
-      "recency_score": 91.0,
-      "age_minutes": 16.2,
+      "recency_score": 87.5,
+      "age_minutes": 22.5,
       "newest_source_timestamp": 1798049748.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -694,8 +812,8 @@
       "opinion_detected": false,
       "advertising_detected": false,
       "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
       "members": [
         {
           "source": "fcava",
@@ -720,8 +838,8 @@
         "https://vk.ru/wall-23766163_2462787"
       ],
       "prediction": {
-        "priority_score": 45.2,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "priority_score": 44.0,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
         "exclusion_reason": null,
@@ -748,11 +866,11 @@
             "training_samples_3h": 454
           }
         },
-        "editorial_quality_score": 48.1,
+        "editorial_quality_score": 47.8,
         "editorial_quality_components": {
           "audience_model": 63.6,
           "event_impact": 20.0,
-          "editorial_priority": 45.2
+          "editorial_priority": 44.0
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -763,7 +881,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 91.0,
+          "freshness": 87.5,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -780,14 +898,14 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 32.0,
+          "analyzer_score": 31.0,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
       },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
     }
   ],
   "excluded_topics_count": 0
