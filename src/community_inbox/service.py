@@ -118,8 +118,10 @@ def _ok_call(
         response = requests.get(url, params=query, timeout=HTTP_TIMEOUT)
     response.raise_for_status()
     result = response.json()
-    if isinstance(result, dict) and result.get("error"):
-        raise RuntimeError(f"OK {path}: {result.get('error_description') or 'API error'}")
+    if isinstance(result, dict) and (result.get("error") or result.get("error_code")):
+        raise RuntimeError(
+            f"OK {path}: {result.get('error_description') or result.get('error_msg') or 'API error'}"
+        )
     if not isinstance(result, dict):
         raise RuntimeError(f"OK {path}: unexpected response")
     return result
@@ -305,7 +307,8 @@ def _poll_vk_messages(token: str, group_id: int, chat_token: str, chat_id: str, 
         message = entry.get("last_message") or {}
         peer_id = int(message.get("peer_id") or (entry.get("conversation") or {}).get("peer", {}).get("id") or 0)
         message_id = int(message.get("id") or 0)
-        if not peer_id or not message_id:
+        sender_id = int(message.get("from_id") or 0)
+        if not peer_id or not message_id or sender_id <= 0:
             continue
         source_key = f"vk:message:{peer_id}:{message_id}"
         if source_key not in state["seen_ids"]:
@@ -556,12 +559,14 @@ def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
             vk_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
             if not vk_token:
                 raise RuntimeError("Не настроен токен администратора ВК.")
-            _vk_call(
+            deleted = _vk_call(
                 vk_token,
                 "wall.delete",
                 owner_id=-int(item["group_id"]),
                 post_id=int(item["post_id"]),
             )
+            if deleted != 1:
+                raise RuntimeError("ВК не подтвердил удаление записи.")
             toast = "Удалено из предложки ВК."
         else:
             toast = "Убрано из очереди; исходное сообщение уже отмечено прочитанным."
