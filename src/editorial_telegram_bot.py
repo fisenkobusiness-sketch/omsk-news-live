@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,6 +32,7 @@ GITHUB_REPO = "fisenkobusiness-sketch/omsk-news-live"
 GITHUB_BRANCH = "main"
 PUBLISHED_PATH = "PUBLISHED_TOPICS.json"
 TELEGRAM_API = "https://api.telegram.org"
+_PROMO_AUDIT_LOCK = threading.Lock()
 
 sys.path.insert(0, str(ROOT / "src"))
 from live_monitor import get_github_token, github_request  # noqa: E402
@@ -916,6 +918,57 @@ def send_promo_audit_results(
         send_message(token, chat_id, truncate_telegram_text(error_text, 3500))
 
 
+
+def start_promo_audit_results(
+    token: str,
+    chat_id: str,
+    category: str,
+    platform: str,
+    group_key: str,
+) -> bool:
+    """Run one promo scan in the background so Telegram updates keep polling."""
+    if not _PROMO_AUDIT_LOCK.acquire(blocking=False):
+        send_message(token, chat_id, "Проверка уже выполняется. Дождись её результата.")
+        return False
+
+    def worker() -> None:
+        try:
+            send_promo_audit_results(token, chat_id, category, platform, group_key)
+        except Exception as exc:
+            print(f"[Telegram bot] Ошибка фоновой проверки публикаций: {exc}", flush=True)
+            try:
+                send_message(token, chat_id, f"Проверка не завершилась: {str(exc)[:500]}")
+            except Exception as send_exc:
+                print(f"[Telegram bot] Не удалось сообщить об ошибке проверки: {send_exc}", flush=True)
+        finally:
+            _PROMO_AUDIT_LOCK.release()
+
+    try:
+        threading.Thread(target=worker, name="promo-audit", daemon=True).start()
+    except Exception:
+        _PROMO_AUDIT_LOCK.release()
+        raise
+    return True
+
+
+def answer_callback_query(token: str, callback_id: Any, text: str, *, show_alert: bool = False) -> None:
+    try:
+        telegram_call(
+            "answerCallbackQuery",
+            token,
+            data={
+                "callback_query_id": callback_id,
+                "text": text,
+                "show_alert": show_alert,
+            },
+        )
+    except Exception as exc:
+        # A queued callback can already be expired. The update must still be
+        # consumed and its requested action must still run.
+        print(f"[Telegram bot] Не удалось подтвердить нажатие кнопки: {exc}", flush=True)
+
+
+
 def handle_promo_selection_callback(
     update: dict[str, Any],
     token: str,
@@ -934,29 +987,23 @@ def handle_promo_selection_callback(
     sender = callback.get("from") or {}
     callback_id = callback.get("id")
     if str(sender.get("id") or "") != str(owner_user_id):
-        telegram_call(
-            "answerCallbackQuery",
-            token,
-            data={"callback_query_id": callback_id, "text": "Эту команду может запускать владелец.", "show_alert": True},
+        answer_callback_query(
+            token, callback_id, "Эту команду может запускать владелец.", show_alert=True
         )
         return True
     selection = parse_selection_callback(data)
     if not selection:
-        telegram_call(
-            "answerCallbackQuery",
-            token,
-            data={"callback_query_id": callback_id, "text": "Не удалось определить сообщество.", "show_alert": True},
+        answer_callback_query(
+            token, callback_id, "Не удалось определить сообщество.", show_alert=True
         )
         return True
-    telegram_call(
-        "answerCallbackQuery",
-        token,
-        data={"callback_query_id": callback_id, "text": "Начинаю проверку выбранной группы."},
-    )
-    category, platform, group_key = selection
-    send_promo_audit_results(token, chat_id, category, platform, group_key)
-    return True
 
+    # Acknowledge first. The previous scan may have left this callback waiting
+    # in Telegram's update queue; a stale acknowledgement must not block work.
+    answer_callback_query(token, callback_id, "Начинаю проверку выбранной группы.")
+    category, platform, group_key = selection
+    start_promo_audit_results(token, chat_id, category, platform, group_key)
+    return True
 
 def handle_update(
     update: dict[str, Any],
@@ -1038,7 +1085,7 @@ def handle_update(
             send_message(token, incoming_chat_id, "Команды проверки доступны владельцу бота.")
             return True
         category, platform, group_key = direct_selection
-        send_promo_audit_results(token, incoming_chat_id, category, platform, group_key)
+        start_promo_audit_results(token, incoming_chat_id, category, platform, group_key)
         return True
     if command.startswith("/gift_") or command.startswith("/ad_"):
         if incoming_chat_id in {chat_id, community_inbox_chat_id}:
