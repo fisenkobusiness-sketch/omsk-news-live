@@ -22,7 +22,32 @@ STATE_FILE = RUNTIME / "community_inbox_state.json"
 VK_API = "https://api.vk.com/method"
 OK_API = "https://api.ok.ru/graph"
 API_VERSION = "5.199"
-VK_GROUP_SCREEN_NAME = "omskgolos"
+VK_GROUPS: dict[str, dict[str, str]] = {
+    "omskgolos": {
+        "screen_name": "omskgolos",
+        "label": "Голос Омска",
+        "token_file": "vk_inbox_group_token.txt",
+        "env": "VK_INBOX_GROUP_TOKEN",
+    },
+    "ghest_omska": {
+        "screen_name": "ghest_omska",
+        "label": "Жесть Омска",
+        "token_file": "vk_ghest_omska_group_token.txt",
+        "env": "VK_GHEST_OMSKA_GROUP_TOKEN",
+    },
+    "you_love_omsk": {
+        "screen_name": "you_love_omsk",
+        "label": "you_love_omsk",
+        "token_file": "vk_you_love_omsk_group_token.txt",
+        "env": "VK_YOU_LOVE_OMSK_GROUP_TOKEN",
+    },
+    "talking_omsk": {
+        "screen_name": "talking_omsk",
+        "label": "talking_omsk",
+        "token_file": "vk_talking_omsk_group_token.txt",
+        "env": "VK_TALKING_OMSK_GROUP_TOKEN",
+    },
+}
 OK_GROUPS: dict[str, dict[str, str]] = {
     "omskgolos": {
         "label": "Голос Омска",
@@ -66,6 +91,7 @@ def _initial_state() -> dict[str, Any]:
         "seen_ids": [],
         "items": {},
         "vk_read_pending": [],
+        "vk_groups": {},
         "ok_marker": None,
         "ok_subscribed": False,
         "ok_pending_events": [],
@@ -90,6 +116,8 @@ def _load_state() -> dict[str, Any]:
         data["seen_ids"] = []
     if not isinstance(data.get("vk_read_pending"), list):
         data["vk_read_pending"] = []
+    if not isinstance(data.get("vk_groups"), dict):
+        data["vk_groups"] = {}
     if not isinstance(data.get("ok_pending_events"), list):
         data["ok_pending_events"] = []
     if not isinstance(data.get("ok_groups"), dict):
@@ -261,14 +289,60 @@ def _send_item(
     return True
 
 
-def _vk_group_id(token: str, state: dict[str, Any]) -> int:
-    cached = state.get("vk_group_id")
+def _vk_group_state(state: dict[str, Any], group_key: str) -> dict[str, Any]:
+    groups = state.setdefault("vk_groups", {})
+    if not isinstance(groups, dict):
+        groups = {}
+        state["vk_groups"] = groups
+    if group_key not in groups:
+        if group_key == "omskgolos":
+            # Preserve the old single-group cursor and unread-message retries.
+            pending = [
+                {**entry, "group_key": group_key}
+                for entry in (state.get("vk_read_pending") or [])
+                if isinstance(entry, dict)
+            ]
+            group_state = {
+                "group_id": state.get("vk_group_id"),
+                "suggestions_initialized": bool(state.get("vk_suggestions_initialized")),
+                "read_pending": pending,
+            }
+        else:
+            group_state = {
+                "group_id": None,
+                "suggestions_initialized": False,
+                "read_pending": [],
+            }
+        groups[group_key] = group_state
+    group_state = groups[group_key]
+    if not isinstance(group_state, dict):
+        group_state = {
+            "group_id": None,
+            "suggestions_initialized": False,
+            "read_pending": [],
+        }
+        groups[group_key] = group_state
+    group_state.setdefault("group_id", None)
+    group_state.setdefault("suggestions_initialized", False)
+    if not isinstance(group_state.get("read_pending"), list):
+        group_state["read_pending"] = []
+    return group_state
+
+
+def _vk_group_id(
+    token: str,
+    state: dict[str, Any],
+    group_key: str,
+    screen_name: str,
+    group_state: dict[str, Any],
+) -> int:
+    cached = group_state.get("group_id")
     if isinstance(cached, int) and cached > 0:
         return cached
     result = _vk_call(
         token,
         "groups.getById",
-        group_ids=VK_GROUP_SCREEN_NAME,
+        group_ids=screen_name,
         fields="name,screen_name",
     )
     groups = result.get("groups") or []
@@ -276,14 +350,13 @@ def _vk_group_id(token: str, state: dict[str, Any]) -> int:
         (
             int(item["id"])
             for item in groups
-            if str(item.get("screen_name", "")).casefold()
-            == VK_GROUP_SCREEN_NAME.casefold()
+            if str(item.get("screen_name", "")).casefold() == screen_name.casefold()
         ),
         None,
     )
     if not group_id:
-        raise RuntimeError(f"VK community not found: {VK_GROUP_SCREEN_NAME}")
-    state["vk_group_id"] = group_id
+        raise RuntimeError(f"VK community not found: {screen_name}")
+    group_state["group_id"] = group_id
     _save_state(state)
     return group_id
 
@@ -296,8 +369,13 @@ def _vk_message_text(message: dict[str, Any]) -> tuple[str, str]:
     return text or "Подписчик прислал сообщение без текста.", attachment_url
 
 
-def _mark_vk_read(token: str, group_id: int, state: dict[str, Any]) -> None:
-    pending = list(state.get("vk_read_pending") or [])
+def _mark_vk_read(
+    token: str,
+    group_id: int,
+    state: dict[str, Any],
+    group_state: dict[str, Any],
+) -> None:
+    pending = list(group_state.get("read_pending") or [])
     still_pending = []
     for entry in pending:
         try:
@@ -310,11 +388,20 @@ def _mark_vk_read(token: str, group_id: int, state: dict[str, Any]) -> None:
             )
         except Exception:
             still_pending.append(entry)
-    state["vk_read_pending"] = still_pending
+    group_state["read_pending"] = still_pending
     _save_state(state)
 
 
-def _poll_vk_messages(token: str, group_id: int, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
+def _poll_vk_messages(
+    token: str,
+    group_id: int,
+    chat_token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    group_key: str,
+    group_label: str,
+    group_state: dict[str, Any],
+) -> None:
     result = _vk_call(
         token,
         "messages.getConversations",
@@ -333,44 +420,66 @@ def _poll_vk_messages(token: str, group_id: int, chat_token: str, chat_id: str, 
     }
     for entry in result.get("items", []):
         message = entry.get("last_message") or {}
-        peer_id = int(message.get("peer_id") or (entry.get("conversation") or {}).get("peer", {}).get("id") or 0)
+        peer_id = int(
+            message.get("peer_id")
+            or (entry.get("conversation") or {}).get("peer", {}).get("id")
+            or 0
+        )
         message_id = int(message.get("id") or 0)
         sender_id = int(message.get("from_id") or 0)
         if not peer_id or not message_id or sender_id <= 0:
             continue
-        source_key = f"vk:message:{peer_id}:{message_id}"
+        source_key = (
+            f"vk:message:{peer_id}:{message_id}"
+            if group_key == "omskgolos"
+            else f"vk:message:{group_key}:{peer_id}:{message_id}"
+        )
         if source_key not in state["seen_ids"]:
             body, attachment_url = _vk_message_text(message)
-            sender_id = int(message.get("from_id") or 0)
             sender = profiles.get(sender_id, f"ID {sender_id}" if sender_id else "подписчик")
             source_url = attachment_url or f"https://vk.ru/im?sel={peer_id}"
-            title = f"Сообщение от {sender}"
             if _send_item(
                 chat_token,
                 chat_id,
                 state,
-                platform="ВК",
+                platform=f"ВК · {group_label}",
                 kind="message",
                 source_key=source_key,
-                title=title,
+                title=f"Сообщение от {sender}",
                 body=body,
                 url=source_url,
-                details={"group_id": group_id, "peer_id": peer_id, "message_id": message_id},
+                details={
+                    "group_key": group_key,
+                    "group_id": group_id,
+                    "peer_id": peer_id,
+                    "message_id": message_id,
+                },
             ):
-                state["vk_read_pending"].append({"peer_id": peer_id, "message_id": message_id})
+                group_state["read_pending"].append(
+                    {"peer_id": peer_id, "message_id": message_id}
+                )
                 _save_state(state)
         else:
             pending = any(
                 int(item.get("peer_id") or 0) == peer_id
                 and int(item.get("message_id") or 0) == message_id
-                for item in state["vk_read_pending"]
+                for item in group_state["read_pending"]
             )
             if pending:
-                _mark_vk_read(token, group_id, state)
-    _mark_vk_read(token, group_id, state)
+                _mark_vk_read(token, group_id, state, group_state)
+    _mark_vk_read(token, group_id, state, group_state)
 
 
-def _poll_vk_suggestions(token: str, group_id: int, chat_token: str, chat_id: str, state: dict[str, Any]) -> None:
+def _poll_vk_suggestions(
+    token: str,
+    group_id: int,
+    chat_token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    group_key: str,
+    group_label: str,
+    group_state: dict[str, Any],
+) -> None:
     result = _vk_call(
         token,
         "wall.get",
@@ -379,12 +488,12 @@ def _poll_vk_suggestions(token: str, group_id: int, chat_token: str, chat_id: st
         count=100,
     )
     posts = result.get("items", [])
-    if not state.get("vk_suggestions_initialized"):
+    if not group_state.get("suggestions_initialized"):
         for post in posts:
             post_id = post.get("id")
             if post_id:
                 _remember_seen(state, f"vk:suggestion:{group_id}:{post_id}")
-        state["vk_suggestions_initialized"] = True
+        group_state["suggestions_initialized"] = True
         _save_state(state)
         return
     for post in reversed(posts):
@@ -402,13 +511,13 @@ def _poll_vk_suggestions(token: str, group_id: int, chat_token: str, chat_id: st
             chat_token,
             chat_id,
             state,
-            platform="ВК",
+            platform=f"ВК · {group_label}",
             kind="suggestion",
             source_key=source_key,
             title="Предложенная публикация",
             body=body or "Текст публикации отсутствует.",
             url=url,
-            details={"group_id": group_id, "post_id": post_id},
+            details={"group_key": group_key, "group_id": group_id, "post_id": post_id},
         )
 
 
@@ -597,22 +706,58 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
     """Poll supported VK/OK inboxes once; errors never stop the editorial bot."""
     state = _load_state()
     vk_user_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
-    vk_group_token = _secret("vk_inbox_group_token.txt", "VK_INBOX_GROUP_TOKEN")
-    if vk_user_token and vk_group_token:
+    if not vk_user_token:
+        if "vk:user-token" not in _warned:
+            print("[Inbox VK] Не настроен пользовательский токен .secrets/vk_inbox_user_token.txt.", flush=True)
+            _warned.add("vk:user-token")
+        return
+    for group_key, config in VK_GROUPS.items():
+        group_state = _vk_group_state(state, group_key)
+        warning_key = f"vk:group-token:{group_key}"
+        group_token = _secret(config["token_file"], config["env"])
         try:
-            group_id = _vk_group_id(vk_user_token, state)
-            _poll_vk_messages(vk_group_token, group_id, telegram_token, telegram_chat_id, state)
-            _poll_vk_suggestions(vk_user_token, group_id, telegram_token, telegram_chat_id, state)
+            group_id = _vk_group_id(
+                vk_user_token, state, group_key, config["screen_name"], group_state
+            )
+            if group_token:
+                _poll_vk_messages(
+                    group_token,
+                    group_id,
+                    telegram_token,
+                    telegram_chat_id,
+                    state,
+                    group_key,
+                    config["label"],
+                    group_state,
+                )
+                if warning_key not in _warned:
+                    print(
+                        f"[Inbox VK] Личные сообщения подключены: {config['label']}.",
+                        flush=True,
+                    )
+                    _warned.add(warning_key)
+            elif warning_key not in _warned:
+                print(
+                    f"[Inbox VK] {config['label']}: настройте .secrets/{config['token_file']} "
+                    "для чтения личных сообщений.",
+                    flush=True,
+                )
+                _warned.add(warning_key)
+            _poll_vk_suggestions(
+                vk_user_token,
+                group_id,
+                telegram_token,
+                telegram_chat_id,
+                state,
+                group_key,
+                config["label"],
+                group_state,
+            )
         except Exception as exc:
-            print(f"[Inbox VK] Не удалось получить новые обращения: ${exc}", flush=True)
-    elif "vk" not in _warned:
-        missing = []
-        if not vk_user_token:
-            missing.append(".secrets/vk_inbox_user_token.txt")
-        if not vk_group_token:
-            missing.append(".secrets/vk_inbox_group_token.txt")
-        print("[Inbox VK] Не настроены: " + ", ".join(missing) + ".", flush=True)
-        _warned.add("vk")
+            print(
+                f"[Inbox VK · {config['label']}] Не удалось получить новые обращения: {exc}",
+                flush=True,
+            )
     for group_key, config in OK_GROUPS.items():
         warning_key = f"ok:{group_key}"
         ok_token = _secret(config["token_file"], config["env"])
