@@ -209,48 +209,52 @@ def _scan_telegram(state: dict[str, Any], errors: list[str]) -> None:
     """Read history with the existing authorized user session, never external sources."""
     try:
         from external_sources import _new_telegram_client
+        from telegram_session_lock import telegram_user_session_lock
     except Exception as exc:
         errors.append(f"Telegram: не удалось загрузить клиент: {str(exc)[:200]}")
         return
-    client = None
     try:
-        client = _new_telegram_client()
-        client.connect()
-        if not client.is_user_authorized():
-            raise RuntimeError("сессия пользователя Telegram не авторизована")
-        for username, label in TELEGRAM_TARGETS.items():
-            cursor = int(state["cursors"]["telegram"].get(username, 0) or 0)
-            newest_id = cursor
+        # The regular monitor uses the same Telethon session. Hold its
+        # cross-process lock through the full scan so both processes cannot
+        # open the same SQLite session at once.
+        with telegram_user_session_lock():
+            client = _new_telegram_client()
             try:
-                entity = client.get_entity(username)
-                reached_cursor = False
-                for message in client.iter_messages(entity, limit=None, wait_time=1):
-                    post_id = int(getattr(message, "id", 0) or 0)
-                    if cursor and post_id <= cursor:
-                        reached_cursor = True
-                        break
-                    newest_id = max(newest_id, post_id)
-                    text = str(getattr(message, "message", None) or "").strip()
-                    if not text:
-                        continue
-                    _add_candidate(
-                        state, platform="Telegram", group_key=username, group_name=label,
-                        post_id=post_id, text=text,
-                        url=f"https://t.me/{username}/{post_id}",
-                        categories=_classify(text), extra={"channel": username},
-                    )
-                if not reached_cursor:
-                    state["cursors"]["telegram"][username] = newest_id
-                else:
-                    state["cursors"]["telegram"][username] = max(cursor, newest_id)
-            except Exception as exc:
-                errors.append(f"Telegram · {label}: {str(exc)[:240]}")
+                client.connect()
+                if not client.is_user_authorized():
+                    raise RuntimeError("сессия пользователя Telegram не авторизована")
+                for username, label in TELEGRAM_TARGETS.items():
+                    cursor = int(state["cursors"]["telegram"].get(username, 0) or 0)
+                    newest_id = cursor
+                    try:
+                        entity = client.get_entity(username)
+                        reached_cursor = False
+                        for message in client.iter_messages(entity, limit=None, wait_time=1):
+                            post_id = int(getattr(message, "id", 0) or 0)
+                            if cursor and post_id <= cursor:
+                                reached_cursor = True
+                                break
+                            newest_id = max(newest_id, post_id)
+                            text = str(getattr(message, "message", None) or "").strip()
+                            if not text:
+                                continue
+                            _add_candidate(
+                                state, platform="Telegram", group_key=username, group_name=label,
+                                post_id=post_id, text=text,
+                                url=f"https://t.me/{username}/{post_id}",
+                                categories=_classify(text), extra={"channel": username},
+                            )
+                        if not reached_cursor:
+                            state["cursors"]["telegram"][username] = newest_id
+                        else:
+                            state["cursors"]["telegram"][username] = max(cursor, newest_id)
+                    except Exception as exc:
+                        errors.append(f"Telegram · {label}: {str(exc)[:240]}")
+            finally:
+                if client.is_connected():
+                    client.disconnect()
     except Exception as exc:
         errors.append(f"Telegram: {str(exc)[:240]}")
-    finally:
-        if client is not None and client.is_connected():
-            client.disconnect()
-
 
 def _ok_signed_call(application_key: str, application_secret: str, token: str, method: str, **params: Any) -> Any:
     import hashlib
