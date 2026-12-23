@@ -21,7 +21,7 @@ STATE_FILE = RUNTIME / "promo_audit_state.json"
 HTTP_TIMEOUT = 20
 PAGE_SIZE = 100
 MAX_REVIEW_ITEMS = 32
-ITEMS_PER_MESSAGE = 6
+ITEMS_PER_MESSAGE = 1
 
 TELEGRAM_TARGETS = {
     "ghest_omska": "Жесть Омска",
@@ -412,16 +412,16 @@ def _scan_ok(state: dict[str, Any], errors: list[str], group_filter: str | None 
             errors.append(f"OK · {label}: {str(exc)[:240]}")
 
 
-def _batch_text(category: str, entries: list[dict[str, Any]], batch_number: int) -> str:
+def _batch_text(category: str, entries: list[dict[str, Any]]) -> str:
     category_name = "Розыгрыши" if category == "gift" else "Реклама"
     first = entries[0]
     lines = [f"{first['group_name']}|{first['platform']}|{category_name}"]
-    for index, item in enumerate(entries, start=1):
+    for item in entries:
         preview = _clean(item.get("text"))[:260]
         if len(_clean(item.get("text"))) > 260:
             preview += "…"
-        lines.extend((f"{index}. {item['title']}", preview, item["url"], ""))
-    lines.append("🗑 Удалить — удалит публикацию. ⏭ Пропустить — оставит её и исключит из следующих проверок.")
+        lines.extend((item["title"], preview, item["url"], ""))
+    lines.append("🗑 Удалить — удалить эту публикацию. ⏭ Пропустить — оставить её и исключить из следующих проверок.")
     return "\n".join(lines).strip()
 
 
@@ -465,13 +465,13 @@ def _make_batches(
                 short_key = hashlib.sha1(item["key"].encode("utf-8")).hexdigest()[:12]
                 item["callback_key"] = short_key
                 rows.append([
-                    {"text": f"🗑 Удалить №{item_number}", "callback_data": f"pa:d:{short_key}"},
-                    {"text": f"⏭ Пропустить №{item_number}", "callback_data": f"pa:i:{short_key}"},
+                    {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
+                    {"text": "⏭ Пропустить", "callback_data": f"pa:i:{short_key}"},
                 ])
             batches.append({
                 "batch_id": batch_id,
                 "keys": keys,
-                "text": _batch_text(category, part, start // ITEMS_PER_MESSAGE + 1),
+                "text": _batch_text(category, part),
                 "reply_markup": {"inline_keyboard": rows},
             })
     _save_state(state)
