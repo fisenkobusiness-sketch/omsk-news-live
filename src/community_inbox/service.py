@@ -640,7 +640,7 @@ def _process_ok_pending(
                 title="",
                 body=body or "Подписчик прислал сообщение без текста.",
                 url=source_url,
-                fallback_url="https://ok.ru/messages",
+                fallback_url=f"https://ok.ru/{group_key}/messages",
                 details={
                     "chat_id": chat_ref,
                     "message_id": event_key,
