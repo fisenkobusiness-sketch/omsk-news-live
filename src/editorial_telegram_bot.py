@@ -43,12 +43,14 @@ from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality  # noqa: E402
 
 
+
 def read_secret(filename: str, env_name: str) -> str:
     value = os.getenv(env_name, "").strip()
     path = SECRETS / filename
     if not value and path.exists():
         value = path.read_text(encoding="utf-8").strip()
     return value
+
 
 
 def load_json(path: Path, default: Any) -> Any:
@@ -60,11 +62,13 @@ def load_json(path: Path, default: Any) -> Any:
         return default
 
 
+
 def save_state(state: dict[str, Any]) -> None:
     RUNTIME.mkdir(parents=True, exist_ok=True)
     temp = STATE_FILE.with_suffix(".tmp")
     temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     temp.replace(STATE_FILE)
+
 
 
 def telegram_call(method: str, token: str, *, params=None, data=None) -> dict[str, Any]:
@@ -89,8 +93,10 @@ def telegram_call(method: str, token: str, *, params=None, data=None) -> dict[st
     return result
 
 
+
 def telegram_text_units(value: str) -> int:
     return len(value.encode("utf-16-le")) // 2
+
 
 
 def truncate_telegram_text(value: str, max_units: int) -> str:
@@ -105,6 +111,7 @@ def truncate_telegram_text(value: str, max_units: int) -> str:
     return "".join(chunks)
 
 
+
 def send_message(token: str, chat_id: str, message: str) -> dict[str, Any]:
     return telegram_call(
         "sendMessage",
@@ -113,13 +120,16 @@ def send_message(token: str, chat_id: str, message: str) -> dict[str, Any]:
     )["result"]
 
 
+
 def current_date() -> str:
     return datetime.now(OMSK_TZ).date().isoformat()
+
 
 
 def topic_title(topic: dict[str, Any]) -> str:
     text = str(topic.get("text") or "").strip()
     return next((line.strip() for line in text.splitlines() if line.strip()), "")
+
 
 
 def source_for(topic: dict[str, Any]) -> tuple[str, str, str]:
@@ -149,6 +159,7 @@ RAPID_SPREAD_MIN_SOURCES = 3
 MAX_SENT_STORY_HISTORY = 3000
 
 
+
 def audience_model_scores(topic: dict[str, Any]) -> dict[str, float]:
     """Return usable 3-hour ML scores only for models trained on enough data."""
     models = (topic.get("prediction") or {}).get("audience_model_predictions") or {}
@@ -168,6 +179,7 @@ def audience_model_scores(topic: dict[str, Any]) -> dict[str, float]:
     return scores
 
 
+
 def audience_label(topic: dict[str, Any], audience_key: str | None = None) -> str:
     labels = {"golos": "Голос Омска", "zhest": "Жесть Омска"}
     if audience_key in labels:
@@ -181,6 +193,7 @@ def audience_label(topic: dict[str, Any], audience_key: str | None = None) -> st
     if abs(scores[names[0]] - scores[names[1]]) <= AUDIENCE_BALANCE_SCORE_MARGIN:
         return "Подходит обоим пабликам"
     return labels[max(scores, key=scores.get)]
+
 
 def topic_keys(topic: dict[str, Any]) -> tuple[str, set[str]]:
     title = topic_title(topic)
@@ -200,6 +213,7 @@ def topic_keys(topic: dict[str, Any]) -> tuple[str, set[str]]:
     if primary_url:
         member_keys.add(primary_url)
     return primary_url or title.casefold()[:240], member_keys
+
 
 
 def recent_source_count(topic: dict[str, Any], now: float | None = None) -> int:
@@ -223,6 +237,7 @@ def recent_source_count(topic: dict[str, Any], now: float | None = None) -> int:
     return len(sources)
 
 
+
 def has_source_link(topic: dict[str, Any]) -> bool:
     return bool(
         topic.get("primary_url")
@@ -232,6 +247,7 @@ def has_source_link(topic: dict[str, Any]) -> bool:
             for member in topic.get("members", []) or []
         )
     )
+
 
 
 def is_actionable(topic: Any) -> bool:
@@ -273,9 +289,11 @@ def is_actionable(topic: Any) -> bool:
     )
 
 
+
 def audience_model_score(topic: dict[str, Any]) -> float | None:
     scores = audience_model_scores(topic)
     return max(scores.values()) if scores else None
+
 
 
 def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
@@ -310,6 +328,7 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
 
 
 _QUALITY_AUDIT_KEYS: set[str] | None = None
+
 
 
 def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -> None:
@@ -363,6 +382,7 @@ def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -
         pass
 
 
+
 def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
     topics = []
     for topic in queue.get("topics", []):
@@ -393,6 +413,7 @@ def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
         if len(unique_topics) >= MAX_RANKED_CANDIDATES:
             break
     return unique_topics
+
 
 
 def select_candidates_by_audience(
@@ -434,6 +455,7 @@ def select_candidates_by_audience(
         for topic in selected[audience]
     ]
 
+
 def clean_editorial_text(value: str) -> str:
     # Remove common Unicode emoji ranges while keeping ordinary punctuation and letters.
     value = re.sub(
@@ -451,6 +473,7 @@ def clean_editorial_text(value: str) -> str:
     return " ".join(value.split())
 
 
+
 def display_source_name(value: str) -> str:
     name = " ".join(str(value or "Источник").split())
     if name and name.isupper():
@@ -462,6 +485,7 @@ def display_source_name(value: str) -> str:
     return name or "Источник"
 
 
+
 def story_record_for_topic(topic: dict[str, Any]) -> dict[str, str]:
     source_text, _, source_url = source_for(topic)
     return {
@@ -469,6 +493,7 @@ def story_record_for_topic(topic: dict[str, Any]) -> dict[str, str]:
         "story_text": clean_editorial_text(source_text)[:900],
         "source_url": source_url,
     }
+
 
 
 def is_duplicate_story(
@@ -522,6 +547,7 @@ FOLLOW_UP_MARKERS = {
 FOLLOW_UP_ORDER = {"расследование": 1, "развязка": 2, "суд": 3}
 
 
+
 def follow_up_markers(value: str) -> set[str]:
     text = " ".join(str(value or "").casefold().replace("ё", "е").split())
     return {
@@ -529,6 +555,7 @@ def follow_up_markers(value: str) -> set[str]:
         for stage, phrases in FOLLOW_UP_MARKERS.items()
         if any(phrase in text for phrase in phrases)
     }
+
 
 
 def record_duplicate_skip(
@@ -564,6 +591,7 @@ def record_duplicate_skip(
     save_state(state)
 
 
+
 def first_sentence(value: str) -> str:
     text = clean_editorial_text(value)
     if not text:
@@ -573,6 +601,7 @@ def first_sentence(value: str) -> str:
         return match.group(1).strip()
     shortened = truncate_telegram_text(text, 320).rstrip()
     return shortened if shortened == text else shortened + "…"
+
 
 
 def build_message(
@@ -603,6 +632,7 @@ def build_message(
     }
     return message, metadata
 
+
 def initial_state() -> dict[str, Any]:
     return {
         "date": current_date(),
@@ -614,6 +644,7 @@ def initial_state() -> dict[str, Any]:
         "logged_duplicate_keys": [],
         "message_topics": {},
     }
+
 
 
 def migrate_state(state: Any) -> dict[str, Any]:
@@ -650,6 +681,7 @@ def migrate_state(state: Any) -> dict[str, Any]:
     return state
 
 
+
 def send_candidate(
     token: str,
     chat_id: str,
@@ -682,6 +714,7 @@ def send_candidate(
     save_state(state)
     return True
 
+
 def load_published_records() -> list[dict[str, Any]]:
     """Read published and rejected story history from the main-branch registry."""
     try:
@@ -698,6 +731,7 @@ def load_published_records() -> list[dict[str, Any]]:
     except Exception as exc:
         print(f"[Telegram bot] Не удалось прочитать реестр тем: {exc}", flush=True)
         return []
+
 
 
 def find_duplicate_in_registry(
@@ -724,6 +758,7 @@ def find_duplicate_in_registry(
         if reason:
             return record, reason
     return None
+
 
 
 def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
@@ -809,8 +844,10 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
         ):
             return
 
+
 def normalize_title(value: str) -> str:
     return " ".join(value.casefold().split())
+
 
 
 def rejection_reply_title(metadata: dict[str, Any]) -> str:
@@ -821,6 +858,7 @@ def rejection_reply_title(metadata: dict[str, Any]) -> str:
     if match and match.end() < len(title):
         return title[:match.end()].strip()
     return title[:240].rstrip()
+
 
 
 def append_topic_status(
@@ -905,8 +943,10 @@ def append_topic_status(
     raise RuntimeError("Не удалось обновить реестр тем.")
 
 
+
 def append_published_topic(metadata: dict[str, Any]) -> bool:
     return append_topic_status(metadata, "published", "+", ad_label=False)
+
 
 
 def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> bool:
@@ -914,6 +954,7 @@ def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> b
         metadata, "rejected", "-реклама" if is_ad else "-",
         ad_label=True if is_ad else None,
     )
+
 
 
 def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[str, Any]) -> bool:
@@ -1000,6 +1041,7 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
     return True
 
 
+
 def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
     params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message"])}
     if state.get("offset") is not None:
@@ -1011,6 +1053,7 @@ def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
             break
         state["offset"] = int(update["update_id"]) + 1
         save_state(state)
+
 
 
 def main() -> int:
