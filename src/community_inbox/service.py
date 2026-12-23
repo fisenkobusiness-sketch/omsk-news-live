@@ -233,7 +233,7 @@ def _attachment_lines(attachments: Any) -> tuple[list[str], str]:
     return lines, first_url
 
 
-def _telegram_text(title: str, body: str, platform: str, url: str) -> str:
+def _telegram_text(title: str, body: str, platform: str) -> str:
     parts = [f"📨 Предложка · {platform}", title.strip()]
     if body.strip() and body.strip() != title.strip():
         parts.append(body.strip())
@@ -260,7 +260,7 @@ def _send_item(
         keyboard.append([{"text": "Открыть", "url": url}])
     if kind == "suggestion":
         keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
-    message = _telegram_text(title, body, platform, url)
+    message = _telegram_text(title, body, platform)
     sent = _telegram_call(
         token,
         "sendMessage",
