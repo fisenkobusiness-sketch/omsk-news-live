@@ -852,12 +852,19 @@ def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> b
     )
 
 
-def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[str, Any]) -> bool:
+def handle_update(
+    update: dict[str, Any],
+    token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    community_inbox_chat_id: str | None = None,
+) -> bool:
+    community_inbox_chat_id = str(community_inbox_chat_id or chat_id)
     callback = update.get("callback_query") or {}
     if callback:
         callback_message = callback.get("message") or {}
         callback_chat = callback_message.get("chat") or {}
-        if str(callback_chat.get("id") or "") != str(chat_id):
+        if str(callback_chat.get("id") or "") not in {str(chat_id), community_inbox_chat_id}:
             return True
         try:
             if handle_inbox_callback(update, token):
@@ -873,13 +880,21 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
     command = text.split(maxsplit=1)[0].split("@", 1)[0] if text else ""
     if command == "/start":
         if incoming_chat_id == chat_id:
-            reply = "✅ Бот подключён к этому чату. Новые подходящие темы будут приходить сюда."
+            reply = "✅ Бот подключён к этому чату. Новые редакционные темы будут приходить сюда."
+        elif incoming_chat_id == community_inbox_chat_id:
+            reply = "✅ Бот подключён к редакторской группе. Входящие из ВК и ОК будут приходить сюда."
+        elif str(chat.get("type") or "") in {"group", "supergroup"}:
+            reply = (
+                "✅ Бот получил команду. Числовой ID этой группы:\n"
+                f"{incoming_chat_id}\n\n"
+                "Для входящих из ВК и ОК сохраните этот ID в "
+                ".secrets/community_inbox_chat_id.txt."
+            )
         else:
             reply = (
                 "✅ Бот получил команду. Числовой ID этого чата:\n"
                 f"{incoming_chat_id}\n\n"
-                "Скопируй это число в файл .secrets/telegram_chat_id.txt "
-                "в папке проекта и перезапусти комбайн."
+                "Для редакционных тем сохраните его в .secrets/telegram_chat_id.txt."
             )
         send_message(token, incoming_chat_id, reply)
         return True
@@ -949,14 +964,19 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
     return True
 
 
-def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
+def poll_updates(
+    token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    community_inbox_chat_id: str | None = None,
+) -> None:
     params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message", "callback_query"])}
     if state.get("offset") is not None:
         params["offset"] = int(state["offset"])
     result = telegram_call("getUpdates", token, params=params)
     updates = result.get("result", [])
     for update in updates:
-        if not handle_update(update, token, chat_id, state):
+        if not handle_update(update, token, chat_id, state, community_inbox_chat_id):
             break
         state["offset"] = int(update["update_id"]) + 1
         save_state(state)
@@ -965,6 +985,9 @@ def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
 def main() -> int:
     token = read_secret("telegram_bot_token.txt", "TELEGRAM_BOT_TOKEN")
     chat_id = read_secret("telegram_chat_id.txt", "TELEGRAM_CHAT_ID")
+    community_inbox_chat_id = (
+        read_secret("community_inbox_chat_id.txt", "COMMUNITY_INBOX_CHAT_ID") or chat_id
+    )
     if not token or not chat_id:
         print(
             "Telegram-бот не запущен: настройте telegram_bot_token.txt и telegram_chat_id.txt.",
@@ -975,13 +998,15 @@ def main() -> int:
     state = migrate_state(load_json(STATE_FILE, initial_state()))
     save_state(state)
     print("Telegram-бот редакционных тем запущен.", flush=True)
+    if community_inbox_chat_id != chat_id:
+        print("[Telegram bot] Входящие ВК/ОК направляются в редакторскую группу.", flush=True)
     print("Проверка повторов работает локально, без внешнего API.", flush=True)
     while True:
         try:
             state = migrate_state(load_json(STATE_FILE, state))
-            poll_inbox(token, chat_id)
+            poll_inbox(token, community_inbox_chat_id)
             deliver_candidates(token, chat_id, state)
-            poll_updates(token, chat_id, state)
+            poll_updates(token, chat_id, state, community_inbox_chat_id)
         except KeyboardInterrupt:
             print("Telegram-бот остановлен.", flush=True)
             return 0
