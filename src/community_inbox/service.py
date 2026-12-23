@@ -87,7 +87,7 @@ def _remember_seen(state: dict[str, Any], source_key: str) -> None:
     state["seen_ids"] = seen[-5000:]
 
 
-def _vk_call(token: str, method: str, **params: Any) -> dict[str, Any]:
+def _vk_call(token: str, method: str, **params: Any) -> Any:
     payload = {"access_token": token, "v": API_VERSION, **params}
     response = requests.post(f"{VK_API}/{method}", data=payload, timeout=HTTP_TIMEOUT)
     response.raise_for_status()
@@ -95,10 +95,9 @@ def _vk_call(token: str, method: str, **params: Any) -> dict[str, Any]:
     if body.get("error"):
         error = body["error"]
         raise RuntimeError(f"VK {method}: {error.get('error_msg', 'API error')}")
-    result = body.get("response")
-    if not isinstance(result, dict):
+    if "response" not in body:
         raise RuntimeError(f"VK {method}: unexpected response")
-    return result
+    return body["response"]
 
 
 def _ok_call(
