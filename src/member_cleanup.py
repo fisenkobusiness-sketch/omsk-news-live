@@ -248,15 +248,87 @@ def _vk_reason(user: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
-def _scan_telegram(group_key: str, group_name: str) -> tuple[list[dict[str, Any]], int]:
+def _recent_telegram_members(client: Any, entity: Any) -> dict[int, Any]:
+    """Recover currently joined users from the accessible recent admin log."""
+    from telethon import functions, types
+
+    latest: dict[int, tuple[bool, Any]] = {}
+    max_id = 0
+    while True:
+        result = client(functions.channels.GetAdminLogRequest(
+            channel=entity, q="",
+            events_filter=types.ChannelAdminLogEventsFilter(join=True, invite=True, leave=True),
+            max_id=max_id, min_id=0, limit=100,
+        ))
+        events = result.events
+        if not events:
+            break
+        users = {int(user.id): user for user in result.users}
+        for event in sorted(events, key=lambda item: int(item.id), reverse=True):
+            action = event.action
+            kind = type(action).__name__
+            if kind == "ChannelAdminLogEventActionParticipantInvite":
+                participant = action.participant
+                user_id = getattr(participant, "user_id", None)
+                if user_id is None:
+                    user_id = getattr(getattr(participant, "peer", None), "user_id", None)
+                joined = True
+            elif kind in (
+                "ChannelAdminLogEventActionParticipantJoin",
+                "ChannelAdminLogEventActionParticipantJoinByInvite",
+                "ChannelAdminLogEventActionParticipantJoinByRequest",
+                "ChannelAdminLogEventActionParticipantLeave",
+            ):
+                user_id = event.user_id
+                joined = kind != "ChannelAdminLogEventActionParticipantLeave"
+            else:
+                continue
+            if user_id is not None and int(user_id) not in latest:
+                latest[int(user_id)] = (joined, users.get(int(user_id)))
+        next_id = min(int(event.id) for event in events)
+        if max_id and next_id >= max_id:
+            break
+        max_id = next_id
+    return {user_id: user for user_id, (joined, user) in latest.items()
+            if joined and user is not None}
+
+
+def _scan_telegram(
+    group_key: str, group_name: str, details: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
     try:
         from external_sources import _new_telegram_client
         from telegram_session_lock import telegram_user_session_lock
+        from telethon import functions, types
     except Exception as exc:
         raise RuntimeError(f"Не удалось загрузить Telegram-сессию: {exc}") from exc
 
+    details = details if details is not None else {}
     found: list[dict[str, Any]] = []
-    scanned = 0
+    seen: set[int] = set()
+
+    def inspect_user(user: Any) -> None:
+        classification = _telegram_reason(user)
+        if not classification:
+            return
+        reason_code, reason = classification
+        user_id = int(getattr(user, "id", 0) or 0)
+        if not user_id:
+            return
+        username = str(getattr(user, "username", "") or "").strip()
+        profile_url = f"https://t.me/{username}" if username else f"tg://user?id={user_id}"
+        found.append({
+            "platform": "Telegram", "group_key": group_key, "group_name": group_name,
+            "user_id": user_id,
+            "display_name": " ".join(
+                str(value or "").strip()
+                for value in (getattr(user, "first_name", ""), getattr(user, "last_name", ""))
+                if str(value or "").strip()
+            ) or (f"@{username}" if username else f"ID {user_id}"),
+            "profile_url": profile_url, "reason": reason, "reason_code": reason_code,
+            "access_hash": getattr(user, "access_hash", None),
+        })
+
     with telegram_user_session_lock():
         client = _new_telegram_client()
         try:
@@ -264,44 +336,48 @@ def _scan_telegram(group_key: str, group_name: str) -> tuple[list[dict[str, Any]
             if not client.is_user_authorized():
                 raise RuntimeError("пользовательская Telegram-сессия не авторизована")
             entity = client.get_entity(group_key)
+            try:
+                full = client(functions.channels.GetFullChannelRequest(entity)).full_chat
+                details["total"] = getattr(full, "participants_count", None)
+            except Exception:
+                details["total"] = None
             for user in client.iter_participants(entity, limit=None):
-                scanned += 1
-                classification = _telegram_reason(user)
-                if not classification:
-                    continue
-                reason_code, reason = classification
                 user_id = int(getattr(user, "id", 0) or 0)
-                if not user_id:
-                    continue
-                username = str(getattr(user, "username", "") or "").strip()
-                profile_url = (
-                    f"https://t.me/{username}"
-                    if username
-                    else f"tg://user?id={user_id}"
-                )
-                candidate = {
-                    "platform": "Telegram",
-                    "group_key": group_key,
-                    "group_name": group_name,
-                    "user_id": user_id,
-                    "display_name": " ".join(
-                        str(value or "").strip()
-                        for value in (
-                            getattr(user, "first_name", ""),
-                            getattr(user, "last_name", ""),
-                        )
-                        if str(value or "").strip()
-                    ) or (f"@{username}" if username else f"ID {user_id}"),
-                    "profile_url": profile_url,
-                    "reason": reason,
-                    "reason_code": reason_code,
-                    "access_hash": getattr(user, "access_hash", None),
-                }
-                found.append(candidate)
+                if user_id and user_id not in seen:
+                    seen.add(user_id)
+                    inspect_user(user)
+
+            # The recent log can expose members omitted by getParticipants.
+            # Only retain users whose latest visible join/leave action is a join.
+            try:
+                recent = _recent_telegram_members(client, entity)
+                for user_id, user in recent.items():
+                    if user_id in seen:
+                        continue
+                    if _telegram_reason(user):
+                        # A user may have left since the logged action.
+                        try:
+                            result = client(functions.channels.GetParticipantRequest(
+                                channel=entity, participant=user,
+                            ))
+                            participant = result.participant
+                            if isinstance(participant, types.ChannelParticipantLeft):
+                                continue
+                            if isinstance(participant, types.ChannelParticipantBanned) and participant.left:
+                                continue
+                        except Exception as exc:
+                            if type(exc).__name__ == "UserNotParticipantError":
+                                continue
+                            details["log_warning"] = "Не удалось подтвердить часть участников журнала."
+                            continue
+                    seen.add(user_id)
+                    inspect_user(user)
+            except Exception as exc:
+                details["log_warning"] = f"Журнал вступлений недоступен ({type(exc).__name__})."
         finally:
             if client.is_connected():
                 client.disconnect()
-    return found, scanned
+    return found, len(seen)
 
 
 def _vk_group_id(group_key: str, user_token: str) -> int:
@@ -408,10 +484,10 @@ def member_cleanup_menu() -> dict[str, Any]:
     }
 
 
-def _scan_group(platform: str, group_key: str) -> tuple[list[dict[str, Any]], int]:
+def _scan_group(platform: str, group_key: str, details: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], int]:
     if platform == "Telegram":
         group_name = TELEGRAM_TARGETS[group_key]
-        return _scan_telegram(group_key, group_name)
+        return _scan_telegram(group_key, group_name, details)
     if platform == "VK":
         raise RuntimeError("Очистка участников ВК отключена: нет рабочего API-доступа.")
     raise RuntimeError("Неизвестная площадка.")
@@ -777,7 +853,8 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         else VK_TARGETS[group_key][0]
     )
     try:
-        found, scanned = _scan_group(platform, group_key)
+        details: dict[str, Any] = {}
+        found, scanned = _scan_group(platform, group_key, details)
         new_candidates, current_pending = _store_candidates(found)
         deleted = [candidate for candidate in current_pending if candidate.get("reason_code") == "deleted"]
         suspicious = [candidate for candidate in current_pending if candidate.get("reason_code") != "deleted"]
@@ -785,6 +862,16 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
             f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}.\n"
             f"Удалённых аккаунтов: {len(deleted)}. Подозрительных или заблокированных: {len(suspicious)}."
         )
+        if platform == "Telegram":
+            total = details.get("total")
+            if isinstance(total, int):
+                summary_text += f"\nВсего подписчиков по данным Telegram: {total}."
+                if scanned < total:
+                    summary_text += "\n⚠️ Проверка неполная. Telegram не предоставил весь список."
+            else:
+                summary_text += "\n⚠️ Общее число подписчиков проверить не удалось."
+            if details.get("log_warning"):
+                summary_text += "\n⚠️ " + str(details["log_warning"])
         reply_markup = None
         batch_key = None
         if deleted:
