@@ -30,10 +30,17 @@ class DeepReviewTests(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
 
+    def test_old_completed_review_can_be_started_again(self):
+        stats = {"status": "completed", "profiles": 10, "member_total": 10}
+        old = {"status": "completed", "source_profiles": 10, "offset": 4, "total": 4}
+        text, keyboard = cleanup._deep_control_payload("test", stats, None, old)
+        self.assertIn("Не запускалась", text)
+        self.assertIn("mc:dv:test", str(keyboard))
+
     def test_incremental_review_resumes_without_rechecking_previous_names(self):
         checked = []
 
-        def enrich(items):
+        def enrich(items, **kwargs):
             checked.extend(item["user_id"] for item in items)
             if checked == [1, 2]:
                 cleanup._DEEP_REVIEW_STOP.set()
@@ -54,7 +61,7 @@ class DeepReviewTests(unittest.TestCase):
     def test_automatically_processes_all_batches_without_another_click(self):
         checked = []
 
-        def enrich(items):
+        def enrich(items, **kwargs):
             checked.extend(item["user_id"] for item in items)
             return [], {"checked": len(items)}
 

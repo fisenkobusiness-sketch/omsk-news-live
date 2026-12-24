@@ -65,7 +65,8 @@ _SCAN_LOCK = threading.Lock()
 _BULK_DELETE_LOCK = threading.Lock()
 _REVIEW_PAGE_LOCK = threading.Lock()
 _DEEP_REVIEW_LOCK = threading.Lock()
-DEEP_REVIEW_BATCH = 10
+DEEP_REVIEW_BATCH = 20
+DEEP_REVIEW_VERSION = 2
 _DEEP_STOP = threading.Event()
 _DEEP_ACTIVE_GROUP: str | None = None
 _DEEP_PHASE: str | None = None
@@ -1297,6 +1298,8 @@ def _save_control_message_id(chat_id: str, group_key: str, message_id: int) -> N
 
 def _deep_control_payload(group_key: str, stats: dict[str, Any],
                           scan_phase: str | None, cursor: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    if cursor and cursor.get("version") != DEEP_REVIEW_VERSION:
+        cursor = {}
     text, _ = _deep_status_payload(group_key, stats, scan_phase)
     text = text.replace(f"🔍 {TELEGRAM_TARGETS[group_key]} · ",
                         f"🔍 {TELEGRAM_TARGETS[group_key]} · Сбор участников · ", 1)
@@ -1315,12 +1318,19 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
               "stopping": "🟠 Останавливается", "paused": "⏸ На паузе",
               "completed": "✅ Завершена", "error": "⚠️ Прервана"}
     text += "\n\n📋 Проверка кандидатов · " + labels.get(status, "⚠️ Неизвестный статус")
+    retry_until = int(cursor.get("retry_until") or 0)
+    if retry_until > int(time.time()):
+        text += f"\nTelegram попросил подождать ещё {retry_until - int(time.time())} сек."
     if cursor:
         offset = int(cursor.get("offset") or 0)
         total = int(cursor.get("total") or 0)
         text += (f"\nПроверено записей: {offset:,} из {total:,}.".replace(",", " ")
                  + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
                  + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
+        if cursor.get("limited"):
+            text += f"\nЧасть данных недоступна: {int(cursor['limited']):,}.".replace(",", " ")
+        if cursor.get("error"):
+            text += "\nЧасть профилей не удалось проверить. Можно продолжить позже."
     rows = []
     if scan_phase:
         if scan_phase != "stopping":
@@ -1466,7 +1476,8 @@ def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
 
 
 def _enrich_profile_candidates(
-    found: list[dict[str, Any]], probes: list[dict[str, Any]] | None = None,
+    found: list[dict[str, Any]], probes: list[dict[str, Any]] | None = None, *,
+    inspect_all_photos: bool = False, stop_event: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     found = [dict(item) for item in found]
     probes = [dict(item) for item in (probes or [])]
@@ -1474,9 +1485,11 @@ def _enrich_profile_candidates(
         if item.get("reason_code") == "suspicious":
             item["reason_code"] = "nickname_review"
         item["target_nickname"] = _target_nickname(str(item.get("display_name") or ""))
-    probes = [item for item in probes if item["target_nickname"] and item.get("photo_visible")]
-    targets = sum(item.get("reason_code") == "nickname_review" and item["target_nickname"]
-                  and item.get("photo_visible") is not False for item in found) + len(probes)
+    probes = [item for item in probes if inspect_all_photos or
+              (item["target_nickname"] and item.get("photo_visible"))]
+    targets = sum(item.get("reason_code") in {"nickname_review", "profile_probe"}
+                  and (inspect_all_photos or item["target_nickname"])
+                  and item.get("photo_visible") is not False for item in found + probes)
     if not targets:
         return found, {"checked": 0, "unavailable": 0, "deferred": 0}
     try:
@@ -1484,13 +1497,11 @@ def _enrich_profile_candidates(
         from telegram_session_lock import telegram_user_session_lock
         from profile_evidence import enrich_candidates
 
-        # Name matches first, then visible photos, then other accessible profiles.
-        probes = sorted(probes, key=lambda item: not item.get("photo_visible", False))
-        return enrich_candidates(found + probes, _new_telegram_client, telegram_user_session_lock)
+        return enrich_candidates(found + probes, _new_telegram_client, telegram_user_session_lock,
+                                 inspect_all_photos=inspect_all_photos, stop_event=stop_event)
     except Exception as exc:
         print(f"[Member cleanup] Проверка профилей недоступна: {type(exc).__name__}", flush=True)
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
-
 
 def _deep_review_cursor(group_key: str, signature: str) -> dict[str, Any]:
     with _STATE_LOCK:
@@ -1499,9 +1510,11 @@ def _deep_review_cursor(group_key: str, signature: str) -> dict[str, Any]:
         if not isinstance(cursors, dict):
             cursors = state["deep_review"] = {}
         cursor = cursors.get(group_key)
-        if not isinstance(cursor, dict) or cursor.get("signature") != signature:
+        if (not isinstance(cursor, dict) or cursor.get("signature") != signature
+                or cursor.get("version") != DEEP_REVIEW_VERSION):
             cursor = cursors[group_key] = {
-                "signature": signature, "offset": 0, "deleted_offered": False,
+                "signature": signature, "version": DEEP_REVIEW_VERSION,
+                "offset": 0, "deleted_offered": False,
             }
             _save_state(state)
         return dict(cursor)
@@ -1543,12 +1556,12 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             source_profiles = int(scan_stats(group_key).get("profiles") or 0)
         except Exception:
             source_profiles = 0
-        found = get_candidates(group_key, label)
+        found = get_candidates(group_key, label, include_photo_probes=True)
         deleted = [item for item in found if item.get("reason_code") == "deleted"]
         names = sorted(
             (item for item in found
-             if item.get("reason_code") in {"nickname_review", "suspicious"}
-             and _target_nickname(str(item.get("display_name") or ""))),
+             if item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
+             and item.get("photo_visible") is not False),
             key=lambda item: int(item["user_id"]),
         )
         signature = hashlib.sha256(json.dumps(
@@ -1556,10 +1569,15 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             ensure_ascii=False, sort_keys=True,
         ).encode("utf-8")).hexdigest()
         cursor = _deep_review_cursor(group_key, signature)
+        if int(cursor.get("retry_until") or 0) > int(time.time()):
+            _deep_status_message(token, chat_id, group_key)
+            return
+        cursor.pop("retry_until", None)
         offset = min(max(0, int(cursor.get("offset") or 0)), len(names))
         cursor.update(status="running", total=len(names), offset=offset)
         cursor.pop("error", None)
         cursor.setdefault("sent", 0)
+        cursor.setdefault("limited", 0)
         cursor["source_profiles"] = source_profiles
         _save_deep_review_cursor(group_key, cursor)
         update_control()
@@ -1600,7 +1618,9 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
         while offset < len(names) and not _DEEP_REVIEW_STOP.is_set():
             chunk = names[offset:offset + DEEP_REVIEW_BATCH]
             eligible = [item for item in chunk if still_pending(item, skip_notified=True)]
-            enriched, stats = _enrich_profile_candidates(eligible)
+            enriched, stats = _enrich_profile_candidates(
+                eligible, inspect_all_photos=True, stop_event=_DEEP_REVIEW_STOP,
+            )
             matches = [item for item in enriched if item.get("reason_code") == "profile_evidence"]
             _, pending = _store_candidates(matches)
             cards = [item for item in pending if not item.get("notified_at")]
@@ -1615,8 +1635,14 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
                     paused = True
                     break
             if stats.get("unavailable") or stats.get("deferred"):
+                if stats.get("retry_after"):
+                    cursor["retry_until"] = int(time.time()) + int(stats["retry_after"])
+                elif stats.get("unavailable"):
+                    cursor["error"] = "profile_unavailable"
                 paused = True
                 break
+            cursor.pop("retry_until", None)
+            cursor["limited"] = int(cursor.get("limited") or 0) + int(stats.get("limited") or 0)
             offset += len(chunk)
             cursor["offset"] = offset
             _save_deep_review_cursor(group_key, cursor)

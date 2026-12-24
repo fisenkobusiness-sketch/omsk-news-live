@@ -42,7 +42,7 @@ def _connect() -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS profiles (
             group_key TEXT NOT NULL, user_id INTEGER NOT NULL,
             display_name TEXT NOT NULL, username TEXT NOT NULL, access_hash TEXT,
-            reason_code TEXT, reason TEXT, updated_at INTEGER NOT NULL,
+            reason_code TEXT, reason TEXT, updated_at INTEGER NOT NULL, photo_visible INTEGER,
             PRIMARY KEY(group_key, user_id)
         );
     """)
@@ -52,6 +52,7 @@ def _connect() -> sqlite3.Connection:
         ("jobs", "page_offset", "INTEGER NOT NULL DEFAULT 0"),
         ("jobs", "page_state", "TEXT NOT NULL DEFAULT 'new'"),
         ("queries", "priority", "INTEGER NOT NULL DEFAULT 1"),
+        ("profiles", "photo_visible", "INTEGER"),
     ):
         if column not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
             try:
@@ -119,17 +120,24 @@ def _record_profiles(db: sqlite3.Connection, group_key: str, result: Any,
         name = " ".join(str(v) for v in (getattr(user, "first_name", ""), getattr(user, "last_name", "")) if v)
         username = str(getattr(user, "username", "") or "")
         reason = classify(user)
-        access_hash = getattr(user, "access_hash", None) if reason else None
-        db.execute("""INSERT INTO profiles VALUES (?,?,?,?,?,?,?,?)
+        access_hash = getattr(user, "access_hash", None)
+        photo = getattr(user, "photo", None)
+        if photo is not None:
+            visible = int(type(photo).__name__ not in {"UserProfilePhotoEmpty", "PhotoEmpty"})
+        else:
+            visible = None if getattr(user, "min", False) or not hasattr(user, "photo") else 0
+        db.execute("""INSERT INTO profiles
+            (group_key,user_id,display_name,username,access_hash,reason_code,reason,updated_at,photo_visible)
+            VALUES (?,?,?,?,?,?,?,?,?)
             ON CONFLICT(group_key,user_id) DO UPDATE SET
             display_name=excluded.display_name, username=excluded.username,
             access_hash=COALESCE(excluded.access_hash,profiles.access_hash),
-            reason_code=excluded.reason_code, reason=excluded.reason, updated_at=excluded.updated_at""",
+            reason_code=excluded.reason_code, reason=excluded.reason, updated_at=excluded.updated_at,
+            photo_visible=COALESCE(excluded.photo_visible,profiles.photo_visible)""",
             (group_key, user_id, name or str(user_id), username,
              str(access_hash) if access_hash is not None else None,
-             reason[0] if reason else None, reason[1] if reason else None, now))
+             reason[0] if reason else None, reason[1] if reason else None, now, visible))
     return users
-
 
 def _record_result(db: sqlite3.Connection, group_key: str, query_id: int, query: str,
                    result: Any, classify: Callable[[Any], Any]) -> None:
@@ -226,19 +234,22 @@ def _export_json(db: sqlite3.Connection, group_key: str) -> Path:
     return path
 
 
-def get_candidates(group_key: str, group_name: str) -> list[dict[str, Any]]:
+def get_candidates(group_key: str, group_name: str, *,
+                   include_photo_probes: bool = False) -> list[dict[str, Any]]:
+    """Include ordinary names in deep evidence review only when requested."""
     with closing(_connect()) as db:
+        condition = "(reason_code IS NOT NULL OR photo_visible IS NOT 0)" if include_photo_probes else "reason_code IS NOT NULL"
         return [{
             "platform": "Telegram", "group_key": group_key, "group_name": group_name,
             "user_id": row["user_id"], "display_name": row["display_name"],
             "profile_url": ("https://t.me/" + row["username"]) if row["username"]
                            else ("tg://user?id=" + str(row["user_id"])),
             "access_hash": int(row["access_hash"]) if row["access_hash"] is not None else None,
-            "reason_code": row["reason_code"], "reason": row["reason"],
-        } for row in db.execute("""SELECT * FROM profiles WHERE group_key=? AND reason_code IS NOT NULL
-                                  ORDER BY CASE reason_code WHEN 'deleted' THEN 0
-                                  WHEN 'nickname_review' THEN 2 ELSE 1 END, user_id""", (group_key,))]
-
+            "photo_visible": bool(row["photo_visible"]) if row["photo_visible"] is not None else None,
+            "reason_code": row["reason_code"] or "profile_probe",
+            "reason": row["reason"] or "Проверка доступных признаков профиля.",
+        } for row in db.execute(f"""SELECT * FROM profiles WHERE group_key=? AND {condition}
+                                  ORDER BY CASE reason_code WHEN 'deleted' THEN 0 ELSE 1 END, user_id""", (group_key,))]
 
 def scan_stats(group_key: str) -> dict[str, Any]:
     with closing(_connect()) as db:

@@ -15,7 +15,7 @@ class DeepControlTests(unittest.TestCase):
         self.stats = {"status": "paused", "profiles": 120, "member_total": 500}
 
     def test_controls_reflect_both_workflows(self):
-        cursor = {"status": "paused", "offset": 4, "total": 10, "sent": 2}
+        cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "paused", "offset": 4, "total": 10, "sent": 2}
         text, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
         buttons = [button["callback_data"] for row in markup["inline_keyboard"] for button in row]
         self.assertIn("Проверено записей: 4 из 10", text)
@@ -33,14 +33,14 @@ class DeepControlTests(unittest.TestCase):
             self.assertIn("🟢 Выполняется", text)
 
     def test_completed_review_can_run_again_when_collection_grows(self):
-        cursor = {"status": "completed", "source_profiles": 100, "offset": 5, "total": 5}
+        cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "completed", "source_profiles": 100, "offset": 5, "total": 5}
         _, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
         self.assertIn("mc:dv:test", str(markup))
         _, markup = cleanup._deep_control_payload("test", {**self.stats, "profiles": 100}, None, cursor)
         self.assertNotIn("mc:dv:test", str(markup))
 
     def test_control_card_omits_error_details(self):
-        cursor = {"status": "error", "offset": 4, "total": 10,
+        cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "error", "offset": 4, "total": 10,
                   "error": "Telegram sendMessage (400): BUTTON_USER_INVALID"}
         text, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
         self.assertIn("Прервана", text)

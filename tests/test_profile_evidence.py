@@ -1,7 +1,8 @@
 import sys
 import tempfile
+import threading
 import unittest
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
@@ -11,72 +12,150 @@ import profile_evidence as evidence
 import member_cleanup as cleanup
 
 
-def full(about="", channel_id=None, chats=(), stories=None):
+def full(about="", channel_id=None, message_id=None, chats=(), stories=None):
     return SimpleNamespace(
-        full_user=SimpleNamespace(about=about, personal_channel_id=channel_id, stories=stories),
-        chats=chats,
+        full_user=SimpleNamespace(about=about, personal_channel_id=channel_id,
+                                  personal_channel_message=message_id, stories=stories),
+        chats=chats, users=[],
     )
 
 
-class ProfileEvidenceTests(unittest.TestCase):
-    def test_requires_all_three_markers(self):
-        result = full("Переходи https://example.org")
-        self.assertIsNone(evidence.profile_signal(result))
-        self.assertIsNone(evidence.profile_signal(result, weak_nickname=True))
-        self.assertIsNone(evidence.profile_signal(result, photo_visible=True))
-        self.assertIsNone(evidence.profile_signal(full(), weak_nickname=True, photo_visible=True))
-        self.assertIn("био", evidence.profile_signal(result, weak_nickname=True, photo_visible=True))
-        self.assertIsNone(evidence.profile_signal(full("Порно"), weak_nickname=True, photo_visible=True))
+def fake_telethon():
+    module = ModuleType("telethon")
+    module.functions = SimpleNamespace(
+        users=SimpleNamespace(GetFullUserRequest=lambda id: ("full", id.user_id)),
+        stories=SimpleNamespace(GetPeerStoriesRequest=lambda peer: ("story", peer.user_id)),
+        channels=SimpleNamespace(GetMessagesRequest=lambda channel, id: ("channel", id[0].id)),
+    )
+    module.types = SimpleNamespace(
+        InputPeerUser=lambda **kw: SimpleNamespace(**kw),
+        InputChannel=lambda **kw: SimpleNamespace(**kw),
+        InputMessageID=lambda **kw: SimpleNamespace(**kw),
+    )
+    return module
 
-    def test_nickname_variations(self):
+
+def candidate(i, **kwargs):
+    return {"user_id": i, "access_hash": i, "reason_code": "profile_probe",
+            "photo_visible": True, "target_nickname": False, **kwargs}
+
+
+class ProfileEvidenceTests(unittest.TestCase):
+    def test_requires_photo_adult_invitation_and_link(self):
+        for about in ("https://example.org", "Порно", "Просто 18+", "Смотри новости тут https://example.org"):
+            self.assertIsNone(evidence.profile_signal(full(about), photo_visible=True))
+        about = "Запретное найдёшь тут 🔞👇 https://example.org"
+        self.assertIsNone(evidence.profile_signal(full(about), photo_visible=False))
+        self.assertIn("био", evidence.profile_signal(full(about), photo_visible=True))
+
+    def test_channel_and_story_require_text_and_link(self):
+        result = full(channel_id=42)
+        self.assertIsNone(evidence.profile_signal(result, photo_visible=True))
+        message = SimpleNamespace(message="Запретное найдёшь тут 🔞👇",
+                                  entities=[SimpleNamespace(url="https://example.org")])
+        self.assertIn("канала", evidence.profile_signal(result, photo_visible=True, channel_message=message))
+        story = SimpleNamespace(caption="Запретное найдёшь тут 🔞👇",
+                                media_areas=[SimpleNamespace(url="https://example.org")])
+        self.assertIn("сторис", evidence.profile_signal(full(), SimpleNamespace(stories=[story]), photo_visible=True))
+
+    def test_nickname_variations_remain_available(self):
         for name in ("Даша ☁️", "Оля Зайка", "Анюта Конфетка", "Миленочка", "Катенька"):
             self.assertTrue(cleanup._target_nickname(name), name)
         for name in ("Иван Иванов", "Елена Морозова", "Новости Омска"):
             self.assertFalse(cleanup._target_nickname(name), name)
 
-    def test_story_link_and_linked_channel(self):
-        story = SimpleNamespace(caption="", entities=[], media_areas=[SimpleNamespace(url="https://example.org")])
-        stories = SimpleNamespace(stories=[story])
-        self.assertIn("сторис", evidence.profile_signal(full(), stories, weak_nickname=True, photo_visible=True))
-        result = full(channel_id=42, chats=[SimpleNamespace(id=42, title="Мои заметки")])
-        self.assertIn("связанного канала", evidence.profile_signal(result, weak_nickname=True, photo_visible=True))
-        self.assertIsNone(evidence.profile_signal(result, photo_visible=True))
-        self.assertIsNone(evidence.profile_signal(full(), weak_nickname=True, photo_visible=True))
-
-    def test_enrichment_and_cache(self):
-        module = ModuleType("telethon")
-        module.functions = SimpleNamespace(
-            users=SimpleNamespace(GetFullUserRequest=lambda id: ("full", id.user_id)),
-            stories=SimpleNamespace(GetPeerStoriesRequest=lambda peer: ("story", peer.user_id)),
-        )
-        module.types = SimpleNamespace(InputPeerUser=lambda **kw: SimpleNamespace(**kw))
+    def test_ordinary_names_channel_and_bio_skip_stories(self):
         client = Mock()
         client.is_user_authorized.return_value = True
         client.is_connected.return_value = True
-
+        calls = []
         def request(req):
-            kind, user_id = req
+            calls.append(req)
+            kind, i = req
             if kind == "full":
-                return full("https://example.org" if user_id == 1 else "")
-            stories = [SimpleNamespace(caption="", media_areas=[SimpleNamespace(url="https://example.org")],
-                                       entities=[])] if user_id == 2 else []
-            return SimpleNamespace(stories=SimpleNamespace(stories=stories))
-
+                if i == 1:
+                    return full("Запретное найдёшь тут 🔞👇 https://example.org")
+                return full(channel_id=42, message_id=7,
+                            chats=[SimpleNamespace(id=42, access_hash=123)])
+            if kind == "channel":
+                return SimpleNamespace(messages=[SimpleNamespace(id=7, message="Порно смотри тут https://example.org")])
+            self.fail("Story request should be skipped")
         client.side_effect = request
-        candidates = [{"user_id": i, "access_hash": i, "reason_code": "profile_probe",
-                       "target_nickname": True, "photo_visible": True} for i in (1, 2, 3)]
-        candidates.append({"user_id": 4, "reason_code": "profile_probe",
-                           "target_nickname": False, "photo_visible": True})
-        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": module}), \
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
              patch.object(evidence.time, "sleep"):
-            path = Path(temp) / "cache.json"
-            result, stats = evidence.enrich_candidates(candidates, lambda: client, nullcontext, path)
+            path = Path(temp) / "cache.sqlite3"
+            result, stats = evidence.enrich_candidates(
+                [candidate(1), candidate(2), candidate(3, photo_visible=False)],
+                lambda: client, nullcontext, path, inspect_all_photos=True)
             self.assertEqual([x["user_id"] for x in result], [1, 2])
-            self.assertEqual(stats["checked"], 3)
-            self.assertNotIn("https://example.org", path.read_text(encoding="utf-8"))
-            count = client.call_count
-            evidence.enrich_candidates(candidates, lambda: client, nullcontext, path)
-            self.assertEqual(client.call_count, count)
+            self.assertEqual(stats["checked"], 2)
+            self.assertEqual(calls, [("full", 1), ("full", 2), ("channel", 7)])
+
+    def test_matches_become_review_cards_and_cache_avoids_repeating(self):
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        client.side_effect = lambda req: full("Порно смотри тут https://example.org")
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            path = Path(temp) / "cache.sqlite3"
+            args = ([candidate(1)], lambda: client, nullcontext, path)
+            result, stats = evidence.enrich_candidates(*args, inspect_all_photos=True)
+            self.assertEqual([x["reason_code"] for x in result], ["profile_evidence"])
+            self.assertEqual(stats["checked"], 1)
+            evidence.enrich_candidates(*args, inspect_all_photos=True)
+            self.assertEqual(client.call_count, 1)
+
+    def test_flood_wait_pauses_without_caching_unchecked_profiles(self):
+        class FloodWaitError(Exception):
+            seconds = 90
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        client.side_effect = FloodWaitError()
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            path = Path(temp) / "cache.sqlite3"
+            _, stats = evidence.enrich_candidates(
+                [candidate(1), candidate(2)], lambda: client, nullcontext, path, inspect_all_photos=True)
+            self.assertEqual(stats["retry_after"], 90)
+            self.assertEqual(stats["deferred"], 2)
+            self.assertEqual(client.call_count, 1)
+            self.assertEqual(evidence._read_cache(path, [1, 2]), {})
+
+    def test_linked_channel_presence_alone_is_not_evidence(self):
+        result = full(channel_id=42, message_id=7)
+        self.assertIsNone(evidence.profile_signal(result, weak_nickname=True, photo_visible=True))
+        message = SimpleNamespace(message="Новости 18+ https://example.org")
+        self.assertIsNone(evidence.profile_signal(result, photo_visible=True, channel_message=message))
+
+    def test_twenty_per_session_and_stop_between_requests(self):
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        client.side_effect = lambda req: full(stories=SimpleNamespace(stories=[]))
+        sessions = []
+        @contextmanager
+        def lock():
+            sessions.append(1)
+            yield
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            _, stats = evidence.enrich_candidates(
+                [candidate(i) for i in range(1, 22)], lambda: client, lock,
+                Path(temp) / "cache.sqlite3", inspect_all_photos=True)
+            self.assertEqual(stats["checked"], 21)
+            self.assertEqual(len(sessions), 2)
+            stop = threading.Event()
+            def stop_after_full(req):
+                stop.set()
+                return full()
+            client.side_effect = stop_after_full
+            _, stats = evidence.enrich_candidates(
+                [candidate(100), candidate(101)], lambda: client, lock,
+                Path(temp) / "other.sqlite3", inspect_all_photos=True, stop_event=stop)
+            self.assertEqual(stats["deferred"], 2)
+            self.assertEqual(client.call_count, 22)
 
 
 if __name__ == "__main__":
