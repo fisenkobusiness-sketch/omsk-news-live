@@ -39,7 +39,8 @@ from editorial_rules import is_excluded_topic, is_promotional, sports_match_rela
 from analysis import similar as content_similar  # noqa: E402
 from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality
-from editorial_audience import classify_editorial_audience  # noqa: E402
+from editorial_audience import classify_editorial_audience, local_life_evidence  # noqa: E402
+from medical_editorial_policy import medical_editorial_decision  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
 from telegram_bot_api import (  # noqa: E402
     POLL_TIMEOUT, answer_callback_query, send_message, telegram_call, truncate_telegram_text,
@@ -246,6 +247,7 @@ def is_actionable(topic: Any) -> bool:
         0 <= age_seconds <= 180 * 60
         and prediction.get("eligible") is True
         and (not below_editorial_threshold or strong_viral_signal)
+        and medical_editorial_decision(topic) != "review"
         and not is_excluded_topic(topic)
         and not is_promotional(topic)
         and bool(audience_model_scores(topic))
@@ -348,13 +350,26 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
         and impact >= 45.0
         and editorial >= 60.0
     )
+    local_life_override = (
+        isinstance(signals.get("local_relevance"), (int, float))
+        and signals["local_relevance"] >= 50
+        and audience_label(topic) in ("Голос Омска", "Подходит обоим пабликам")
+        and local_life_evidence(topic)
+        and medical_editorial_decision(topic) != "review"
+        and not is_promotional(topic)
+        and not is_excluded_topic(topic)
+    )
+    assessment["local_life_override"] = local_life_override
     assessment["recent_source_count"] = recent
     assessment["early_signal_override"] = early_signal_override
     assessment["eligible"] = (
         assessment["score"] >= MIN_EDITORIAL_QUALITY_SCORE
         or early_signal_override
+        or local_life_override
     )
-    if early_signal_override:
+    if local_life_override:
+        assessment["reason"] = "интересная местная история с конкретной необычной деталью"
+    elif early_signal_override:
         assessment["reason"] = "сильный сюжет быстро появился в нескольких источниках"
     elif assessment["eligible"]:
         assessment["reason"] = "достаточный прогноз аудитории и значимость события"
@@ -405,6 +420,7 @@ def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -
         "quality_score": assessment["score"],
         "components": assessment["components"],
         "early_signal_override": assessment["early_signal_override"],
+        "local_life_override": assessment.get("local_life_override", False),
         "recent_source_count": assessment["recent_source_count"],
         "priority_score": prediction.get("priority_score"),
         "event_class": prediction.get("event_class"),

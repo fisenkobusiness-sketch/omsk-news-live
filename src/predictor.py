@@ -34,6 +34,7 @@ from editorial_rules import is_excluded_topic, is_pet_adoption_request, is_promo
 from analysis import similar as content_similar
 from editorial_quality import calculate_editorial_quality
 from editorial_audience import classify_editorial_audience
+from medical_editorial_policy import medical_editorial_decision
 
 def clamp(x, a=0, b=100):
     return max(a, min(b, x))
@@ -172,6 +173,8 @@ def predict(t):
     status = t.get("status", "")
     if is_pet_adoption_request(t):
         return rejected("pet_adoption_request", "⛔ ИСКЛЮЧЕНО: ПРИСТРОЙ ЖИВОТНЫХ")
+    if medical_editorial_decision(t) == "review":
+        return rejected("medical_editorial_review", "⏸ МЕДИЦИНА: НА РУЧНУЮ ПРОВЕРКУ")
     if has_excluded_topic(t) or t.get("excluded_topic"):
         return rejected("excluded_topic", "⛔ ИСКЛЮЧЕНО: ЗАПРЕЩЁННАЯ ТЕМА")
     if has_promo_pattern(t):
@@ -588,6 +591,7 @@ def main():
     }
 
     excluded_count = 0
+    medical_review = []
     for raw_topic in topics:
         topic = clean_legacy_metadata(raw_topic)
         if not isinstance(topic, dict):
@@ -596,12 +600,23 @@ def main():
         item["prediction"] = predict(topic)
         prediction = item["prediction"]
         if not prediction.get("eligible", False):
+            if prediction.get("exclusion_reason") == "medical_editorial_review":
+                medical_review.append({
+                    "title": str(topic.get("text") or topic.get("title") or "").split("\n")[0][:240],
+                    "source_url": topic.get("primary_url") or next(iter(topic.get("source_urls") or []), ""),
+                    "reason": "medical_editorial_review",
+                })
             excluded_count += 1
             continue
 
         apply_editorial_action(item, prediction)
         result["topics"].append(item)
 
+    Path("runtime").mkdir(parents=True, exist_ok=True)
+    Path("runtime/medical_editorial_review.json").write_text(
+        json.dumps({"generated_at": data.get("generated_at"), "topics": medical_review}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
     result["excluded_topics_count"] = excluded_count
     result["topics"].sort(
         key=lambda x: x["prediction"]["priority_score"],

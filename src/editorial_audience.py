@@ -4,6 +4,29 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# Local life stories need a concrete detail that makes the activity notable.
+_LOCAL_LIFE_PLACE = re.compile(r"\b(?:омск\w*|омич\w*|калачинск\w*|черлак\w*|исилькуль\w*)\b", re.I)
+_LOCAL_LIFE_ACTIVITY = re.compile(
+    r"\b(?:рыбалк\w*|рыбак\w*|рыбач\w*|улов\w*|путешеств\w*|"
+    r"мастер\w*|рукодели\w*|волонт[её]р\w*|любител\w*|"
+    r"птиц\w*|животн\w*|природ\w*|озер\w*|озёр\w*|"
+    r"садовод\w*|вырастил\w*|турист\w*|бегун\w*)\b", re.I
+)
+_LOCAL_LIFE_DETAIL = re.compile(
+    r"\b(?:\d+\s*(?:кг|килограмм\w*|час\w*|суток|дней|метр\w*|см|градус\w*)|"
+    r"\d+[- ]градусн\w*|сутки|суток|рекорд\w*|установил\w* рекорд\w*|"
+    r"редк\w*|впервые|необычн\w*|сильн\w* мороз\w*)\b", re.I
+)
+
+
+def local_life_evidence(topic: dict[str, Any]) -> bool:
+    """Require a local activity and a specific unusual detail together."""
+    title, body = _text_parts(topic)
+    text = title + " " + body
+    return bool(_LOCAL_LIFE_PLACE.search(text) and _LOCAL_LIFE_ACTIVITY.search(text)
+                and _LOCAL_LIFE_DETAIL.search(text))
+
+
 # Each expression describes a kind of story. Repeated words do not add points.
 GOLOS_SIGNALS = {
     "transport_service": r"\b(?:маршрут\w*|расписани\w*|проезд\w*|остановк\w*|автобус\w*|трамва\w*|троллейбус\w*)\b",
@@ -60,6 +83,9 @@ def classify_editorial_audience(
     title, body = _text_parts(topic)
     golos, golos_signals = _fit(title, body, GOLOS_SIGNALS)
     zhest, zhest_signals = _fit(title, body, ZHEST_SIGNALS)
+    if local_life_evidence(topic):
+        golos_signals.append("local_life")
+        golos = max(golos, 60.0)
     # A traffic accident alone should not look like a public transit service update.
     if "transport_service" in golos_signals and "service_change" not in golos_signals:
         golos -= 12
