@@ -26,6 +26,8 @@ HTTP_TIMEOUT = 20
 PAGE_SIZE = 1000
 MAX_MESSAGES_PER_SCAN = 60
 MAX_NICKNAME_REVIEWS_PER_SCAN = 10
+REVIEW_PAGE_SIZE = 20
+REVIEW_PAGE_TTL = 24 * 60 * 60
 
 # Keep these targets aligned with the existing selective promo-audit menu.
 from promo_audit import TELEGRAM_TARGETS, VK_TARGETS  # noqa: E402
@@ -56,6 +58,7 @@ HOMOGLYPHS = str.maketrans("аеорсхуктмн", "aeopcxyktmh")
 _STATE_LOCK = threading.RLock()
 _SCAN_LOCK = threading.Lock()
 _BULK_DELETE_LOCK = threading.Lock()
+_REVIEW_PAGE_LOCK = threading.Lock()
 
 
 def _secret(filename: str, env_name: str) -> str:
@@ -920,6 +923,78 @@ def _process_deleted_batch(
         _edit_deleted_batch_summary(token, chat_id, message_id, result_text)
 
 
+def _create_review_page(chat_id: str, candidates: list[dict[str, Any]]) -> str:
+    """Snapshot pending candidate keys for a resumable, owner-only review."""
+    page_key = uuid.uuid4().hex[:12]
+    now = int(time.time())
+    with _STATE_LOCK:
+        state = _load_state()
+        pages = state.setdefault("review_pages", {})
+        if not isinstance(pages, dict):
+            pages = state["review_pages"] = {}
+        for key in list(pages):
+            page = pages[key]
+            if not isinstance(page, dict) or now - int(page.get("created_at") or 0) > REVIEW_PAGE_TTL:
+                pages.pop(key, None)
+        pages[page_key] = {
+            "chat_id": str(chat_id), "keys": [str(item["key"]) for item in candidates],
+            "offset": 0, "created_at": now,
+        }
+        _save_state(state)
+    return page_key
+
+
+def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
+    if not _REVIEW_PAGE_LOCK.acquire(blocking=False):
+        _bot_message(token, chat_id, "Карточки уже отправляются. Дождись окончания.")
+        return
+    try:
+        sent_count = 0
+        while sent_count < REVIEW_PAGE_SIZE:
+            with _STATE_LOCK:
+                state = _load_state()
+                page = state.get("review_pages", {}).get(page_key)
+                if (not isinstance(page, dict) or str(page.get("chat_id")) != str(chat_id)
+                    or int(time.time()) - int(page.get("created_at") or 0) > REVIEW_PAGE_TTL):
+                    _bot_message(token, chat_id, "Список устарел. Запусти /clean заново.")
+                    return
+                keys = page.get("keys") or []
+                offset = int(page.get("offset") or 0)
+                if offset >= len(keys):
+                    return
+                candidate = state["candidates"].get(keys[offset])
+                if not isinstance(candidate, dict) or candidate.get("status") != "pending":
+                    page["offset"] = offset + 1
+                    _save_state(state)
+                    continue
+                candidate = dict(candidate)
+            message_id = _candidate_message(token, chat_id, candidate)
+            with _STATE_LOCK:
+                state = _load_state()
+                page = state.get("review_pages", {}).get(page_key)
+                if not isinstance(page, dict):
+                    return
+                page["offset"] = offset + 1
+                stored = state["candidates"].get(candidate["key"])
+                if isinstance(stored, dict):
+                    stored["notified_at"] = int(time.time())
+                    stored["telegram_chat_id"] = str(chat_id)
+                    stored["telegram_message_id"] = message_id
+                _save_state(state)
+            sent_count += 1
+            time.sleep(3.2 if str(chat_id).startswith("-") else 1.1)
+        with _STATE_LOCK:
+            state = _load_state()
+            page = state.get("review_pages", {}).get(page_key) or {}
+            remaining = len(page.get("keys") or []) - int(page.get("offset") or 0)
+        if remaining > 0:
+            _bot_message(token, chat_id, f"Осталось карточек в списке: {remaining}.",
+                         {"inline_keyboard": [[{"text": "➡️ Следующие карточки",
+                         "callback_data": f"mc:n:{page_key}"}]]})
+    finally:
+        _REVIEW_PAGE_LOCK.release()
+
+
 def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
     group_name = (
         TELEGRAM_TARGETS[group_key]
@@ -929,7 +1004,7 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
     try:
         details: dict[str, Any] = {}
         found, scanned = _scan_group(platform, group_key, details)
-        new_candidates, current_pending = _store_candidates(found)
+        _, current_pending = _store_candidates(found)
         deleted = [candidate for candidate in current_pending if candidate.get("reason_code") == "deleted"]
         nickname_reviews = [candidate for candidate in current_pending if candidate.get("reason_code") == "nickname_review"]
         suspicious = [candidate for candidate in current_pending
@@ -965,27 +1040,12 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         if batch_key:
             _bind_deleted_batch_message(batch_key, int(summary.get("message_id") or 0))
 
-        strong = [item for item in new_candidates if item.get("reason_code") != "nickname_review"]
-        weak = [item for item in new_candidates if item.get("reason_code") == "nickname_review"]
-        shown = (strong + weak[:MAX_NICKNAME_REVIEWS_PER_SCAN])[:MAX_MESSAGES_PER_SCAN]
-        for candidate in shown:
-            message_id = _candidate_message(token, chat_id, candidate)
-            with _STATE_LOCK:
-                state = _load_state()
-                stored = state["candidates"].get(candidate["key"])
-                if isinstance(stored, dict):
-                    stored["notified_at"] = int(time.time())
-                    stored["telegram_chat_id"] = str(chat_id)
-                    stored["telegram_message_id"] = message_id
-                    _save_state(state)
-            time.sleep(0.08)
-        if len(new_candidates) > len(shown):
-            _bot_message(
-                token, chat_id,
-                f"Показано карточек: {len(shown)}. Ещё {len(new_candidates) - len(shown)} "
-                "ожидают следующего /clean. Ники со слабыми признаками показываются "
-                f"не более {MAX_NICKNAME_REVIEWS_PER_SCAN} за запуск.",
-            )
+        # A manual /clean must also show pending cards sent during earlier scans.
+        review = [item for item in current_pending if item.get("reason_code") != "deleted"]
+        review.sort(key=lambda item: item.get("reason_code") == "nickname_review")
+        if review:
+            page_key = _create_review_page(chat_id, review)
+            _send_review_page(token, chat_id, page_key)
     except Exception as exc:
         _bot_message(
             token,
@@ -1189,6 +1249,19 @@ def handle_member_cleanup_callback(
             return True
         _answer_callback(token, callback_id, "Начинаю проверку участников.")
         start_member_cleanup_scan(token, chat_id, platform, group_key)
+        return True
+
+    if len(parts) == 3 and parts[1] == "n":
+        _answer_callback(token, callback_id, "Отправляю следующие карточки.")
+        page_key = parts[2]
+
+        def send_next_page() -> None:
+            try:
+                _send_review_page(token, chat_id, page_key)
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось отправить карточки: {exc}", flush=True)
+
+        threading.Thread(target=send_next_page, name="member-cleanup-review-page", daemon=True).start()
         return True
 
     if len(parts) == 3 and parts[1] in {"a", "d"}:
