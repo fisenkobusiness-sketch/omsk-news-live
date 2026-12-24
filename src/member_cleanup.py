@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SECRETS = ROOT / ".secrets"
 RUNTIME = ROOT / "runtime"
 STATE_FILE = RUNTIME / "member_cleanup_state.json"
+COVERAGE_FILE = RUNTIME / "member_cleanup_coverage.json"
 VK_API = "https://api.vk.com/method"
 VK_API_VERSION = "5.199"
 HTTP_TIMEOUT = 20
@@ -124,6 +125,46 @@ def _save_state(state: dict[str, Any]) -> None:
     temporary = STATE_FILE.with_suffix(".tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(STATE_FILE)
+
+
+def _record_coverage(group_key: str, details: dict[str, Any]) -> None:
+    """Keep a local, aggregate-only record of the latest read-only scan."""
+    fields = ("total", "list_count", "log_count", "list_warning", "log_warning")
+    entry = {key: details.get(key) for key in fields}
+    entry["checked_at_unix"] = int(time.time())
+    with _STATE_LOCK:
+        try:
+            data = json.loads(COVERAGE_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        data[group_key] = entry
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        temporary = COVERAGE_FILE.with_suffix(".tmp")
+        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(COVERAGE_FILE)
+
+
+def _coverage_summary(details: dict[str, Any]) -> str:
+    total = details.get("total")
+    listed = int(details.get("list_count") or 0)
+    logged = int(details.get("log_count") or 0)
+    lines = [f"Из списка Telegram: {listed}; дополнительно из журнала: {logged}."]
+    if isinstance(total, int):
+        lines.append(f"Подписчиков по данным Telegram: {total}.")
+        if listed < total:
+            lines.append("⚠️ Список неполный. Журнал не заменяет полный список.")
+        elif listed == total:
+            lines.append("Число записей списка совпало со счётчиком на момент проверки.")
+        else:
+            lines.append("⚠️ Счётчик изменился во время проверки.")
+    else:
+        lines.append("⚠️ Общее число подписчиков проверить не удалось.")
+    for key in ("list_warning", "log_warning"):
+        if details.get(key):
+            lines.append("⚠️ " + str(details[key]))
+    return "\n".join(lines)
 
 
 def _candidate_key(platform: str, group_key: str, user_id: int) -> str:
@@ -339,6 +380,7 @@ def _scan_telegram(
     details = details if details is not None else {}
     found: list[dict[str, Any]] = []
     seen: set[int] = set()
+    details.update(list_count=0, log_count=0)
 
     def inspect_user(user: Any) -> None:
         classification = _telegram_reason(user)
@@ -374,11 +416,17 @@ def _scan_telegram(
                 details["total"] = getattr(full, "participants_count", None)
             except Exception:
                 details["total"] = None
-            for user in client.iter_participants(entity, limit=None):
-                user_id = int(getattr(user, "id", 0) or 0)
-                if user_id and user_id not in seen:
-                    seen.add(user_id)
-                    inspect_user(user)
+            try:
+                for user in client.iter_participants(entity, limit=None):
+                    user_id = int(getattr(user, "id", 0) or 0)
+                    if user_id and user_id not in seen:
+                        seen.add(user_id)
+                        details["list_count"] += 1
+                        inspect_user(user)
+            except Exception as exc:
+                details["list_warning"] = (
+                    f"Чтение списка прервано ({type(exc).__name__}); сохранены доступные результаты."
+                )
 
             # The recent log can expose members omitted by getParticipants.
             # Only retain users whose latest visible join/leave action is a join.
@@ -405,6 +453,7 @@ def _scan_telegram(
                             details["log_warning"] = "Не удалось подтвердить часть участников журнала."
                             continue
                     seen.add(user_id)
+                    details["log_count"] += 1
                     inspect_user(user)
             except Exception as exc:
                 details["log_warning"] = f"Журнал вступлений недоступен ({type(exc).__name__})."
@@ -901,15 +950,11 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
             f"Ники для ручной проверки (слабый признак): {len(nickname_reviews)}."
         )
         if platform == "Telegram":
-            total = details.get("total")
-            if isinstance(total, int):
-                summary_text += f"\nВсего подписчиков по данным Telegram: {total}."
-                if scanned < total:
-                    summary_text += "\n⚠️ Проверка неполная. Telegram не предоставил весь список."
-            else:
-                summary_text += "\n⚠️ Общее число подписчиков проверить не удалось."
-            if details.get("log_warning"):
-                summary_text += "\n⚠️ " + str(details["log_warning"])
+            summary_text += "\n" + _coverage_summary(details)
+            try:
+                _record_coverage(group_key, details)
+            except OSError:
+                summary_text += "\n⚠️ Не удалось сохранить локальный отчёт о полноте."
         reply_markup = None
         batch_key = None
         if deleted:
