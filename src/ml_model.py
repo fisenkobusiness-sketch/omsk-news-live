@@ -22,6 +22,12 @@ TEXT_GROUPS = {
 }
 FEATURES = ("text_length", "hour_sin", "hour_cos") + tuple(f"topic_{key}" for key in TEXT_GROUPS)
 
+VIEWS_MIN_RANKING_SAMPLES = 100
+VIEWS_MIN_HOLDOUT_SAMPLES = 20
+VIEWS_MIN_MAE_IMPROVEMENT_PERCENT = 5.0
+VIEWS_MIN_SPEARMAN = 0.15
+VIEWS_ACTIVATION_VERSION = 1
+
 
 def _semantic_features(text):
     normalized = str(text or "").lower().replace("ё", "е")
@@ -243,10 +249,23 @@ def train_views(db_path: Path = DB_PATH, model_path: Path | None = None, audienc
             and current.get("samples") == len(rows)
             and current.get("audience") == audience
             and current.get("features") == list(FEATURES)
+            and current.get("activation_version") == VIEWS_ACTIVATION_VERSION
         ):
             return {"trained": False, "samples": len(rows), "reason": "up_to_date"}
     except (OSError, ValueError, TypeError):
         pass
+
+    validation = evaluate_views(db_path=db_path, audience=audience)
+    improvement = validation.get("mae_improvement_percent")
+    spearman = validation.get("spearman_ml")
+    ranking_enabled = (
+        len(rows) >= VIEWS_MIN_RANKING_SAMPLES
+        and int(validation.get("test_samples") or 0) >= VIEWS_MIN_HOLDOUT_SAMPLES
+        and isinstance(improvement, (int, float))
+        and improvement >= VIEWS_MIN_MAE_IMPROVEMENT_PERCENT
+        and isinstance(spearman, (int, float))
+        and spearman >= VIEWS_MIN_SPEARMAN
+    )
 
     xs = [_features(row) for row in rows]
     ys = [math.log1p(max(0.0, float(row["views_at_3h"]))) for row in rows]
@@ -263,12 +282,21 @@ def train_views(db_path: Path = DB_PATH, model_path: Path | None = None, audienc
         "features": list(FEATURES),
         "coefficients": coefficients,
         "views_scale": max(views_scale, 1.0),
+        "ranking_enabled": ranking_enabled,
+        "activation_version": VIEWS_ACTIVATION_VERSION,
+        "validation": validation,
     }
     model_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = model_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(model_path)
-    return {"trained": True, "samples": len(rows), "model_path": str(model_path)}
+    return {
+        "trained": True,
+        "samples": len(rows),
+        "model_path": str(model_path),
+        "ranking_enabled": ranking_enabled,
+        "validation": validation,
+    }
 
 
 _MODEL_CACHE: dict[Path, tuple[tuple[int, int] | None, dict | None]] = {}
@@ -317,9 +345,14 @@ def predict_views(features: list[float], model_path: Path | None = None, audienc
     model = _load_model(model_path)
     try:
         if model is None or model.get("target") != "views_at_3h" or model.get("features") != list(FEATURES):
-            return None, 0, 1.0
+            return None, 0, 1.0, False
         coeff = model["coefficients"]
         value = math.expm1(sum(c * x for c, x in zip(coeff, [1.0] + features)))
-        return max(0.0, value), int(model["samples"]), float(model.get("views_scale", 1.0))
+        return (
+            max(0.0, value),
+            int(model["samples"]),
+            float(model.get("views_scale", 1.0)),
+            bool(model.get("ranking_enabled", False)),
+        )
     except (ValueError, KeyError, TypeError):
-        return None, 0, 1.0
+        return None, 0, 1.0, False
