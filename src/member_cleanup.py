@@ -1054,6 +1054,7 @@ def _remove_candidate(candidate: dict[str, Any]) -> None:
         try:
             from external_sources import _new_telegram_client
             from telegram_session_lock import telegram_user_session_lock
+            from telethon import functions, types
             from telethon.tl.types import InputPeerUser
         except Exception as exc:
             raise RuntimeError(f"Не удалось загрузить Telegram-сессию: {exc}") from exc
