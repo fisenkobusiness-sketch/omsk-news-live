@@ -19,6 +19,63 @@ from telegram_bot_api import (
 OFFSET_FILE = ROOT / "runtime" / "maintenance_telegram_offset.txt"
 _PROMO_AUDIT_LOCK = threading.Lock()
 
+BOT_COMMANDS = (
+    ("start", "Открыть главное меню"),
+    ("help", "Показать справку"),
+    ("clean", "Проверить участников"),
+    ("gift", "Найти розыгрыши"),
+    ("ad", "Найти рекламу"),
+)
+MENU_ACTIONS = {
+    "clean": "🧹 Чистка участников",
+    "gift": "🎁 Розыгрыши",
+    "ad": "📢 Реклама",
+}
+
+
+def main_menu() -> dict[str, Any]:
+    return {
+        "text": (
+            "👻 Чистилище Жести\n\n"
+            "Выбери нужную проверку или введи команду\n"
+            "/clean — чистка участников\n"
+            "/gift — поиск розыгрышей\n"
+            "/ad — поиск рекламы\n\n"
+            "Удаление выполняется только после нажатия кнопки."
+        ),
+        "reply_markup": {"inline_keyboard": [
+            [{"text": label, "callback_data": f"maint:cmd:{command}"}]
+            for command, label in MENU_ACTIONS.items()
+        ]},
+    }
+
+
+def register_command_menu(token: str) -> bool:
+    """Register Telegram's native command menu; retry safely after transient errors."""
+    try:
+        telegram_call("setMyCommands", token, data={
+            "commands": json.dumps(
+                [{"command": name, "description": description} for name, description in BOT_COMMANDS],
+                ensure_ascii=False,
+            ),
+        })
+        telegram_call("setChatMenuButton", token, data={
+            "menu_button": json.dumps({"type": "commands"}),
+        })
+    except Exception as exc:
+        print(f"[Бот проверок] Не удалось обновить меню: {str(exc).replace(token, '[token скрыт]')}", flush=True)
+        return False
+    return True
+
+
+def send_menu(token: str, chat_id: str, menu: dict[str, Any]) -> None:
+    telegram_call("sendMessage", token, data={
+        "chat_id": chat_id, "text": menu["text"],
+        "reply_markup": json.dumps(menu["reply_markup"], ensure_ascii=False),
+        "disable_web_page_preview": "true",
+    })
+
+
 def send_promo_audit_results(
     token: str,
     chat_id: str,
@@ -146,6 +203,25 @@ def handle_promo_selection_callback(
     return True
 
 
+def show_command(token: str, chat_id: str, command: str) -> None:
+    if command in {"/start", "/help"}:
+        send_menu(token, chat_id, main_menu())
+        return
+    if command == "/clean":
+        menu = member_cleanup_menu()
+    elif command in {"/gift", "/ad"}:
+        menu = promo_selection_menu("gift" if command == "/gift" else "ad")
+    else:
+        selection = parse_direct_command(command)
+        if selection:
+            category, platform, group_key = selection
+            start_promo_audit_results(token, chat_id, category, platform, group_key)
+        elif command.startswith(("/gift_", "/ad_")):
+            send_message(token, chat_id, "Не распознал группу. Выбери её через /gift или /ad.")
+        return
+    send_menu(token, chat_id, menu)
+
+
 def handle_update(update: dict[str, Any], token: str, chat_id: str, owner_id: str) -> None:
     callback = update.get("callback_query") or {}
     if callback:
@@ -154,6 +230,15 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, owner_id: st
         sender = str((callback.get("from") or {}).get("id") or "")
         if incoming != chat_id or sender != owner_id:
             answer_callback_query(token, callback.get("id"), "Доступно владельцу бота.", show_alert=True)
+            return
+        data = str(callback.get("data") or "")
+        if data.startswith("maint:cmd:"):
+            command = data.removeprefix("maint:cmd:")
+            if command in MENU_ACTIONS:
+                answer_callback_query(token, callback.get("id"), "Открываю проверку.")
+                show_command(token, chat_id, "/" + command)
+            else:
+                answer_callback_query(token, callback.get("id"), "Кнопка устарела.")
             return
         allowed = {chat_id}
         if handle_member_cleanup_callback(update, token, allowed, owner_id):
@@ -172,26 +257,7 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, owner_id: st
         return
     text = str(message.get("text") or "").strip()
     command = text.split(maxsplit=1)[0].split("@", 1)[0] if text else ""
-    if command in {"/start", "/help"}:
-        send_message(token, chat_id, "Бот проверок\n/clean — проверка участников\n/gift — розыгрыши\n/ad — реклама\nУдаление только после нажатия кнопки.")
-        return
-    if command == "/clean":
-        menu = member_cleanup_menu()
-    elif command in {"/gift", "/ad"}:
-        menu = promo_selection_menu("gift" if command == "/gift" else "ad")
-    else:
-        selection = parse_direct_command(command)
-        if selection:
-            category, platform, group_key = selection
-            start_promo_audit_results(token, chat_id, category, platform, group_key)
-        elif command.startswith(("/gift_", "/ad_")):
-            send_message(token, chat_id, "Не распознал группу. Выбери её через /gift или /ad.")
-        return
-    telegram_call("sendMessage", token, data={
-        "chat_id": chat_id, "text": menu["text"],
-        "reply_markup": json.dumps(menu["reply_markup"], ensure_ascii=False),
-        "disable_web_page_preview": "true",
-    })
+    show_command(token, chat_id, command)
 
 
 def load_offset() -> int | None:
@@ -218,9 +284,14 @@ def main() -> int:
         print("Бот проверок не настроен: нужен maintenance_telegram_bot_token.txt.", flush=True)
         return 1
     offset = load_offset()
+    menu_registered = False
+    next_menu_attempt = 0.0
     print("Telegram-бот проверок запущен.", flush=True)
     while True:
         try:
+            if not menu_registered and time.monotonic() >= next_menu_attempt:
+                menu_registered = register_command_menu(config.token)
+                next_menu_attempt = time.monotonic() + 300
             params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message", "callback_query"])}
             if offset is not None:
                 params["offset"] = offset

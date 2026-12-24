@@ -43,6 +43,34 @@ class MaintenanceRoutingTests(unittest.TestCase):
     def message(self, command, sender=123, chat=-100123):
         return {"message": {"text": command, "chat": {"id": chat}, "from": {"id": sender}}}
 
+    def test_start_shows_command_buttons(self):
+        with patch.object(bot, "telegram_call") as call:
+            bot.handle_update(self.message("/start"), "token", "-100123", "123")
+            payload = call.call_args.kwargs["data"]
+            import json
+            keyboard = json.loads(payload["reply_markup"])["inline_keyboard"]
+            self.assertEqual(
+                [row[0]["callback_data"] for row in keyboard],
+                ["maint:cmd:clean", "maint:cmd:gift", "maint:cmd:ad"],
+            )
+            self.assertIn("Чистилище Жести", payload["text"])
+
+    def test_menu_button_opens_same_command(self):
+        update = {"callback_query": {"id": "q", "data": "maint:cmd:ad",
+                  "from": {"id": 123}, "message": {"chat": {"id": -100123}}}}
+        with patch.object(bot, "answer_callback_query") as answer, patch.object(bot, "show_command") as show:
+            bot.handle_update(update, "token", "-100123", "123")
+            answer.assert_called_once()
+            show.assert_called_once_with("token", "-100123", "/ad")
+
+    def test_native_command_registration(self):
+        with patch.object(bot, "telegram_call") as call:
+            self.assertTrue(bot.register_command_menu("token"))
+            self.assertEqual([c.args[0] for c in call.call_args_list], ["setMyCommands", "setChatMenuButton"])
+            import json
+            commands = json.loads(call.call_args_list[0].kwargs["data"]["commands"])
+            self.assertEqual({c["command"] for c in commands}, {"start", "help", "clean", "gift", "ad"})
+
     def test_commands_use_maintenance_menu(self):
         with patch.object(bot, "promo_selection_menu", return_value={"text": "menu", "reply_markup": {}}) as menu, patch.object(bot, "telegram_call") as call:
             bot.handle_update(self.message("/gift"), "token", "-100123", "123")
