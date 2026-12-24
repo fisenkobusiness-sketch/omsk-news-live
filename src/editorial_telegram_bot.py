@@ -41,6 +41,7 @@ from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality
 from editorial_audience import classify_editorial_audience, local_life_evidence  # noqa: E402
 from medical_editorial_policy import medical_editorial_decision  # noqa: E402
+from media_review import fast_traffic_media_review, has_event_detail  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
 from telegram_bot_api import (  # noqa: E402
     POLL_TIMEOUT, answer_callback_query, send_message, telegram_call, truncate_telegram_text,
@@ -359,6 +360,9 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
         and not is_promotional(topic)
         and not is_excluded_topic(topic)
     )
+    fast_media = (fast_traffic_media_review(topic) and not is_promotional(topic)
+                  and not is_excluded_topic(topic) and medical_editorial_decision(topic) != "review")
+    assessment["fast_media_override"] = fast_media
     assessment["local_life_override"] = local_life_override
     assessment["recent_source_count"] = recent
     assessment["early_signal_override"] = early_signal_override
@@ -366,8 +370,11 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
         assessment["score"] >= MIN_EDITORIAL_QUALITY_SCORE
         or early_signal_override
         or local_life_override
+        or fast_media
     )
-    if local_life_override:
+    if fast_media:
+        assessment["reason"] = "срочно проверить фото или видео дорожной обстановки"
+    elif local_life_override:
         assessment["reason"] = "интересная местная история с конкретной необычной деталью"
     elif early_signal_override:
         assessment["reason"] = "сильный сюжет быстро появился в нескольких источниках"
@@ -421,6 +428,7 @@ def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -
         "components": assessment["components"],
         "early_signal_override": assessment["early_signal_override"],
         "local_life_override": assessment.get("local_life_override", False),
+        "fast_media_override": assessment.get("fast_media_override", False),
         "recent_source_count": assessment["recent_source_count"],
         "priority_score": prediction.get("priority_score"),
         "event_class": prediction.get("event_class"),
@@ -444,6 +452,7 @@ def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
             topics.append(topic)
     topics.sort(
         key=lambda item: (
+            fast_traffic_media_review(item),
             candidate_rank_score(item),
             audience_model_score(item) or 0.0,
             float(((item.get("prediction") or {}).get("signals") or {}).get("event_impact") or 0),
@@ -515,11 +524,18 @@ def is_duplicate_story(
     if not left_text or not right_text:
         return ""
 
+    left_url, right_url = left.get("source_url"), right.get("source_url")
+    if left_url and left_url == right_url:
+        return "Совпала ссылка на исходную публикацию."
+
     sports_relation = sports_match_relation(left.get("title"), right.get("title"))
     if sports_relation is False:
         return ""
     if sports_relation is True:
         return "Совпали команды и счёт матча."
+
+    if not has_event_detail(left_text) or not has_event_detail(right_text):
+        return ""
 
     # Allow a materially new stage of the same story through. For example,
     # an initial incident report and a later court sentence are separate news.
@@ -618,6 +634,8 @@ def build_message(topic: dict[str, Any], rank: int) -> tuple[str, dict[str, Any]
     display_title = f"{audience_tag} {title}".strip()
 
     message = f"{display_title}\n\nИсточник: {source_url}" if display_title else f"Источник: {source_url}"
+    if fast_traffic_media_review(topic):
+        message = "⚡ Срочно проверить фото/видео\n" + message
 
     keys, members = topic_keys(topic)
     metadata = {

@@ -36,6 +36,7 @@ def console_print(message):
 from datetime import datetime, timedelta, timezone
 
 from metrics import aggregate_topic_stats, topic_age_hours
+from media_review import has_event_detail
 
 INPUT=Path("runtime/vk_today.json")
 OUTPUT=Path("runtime/editor_queue.json")
@@ -202,6 +203,8 @@ def prefer_news_source(members, infos):
 def words(s): return text_signature(s)[1]
 
 def similar(a,b):
+    if not has_event_detail(a) or not has_event_detail(b):
+        return False
     na,A,nums_a,anchors_a=text_signature(a)
     nb,B,nums_b,anchors_b=text_signature(b)
     if not A or not B:return False
@@ -224,6 +227,8 @@ def similar(a,b):
 
 def similar_same_source(a,b):
     """Require stronger evidence before merging two posts from the same account."""
+    if not has_event_detail(a) or not has_event_detail(b):
+        return False
     na,A,nums_a,anchors_a=text_signature(a)
     nb,B,nums_b,anchors_b=text_signature(b)
     if not A or not B:return False
