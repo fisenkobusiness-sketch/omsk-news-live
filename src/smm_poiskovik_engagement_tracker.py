@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 import requests
-from ml_model import train as train_engagement_model, train_views as train_views_model
+from ml_model import evaluate_views as evaluate_views_model, train as train_engagement_model, train_views as train_views_model
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -307,6 +307,16 @@ def main() -> None:
                 views_update = train_views_model(audience=audience_key)
                 if views_update.get("trained"):
                     log(f"ML-модель прогнозирования просмотров {audience['name']} обновлена: {views_update['samples']} замеров, горизонт 3 ч.")
+                    views_eval = evaluate_views_model(audience=audience_key)
+                    if views_eval.get("test_samples"):
+                        improvement = views_eval.get("mae_improvement_percent")
+                        correlation = views_eval.get("spearman_ml")
+                        log(
+                            f"Проверка прогноза просмотров {audience['name']}: "
+                            f"отложенных примеров {views_eval['test_samples']}, "
+                            f"отклонение от медианного прогноза улучшено на {improvement}%, "
+                            f"связь ранга с фактом Spearman={correlation}."
+                        )
         except Exception as exc:
             log(f"ОШИБКА цикла трекера: {exc}")
         time.sleep(POLL_SECONDS)
