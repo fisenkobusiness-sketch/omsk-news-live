@@ -61,7 +61,6 @@ class PresenceTests(unittest.TestCase):
         with patch.dict(sys.modules, modules), \
              patch.object(cleanup, "_recent_telegram_members", return_value=users), \
              patch.object(cleanup, "_telegram_reason", return_value=("nickname_review", "manual")), \
-             patch.object(cleanup, "_search_nickname_members"), \
              patch.object(cleanup, "_mark_candidate_absent") as mark, \
              patch.object(cleanup.time, "sleep"):
             found, _ = cleanup._scan_telegram("channel", "Канал", details)

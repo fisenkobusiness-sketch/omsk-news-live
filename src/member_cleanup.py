@@ -54,9 +54,6 @@ SWEET_ALIAS = re.compile(r"\b(?:конфетк\w*|зефирк\w*|сахароч
                          r"зайка|зайчик|заинька|котик|котёнок|котенок|кошечка|киска|киса|"
                          r"мурочка|мурка|милашка|пупсик|солнышко)\b", re.I)
 DIMINUTIVE_NAME = re.compile(r"[а-яё]{3,}(?:очка|ечка|енька|онька|ушка|юшка|уся)", re.I)
-NICKNAME_SEARCH_TERMS = ("зайка", "заинька", "зайчик", "конфетка", "лапочка", "кошечка",
-                         "киса", "мурочка", "милашка", "кат", "мил", "наст", "даш",
-                         "маш", "анн", "вик", "лер", "полин", "юл")
 HANDLE_SUFFIX = re.compile(r"(?:^|_)[a-z]{1,6}\d{2,}[a-z]{0,3}$", re.I)
 HOMOGLYPHS = str.maketrans("аеорсхуктмн", "aeopcxyktmh")
 
@@ -407,37 +404,6 @@ def _current_telegram_participant(client: Any, entity: Any, participant: Any) ->
     return current
 
 
-def _search_nickname_members(client: Any, entity: Any, seen: set[int],
-                             inspect_user: Any, details: dict[str, Any]) -> None:
-    """Supplement the recent list with bounded, read-only nickname searches."""
-    from telethon import functions, types
-
-    for term in NICKNAME_SEARCH_TERMS:
-        try:
-            result = client(functions.channels.GetParticipantsRequest(
-                channel=entity, filter=types.ChannelParticipantsSearch(q=term),
-                offset=0, limit=200, hash=0,
-            ))
-            member_ids = set()
-            for participant in getattr(result, "participants", ()):
-                user_id = getattr(participant, "user_id", None)
-                if user_id is None:
-                    user_id = getattr(getattr(participant, "peer", None), "user_id", None)
-                if user_id is not None:
-                    member_ids.add(int(user_id))
-            for user in getattr(result, "users", ()):
-                user_id = int(getattr(user, "id", 0) or 0)
-                if user_id in member_ids and user_id not in seen:
-                    seen.add(user_id)
-                    details["search_count"] = int(details.get("search_count") or 0) + 1
-                    inspect_user(user)
-        except Exception as exc:
-            details["search_warning"] = f"Поиск ников прерван ({type(exc).__name__})."
-            break
-        finally:
-            time.sleep(1.0)
-
-
 def _scan_telegram(
     group_key: str, group_name: str, details: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -537,8 +503,6 @@ def _scan_telegram(
                 details["log_warning"] = f"Журнал вступлений недоступен ({type(exc).__name__})."
                 if type(exc).__name__ == "FloodWaitError":
                     details["rate_limited"] = True
-            if not details.get("rate_limited"):
-                _search_nickname_members(client, entity, seen, inspect_user, details)
         finally:
             if client.is_connected():
                 client.disconnect()
@@ -1269,11 +1233,10 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
             f"Кандидатов на проверку: {len(suspicious)}."
         )
         if platform == "Telegram":
-            summary_text += f"\nДополнительно проверено профилей: {profile_stats.get('checked', 0)}."
             if profile_stats.get("unavailable"):
-                summary_text += f" Недоступно: {profile_stats['unavailable']}."
+                summary_text += f"\nЧасть профилей недоступна для проверки: {profile_stats['unavailable']}."
             if profile_stats.get("deferred"):
-                summary_text += f" Ожидают проверки: {profile_stats['deferred']}."
+                summary_text += "\nЕсть ещё профили для проверки."
             if any(details.get(key) for key in ("list_warning", "log_warning", "search_warning")):
                 summary_text += "\n⚠️ Часть источников участников недоступна."
             try:
