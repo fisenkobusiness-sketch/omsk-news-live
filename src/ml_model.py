@@ -34,6 +34,11 @@ def _model_path(horizon, audience=None):
     return MODEL_PATH_1H if horizon == 1 else MODEL_PATH
 
 
+def _views_model_path(audience=None):
+    suffix = f"_{audience}" if audience else ""
+    return ROOT / "runtime" / f"views_model{suffix}_3h.json"
+
+
 def _features(row):
     members = json.loads(row["member_posts_json"] or "[]")
     posts = [m.get("post", m) if isinstance(m, dict) else {} for m in members]
@@ -172,6 +177,100 @@ def train(db_path: Path = DB_PATH, model_path: Path | None = None, horizon: int 
     return {"trained": True, "samples": len(rows), "model_path": str(model_path)}
 
 
+def evaluate_views(db_path: Path = DB_PATH, test_fraction: float = 0.2, audience: str | None = None):
+    """Chronologically evaluate the 3-hour views forecast against a training-median baseline."""
+    with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as db:
+        db.row_factory = sqlite3.Row
+        where_audience = " AND audience=?" if audience else ""
+        params = (audience,) if audience else ()
+        rows = db.execute(
+            f"""SELECT * FROM observations
+                WHERE completed_3h=1 AND views_at_3h IS NOT NULL{where_audience}
+                ORDER BY predicted_at,observation_id""",
+            params,
+        ).fetchall()
+
+    n = len(rows)
+    if n < 30:
+        return {"samples": n, "reason": "need_30_completed_samples"}
+
+    split = max(1, min(n - 1, int(n * (1.0 - test_fraction))))
+    train_rows, test_rows = rows[:split], rows[split:]
+    xs_train = [_features(row) for row in train_rows]
+    ys_train = [math.log1p(max(0.0, float(row["views_at_3h"]))) for row in train_rows]
+    coefficients = _fit(xs_train, ys_train)
+    xs_test = [_features(row) for row in test_rows]
+    ys_test = [math.log1p(max(0.0, float(row["views_at_3h"]))) for row in test_rows]
+    preds = [sum(c * x for c, x in zip(coefficients, row)) for row in xs_test]
+    median = sorted(ys_train)[len(ys_train) // 2]
+    mae_ml = sum(abs(y - p) for y, p in zip(ys_test, preds)) / len(ys_test)
+    mae_baseline = sum(abs(y - median) for y in ys_test) / len(ys_test)
+    correlation = _spearman(preds, ys_test)
+    return {
+        "target": "views_at_3h",
+        "audience": audience,
+        "train_samples": len(train_rows),
+        "test_samples": len(test_rows),
+        "test_first_timestamp": int(test_rows[0]["predicted_at"]),
+        "test_last_timestamp": int(test_rows[-1]["predicted_at"]),
+        "mae_log_views_ml": round(mae_ml, 6),
+        "mae_log_views_train_median": round(mae_baseline, 6),
+        "mae_improvement_percent": round(100 * (mae_baseline - mae_ml) / mae_baseline, 2) if mae_baseline else None,
+        "spearman_ml": round(correlation, 4) if correlation is not None else None,
+    }
+
+
+def train_views(db_path: Path = DB_PATH, model_path: Path | None = None, audience: str | None = None):
+    """Train a separate model for views_at_3h without changing engagement scores."""
+    model_path = model_path or _views_model_path(audience)
+    with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as db:
+        db.row_factory = sqlite3.Row
+        where_audience = " AND audience=?" if audience else ""
+        params = (audience,) if audience else ()
+        rows = db.execute(
+            f"""SELECT * FROM observations
+                WHERE completed_3h=1 AND views_at_3h IS NOT NULL{where_audience}
+                ORDER BY predicted_at,observation_id""",
+            params,
+        ).fetchall()
+
+    if len(rows) < 30:
+        return {"trained": False, "samples": len(rows), "reason": "need_30_completed_samples"}
+    try:
+        current = json.loads(model_path.read_text(encoding="utf-8"))
+        if (
+            current.get("target") == "views_at_3h"
+            and current.get("samples") == len(rows)
+            and current.get("audience") == audience
+            and current.get("features") == list(FEATURES)
+        ):
+            return {"trained": False, "samples": len(rows), "reason": "up_to_date"}
+    except (OSError, ValueError, TypeError):
+        pass
+
+    xs = [_features(row) for row in rows]
+    ys = [math.log1p(max(0.0, float(row["views_at_3h"]))) for row in rows]
+    coefficients = _fit(xs, ys)
+    sorted_y = sorted(ys)
+    views_scale = math.expm1(sorted_y[min(len(sorted_y) - 1, int(0.9 * len(sorted_y)))])
+    payload = {
+        "version": 1,
+        "model_type": "ridge_views_3h_v1",
+        "target": "views_at_3h",
+        "horizon_hours": 3,
+        "audience": audience,
+        "samples": len(rows),
+        "features": list(FEATURES),
+        "coefficients": coefficients,
+        "views_scale": max(views_scale, 1.0),
+    }
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = model_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(model_path)
+    return {"trained": True, "samples": len(rows), "model_path": str(model_path)}
+
+
 _MODEL_CACHE: dict[Path, tuple[tuple[int, int] | None, dict | None]] = {}
 
 
@@ -208,5 +307,19 @@ def predict(features: list[float], model_path: Path | None = None, horizon: int 
         coeff = model["coefficients"]
         value = math.expm1(sum(c * x for c, x in zip(coeff, [1.0] + features)))
         return max(0.0, value), int(model["samples"]), float(model.get("score_scale", 1.0))
+    except (ValueError, KeyError, TypeError):
+        return None, 0, 1.0
+
+
+def predict_views(features: list[float], model_path: Path | None = None, audience: str | None = None):
+    """Return expected 3-hour views, sample count, and the model's 90th-percentile scale."""
+    model_path = model_path or _views_model_path(audience)
+    model = _load_model(model_path)
+    try:
+        if model is None or model.get("target") != "views_at_3h" or model.get("features") != list(FEATURES):
+            return None, 0, 1.0
+        coeff = model["coefficients"]
+        value = math.expm1(sum(c * x for c, x in zip(coeff, [1.0] + features)))
+        return max(0.0, value), int(model["samples"]), float(model.get("views_scale", 1.0))
     except (ValueError, KeyError, TypeError):
         return None, 0, 1.0
