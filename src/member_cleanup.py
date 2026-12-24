@@ -1085,8 +1085,29 @@ def _deep_menu() -> dict[str, Any]:
             "reply_markup": {"inline_keyboard": [buttons[i:i + 2] for i in range(0, len(buttons), 2)]}}
 
 
+def _format_deep_progress(found: int, total: int | None) -> str:
+    def number(value: int) -> str:
+        return f"{value:,}".replace(",", " ")
+
+    def percent(value: int, denominator: int) -> str:
+        return f"{100 * value / denominator:.1f}".replace(".", ",")
+
+    if total is None:
+        return f"Найдено: {number(found)}.\nОстаток пока неизвестен."
+    if total == 0:
+        if found == 0:
+            return "Найдено: 0 из 0.\nОсталось найти: 0."
+        return f"Найдено: {number(found)}.\nЧисло подписчиков изменилось, остаток неизвестен."
+    if found > total:
+        return (f"Найдено: {number(found)}. По последнему счётчику подписчиков: {number(total)}.\n"
+                "Остаток неизвестен, состав группы мог измениться.")
+    remaining = total - found
+    return (f"Найдено: {number(found)} из {number(total)} ({percent(found, total)}%).\n"
+            f"Осталось найти: {number(remaining)} ({percent(remaining, total)}%).")
+
+
 def _deep_status_message(token: str, chat_id: str, group_key: str) -> None:
-    from deep_member_scan import export_path, scan_stats
+    from deep_member_scan import scan_stats
 
     stats = scan_stats(group_key)
     status = stats["status"]
@@ -1094,12 +1115,9 @@ def _deep_status_message(token: str, chat_id: str, group_key: str) -> None:
              "rate_limited": "пауза по ограничению Telegram", "completed": "поиск завершён",
              "limit": "достигнут предел запросов"}
     text = (f"🔍 {TELEGRAM_TARGETS[group_key]} · {names.get(status, status)}\n"
-            f"Найдено уникальных профилей: {stats['profiles']}. "
-            f"Запросов выполнено: {stats['done']}, в очереди: {stats['pending']}.")
-    if stats["profiles"] and status != "running":
-        text += "\nЛокальный JSON: runtime/deep_members/" + export_path(group_key).name
+            + _format_deep_progress(stats["profiles"], stats.get("member_total")))
     if stats["saturated"]:
-        text += f"\nЗапросов с неразрешённым лимитом: {stats['saturated']}."
+        text += "\nЧасть поисковых совпадений ограничена Telegram."
     if stats["next_allowed"] > int(time.time()):
         text += "\nПовторить после " + time.strftime("%H:%M:%S", time.localtime(stats["next_allowed"])) + "."
     rows = []

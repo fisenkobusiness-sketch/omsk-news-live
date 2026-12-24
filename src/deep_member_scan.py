@@ -27,7 +27,7 @@ def _connect() -> sqlite3.Connection:
     db.executescript("""
         CREATE TABLE IF NOT EXISTS jobs (
             group_key TEXT PRIMARY KEY, status TEXT NOT NULL,
-            next_allowed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
+            next_allowed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, member_total INTEGER
         );
         CREATE TABLE IF NOT EXISTS queries (
             id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL,
@@ -42,6 +42,14 @@ def _connect() -> sqlite3.Connection:
             PRIMARY KEY(group_key, user_id)
         );
     """)
+    # Existing installations may already have the older jobs table.
+    if "member_total" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+        try:
+            db.execute("ALTER TABLE jobs ADD COLUMN member_total INTEGER")
+            db.commit()
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc).lower():
+                raise
     return db
 
 
@@ -68,12 +76,13 @@ def _status(db: sqlite3.Connection, group_key: str, status: str, next_allowed: i
 
 
 def _stats(db: sqlite3.Connection, group_key: str) -> dict[str, Any]:
-    job = db.execute("SELECT status,next_allowed FROM jobs WHERE group_key=?", (group_key,)).fetchone()
+    job = db.execute("SELECT status,next_allowed,member_total FROM jobs WHERE group_key=?", (group_key,)).fetchone()
     counts = dict(db.execute(
         "SELECT state, COUNT(*) FROM queries WHERE group_key=? GROUP BY state", (group_key,)
     ).fetchall())
     profiles = db.execute("SELECT COUNT(*) FROM profiles WHERE group_key=?", (group_key,)).fetchone()[0]
     return {"status": job["status"] if job else "new", "next_allowed": job["next_allowed"] if job else 0,
+            "member_total": job["member_total"] if job else None,
             "profiles": profiles, "done": counts.get("done", 0) + counts.get("saturated", 0),
             "pending": counts.get("pending", 0), "saturated": counts.get("saturated", 0)}
 
@@ -175,6 +184,22 @@ def reset_scan(group_key: str) -> None:
         export_path(group_key).unlink(missing_ok=True)
 
 
+def _refresh_member_total(db: sqlite3.Connection, group_key: str, client: Any, entity: Any,
+                          functions: Any) -> None:
+    """Cache the latest available Telegram subscriber count without blocking status views."""
+    try:
+        full = client(functions.channels.GetFullChannelRequest(channel=entity)).full_chat
+        total = getattr(full, "participants_count", None)
+    except Exception as exc:
+        # Respect Telegram's flood limits instead of continuing with more requests.
+        if type(exc).__name__ == "FloodWaitError":
+            raise
+        return
+    if isinstance(total, int) and total >= 0:
+        db.execute("UPDATE jobs SET member_total=? WHERE group_key=?", (total, group_key))
+        db.commit()
+
+
 def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
              client_factory: Callable[[], Any], session_lock: Callable[[], Any]) -> dict[str, Any]:
     from telethon import functions, types
@@ -186,6 +211,7 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
             return stats
         _status(db, group_key, "running")
         done = stats["done"]
+        total_refreshed = False
         try:
             while not stop.is_set():
                 if done >= MAX_QUERIES:
@@ -202,6 +228,9 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
                         if not client.is_user_authorized():
                             raise RuntimeError("Пользовательская Telegram-сессия не авторизована.")
                         entity = client.get_entity(group_key)
+                        if not total_refreshed:
+                            _refresh_member_total(db, group_key, client, entity, functions)
+                            total_refreshed = True
                         for _ in range(REQUESTS_PER_SESSION):
                             if stop.is_set():
                                 break
