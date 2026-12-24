@@ -66,7 +66,7 @@ _BULK_DELETE_LOCK = threading.Lock()
 _REVIEW_PAGE_LOCK = threading.Lock()
 _DEEP_REVIEW_LOCK = threading.Lock()
 DEEP_REVIEW_BATCH = 20
-DEEP_REVIEW_VERSION = 2
+DEEP_REVIEW_VERSION = 3
 _DEEP_STOP = threading.Event()
 _DEEP_ACTIVE_GROUP: str | None = None
 _DEEP_PHASE: str | None = None
@@ -1477,7 +1477,7 @@ def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
 
 def _enrich_profile_candidates(
     found: list[dict[str, Any]], probes: list[dict[str, Any]] | None = None, *,
-    inspect_all_photos: bool = False, stop_event: Any = None,
+    stop_event: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     found = [dict(item) for item in found]
     probes = [dict(item) for item in (probes or [])]
@@ -1485,11 +1485,11 @@ def _enrich_profile_candidates(
         if item.get("reason_code") == "suspicious":
             item["reason_code"] = "nickname_review"
         item["target_nickname"] = _target_nickname(str(item.get("display_name") or ""))
-    probes = [item for item in probes if inspect_all_photos or
-              (item["target_nickname"] and item.get("photo_visible"))]
+    probes = [item for item in probes if item["target_nickname"]
+              and item.get("photo_visible") is not False]
     targets = sum(item.get("reason_code") in {"nickname_review", "profile_probe"}
-                  and (inspect_all_photos or item["target_nickname"])
-                  and item.get("photo_visible") is not False for item in found + probes)
+                  and item["target_nickname"] and item.get("photo_visible") is not False
+                  for item in found + probes)
     if not targets:
         return found, {"checked": 0, "unavailable": 0, "deferred": 0}
     try:
@@ -1498,7 +1498,7 @@ def _enrich_profile_candidates(
         from profile_evidence import enrich_candidates
 
         return enrich_candidates(found + probes, _new_telegram_client, telegram_user_session_lock,
-                                 inspect_all_photos=inspect_all_photos, stop_event=stop_event)
+                                 stop_event=stop_event)
     except Exception as exc:
         print(f"[Member cleanup] Проверка профилей недоступна: {type(exc).__name__}", flush=True)
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
@@ -1561,7 +1561,8 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
         names = sorted(
             (item for item in found
              if item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
-             and item.get("photo_visible") is not False),
+             and item.get("photo_visible") is not False
+             and _target_nickname(str(item.get("display_name") or ""))),
             key=lambda item: int(item["user_id"]),
         )
         signature = hashlib.sha256(json.dumps(
@@ -1618,9 +1619,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
         while offset < len(names) and not _DEEP_REVIEW_STOP.is_set():
             chunk = names[offset:offset + DEEP_REVIEW_BATCH]
             eligible = [item for item in chunk if still_pending(item, skip_notified=True)]
-            enriched, stats = _enrich_profile_candidates(
-                eligible, inspect_all_photos=True, stop_event=_DEEP_REVIEW_STOP,
-            )
+            enriched, stats = _enrich_profile_candidates(eligible, stop_event=_DEEP_REVIEW_STOP)
             matches = [item for item in enriched if item.get("reason_code") == "profile_evidence"]
             _, pending = _store_candidates(matches)
             cards = [item for item in pending if not item.get("notified_at")]

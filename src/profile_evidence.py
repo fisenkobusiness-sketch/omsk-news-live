@@ -109,7 +109,7 @@ class _Interrupted(Exception):
 def enrich_candidates(
     candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
     session_lock: Callable[[], Any], cache_path: Path = CACHE_FILE, *,
-    inspect_all_photos: bool = False, stop_event: Any = None,
+    stop_event: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Inspect accessible sources in bounded sessions. Never ban or fetch external URLs."""
     from telethon import functions, types
@@ -121,7 +121,7 @@ def enrich_candidates(
 
     def eligible(item: dict[str, Any]) -> bool:
         return (item.get("reason_code") in {"nickname_review", "profile_probe", "suspicious"}
-                and (inspect_all_photos or item.get("target_nickname"))
+                and item.get("target_nickname")
                 and item.get("photo_visible") is not False)
 
     targets = [item for item in candidates if eligible(item)]

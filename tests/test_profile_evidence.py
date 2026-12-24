@@ -37,7 +37,7 @@ def fake_telethon():
 
 def candidate(i, **kwargs):
     return {"user_id": i, "access_hash": i, "reason_code": "profile_probe",
-            "photo_visible": True, "target_nickname": False, **kwargs}
+            "photo_visible": True, "target_nickname": True, **kwargs}
 
 
 class ProfileEvidenceTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class ProfileEvidenceTests(unittest.TestCase):
         for name in ("Иван Иванов", "Елена Морозова", "Новости Омска"):
             self.assertFalse(cleanup._target_nickname(name), name)
 
-    def test_ordinary_names_channel_and_bio_skip_stories(self):
+    def test_matching_nicknames_channel_and_bio_skip_stories(self):
         client = Mock()
         client.is_user_authorized.return_value = True
         client.is_connected.return_value = True
@@ -86,10 +86,21 @@ class ProfileEvidenceTests(unittest.TestCase):
             path = Path(temp) / "cache.sqlite3"
             result, stats = evidence.enrich_candidates(
                 [candidate(1), candidate(2), candidate(3, photo_visible=False)],
-                lambda: client, nullcontext, path, inspect_all_photos=True)
+                lambda: client, nullcontext, path)
             self.assertEqual([x["user_id"] for x in result], [1, 2])
             self.assertEqual(stats["checked"], 2)
             self.assertEqual(calls, [("full", 1), ("full", 2), ("channel", 7)])
+
+    def test_ordinary_names_and_missing_photos_do_not_request_profiles(self):
+        client = Mock()
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}):
+            result, stats = evidence.enrich_candidates(
+                [candidate(1, target_nickname=False), candidate(2, photo_visible=False)],
+                lambda: client, nullcontext, Path(temp) / "cache.sqlite3")
+            self.assertEqual(result, [])
+            self.assertEqual(stats["checked"], 0)
+            client.assert_not_called()
+            client.connect.assert_not_called()
 
     def test_matches_become_review_cards_and_cache_avoids_repeating(self):
         client = Mock()
@@ -100,10 +111,10 @@ class ProfileEvidenceTests(unittest.TestCase):
              patch.object(evidence.time, "sleep"):
             path = Path(temp) / "cache.sqlite3"
             args = ([candidate(1)], lambda: client, nullcontext, path)
-            result, stats = evidence.enrich_candidates(*args, inspect_all_photos=True)
+            result, stats = evidence.enrich_candidates(*args)
             self.assertEqual([x["reason_code"] for x in result], ["profile_evidence"])
             self.assertEqual(stats["checked"], 1)
-            evidence.enrich_candidates(*args, inspect_all_photos=True)
+            evidence.enrich_candidates(*args)
             self.assertEqual(client.call_count, 1)
 
     def test_flood_wait_pauses_without_caching_unchecked_profiles(self):
@@ -117,7 +128,7 @@ class ProfileEvidenceTests(unittest.TestCase):
              patch.object(evidence.time, "sleep"):
             path = Path(temp) / "cache.sqlite3"
             _, stats = evidence.enrich_candidates(
-                [candidate(1), candidate(2)], lambda: client, nullcontext, path, inspect_all_photos=True)
+                [candidate(1), candidate(2)], lambda: client, nullcontext, path)
             self.assertEqual(stats["retry_after"], 90)
             self.assertEqual(stats["deferred"], 2)
             self.assertEqual(client.call_count, 1)
@@ -143,7 +154,7 @@ class ProfileEvidenceTests(unittest.TestCase):
              patch.object(evidence.time, "sleep"):
             _, stats = evidence.enrich_candidates(
                 [candidate(i) for i in range(1, 22)], lambda: client, lock,
-                Path(temp) / "cache.sqlite3", inspect_all_photos=True)
+                Path(temp) / "cache.sqlite3")
             self.assertEqual(stats["checked"], 21)
             self.assertEqual(len(sessions), 2)
             stop = threading.Event()
@@ -153,7 +164,7 @@ class ProfileEvidenceTests(unittest.TestCase):
             client.side_effect = stop_after_full
             _, stats = evidence.enrich_candidates(
                 [candidate(100), candidate(101)], lambda: client, lock,
-                Path(temp) / "other.sqlite3", inspect_all_photos=True, stop_event=stop)
+                Path(temp) / "other.sqlite3", stop_event=stop)
             self.assertEqual(stats["deferred"], 2)
             self.assertEqual(client.call_count, 22)
 
