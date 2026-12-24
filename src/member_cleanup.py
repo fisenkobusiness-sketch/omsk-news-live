@@ -147,20 +147,9 @@ def _record_coverage(group_key: str, details: dict[str, Any]) -> None:
 
 
 def _coverage_summary(details: dict[str, Any]) -> str:
-    total = details.get("total")
     listed = int(details.get("list_count") or 0)
     logged = int(details.get("log_count") or 0)
     lines = [f"Из списка Telegram: {listed}; дополнительно из журнала: {logged}."]
-    if isinstance(total, int):
-        lines.append(f"Подписчиков по данным Telegram: {total}.")
-        if listed < total:
-            lines.append("⚠️ Список неполный. Журнал не заменяет полный список.")
-        elif listed == total:
-            lines.append("Число записей списка совпало со счётчиком на момент проверки.")
-        else:
-            lines.append("⚠️ Счётчик изменился во время проверки.")
-    else:
-        lines.append("⚠️ Общее число подписчиков проверить не удалось.")
     for key in ("list_warning", "log_warning"):
         if details.get(key):
             lines.append("⚠️ " + str(details[key]))

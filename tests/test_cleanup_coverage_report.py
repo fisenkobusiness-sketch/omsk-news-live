@@ -10,20 +10,17 @@ import member_cleanup as cleanup
 
 
 class CoverageReportTests(unittest.TestCase):
-    def test_partial_list_is_not_reported_as_complete(self):
-        summary = cleanup._coverage_summary({"total": 65000, "list_count": 200, "log_count": 12})
-        self.assertIn("Из списка Telegram: 200", summary)
-        self.assertIn("из журнала: 12", summary)
-        self.assertIn("Список неполный", summary)
+    def test_summary_omits_subscriber_count_and_completeness(self):
+        for total in (None, 3, 65000):
+            summary = cleanup._coverage_summary({"total": total, "list_count": 200, "log_count": 12})
+            self.assertIn("Из списка Telegram: 200", summary)
+            self.assertIn("из журнала: 12", summary)
+            self.assertNotIn("Подписчиков", summary)
+            self.assertNotIn("неполный", summary)
+            self.assertNotIn("счётчик", summary)
 
-    def test_matching_count_is_described_as_snapshot(self):
-        summary = cleanup._coverage_summary({"total": 3, "list_count": 3, "log_count": 0})
-        self.assertIn("на момент проверки", summary)
-        self.assertNotIn("полностью", summary)
-
-    def test_warnings_and_unknown_count_are_visible(self):
+    def test_actual_read_errors_are_visible(self):
         summary = cleanup._coverage_summary({"list_count": 1, "list_warning": "Чтение прервано"})
-        self.assertIn("Общее число", summary)
         self.assertIn("Чтение прервано", summary)
 
     def test_local_report_contains_only_aggregate_fields(self):
