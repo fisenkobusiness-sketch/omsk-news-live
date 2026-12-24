@@ -222,42 +222,65 @@ def show_command(token: str, chat_id: str, command: str) -> None:
     send_menu(token, chat_id, menu)
 
 
-def handle_update(update: dict[str, Any], token: str, chat_id: str, owner_id: str) -> None:
+def allowed_chat(chat: dict[str, Any], sender_id: str, configured_chat_id: str) -> bool:
+    incoming = str(chat.get("id") or "")
+    return incoming == configured_chat_id or (
+        chat.get("type") == "private" and incoming == sender_id
+    )
+
+
+def handle_update(
+    update: dict[str, Any], token: str, chat_id: str, owner_id: str,
+    admin_ids: frozenset[str] | None = None,
+) -> None:
+    permitted = admin_ids if admin_ids is not None else frozenset({owner_id})
     callback = update.get("callback_query") or {}
     if callback:
         message = callback.get("message") or {}
-        incoming = str((message.get("chat") or {}).get("id") or "")
+        chat = message.get("chat") or {}
+        incoming = str(chat.get("id") or "")
         sender = str((callback.get("from") or {}).get("id") or "")
-        if incoming != chat_id or sender != owner_id:
-            answer_callback_query(token, callback.get("id"), "Доступно владельцу бота.", show_alert=True)
+        if sender not in permitted or not allowed_chat(chat, sender, chat_id):
+            answer_callback_query(token, callback.get("id"), "Нет доступа к проверкам.", show_alert=True)
             return
         data = str(callback.get("data") or "")
         if data.startswith("maint:cmd:"):
             command = data.removeprefix("maint:cmd:")
             if command in MENU_ACTIONS:
                 answer_callback_query(token, callback.get("id"), "Открываю проверку.")
-                show_command(token, chat_id, "/" + command)
+                show_command(token, incoming, "/" + command)
             else:
                 answer_callback_query(token, callback.get("id"), "Кнопка устарела.")
             return
-        allowed = {chat_id}
-        if handle_member_cleanup_callback(update, token, allowed, owner_id):
+        allowed = {incoming}
+        # The lower-level handlers also verify the acting user's ID.
+        if handle_member_cleanup_callback(update, token, allowed, sender):
             return
-        if handle_promo_selection_callback(update, token, allowed, owner_id):
+        if handle_promo_selection_callback(update, token, allowed, sender):
             return
-        if handle_promo_callback(update, token, allowed, owner_id):
+        if handle_promo_callback(update, token, allowed, sender):
             return
         answer_callback_query(token, callback.get("id"), "Кнопка устарела.")
         return
 
     message = update.get("message") or {}
-    incoming = str((message.get("chat") or {}).get("id") or "")
+    chat = message.get("chat") or {}
+    incoming = str(chat.get("id") or "")
     sender = str((message.get("from") or {}).get("id") or "")
-    if incoming != chat_id or sender != owner_id:
-        return
     text = str(message.get("text") or "").strip()
     command = text.split(maxsplit=1)[0].split("@", 1)[0] if text else ""
-    show_command(token, chat_id, command)
+    if sender == owner_id and chat.get("type") in {"group", "supergroup"} and incoming != chat_id and command == "/start":
+        send_message(
+            token, incoming,
+            f"ID этой группы: {incoming}\nДля подключения укажи его в maintenance_telegram_chat_id.txt и перезапусти комбайн.",
+        )
+        return
+    if sender not in permitted or not allowed_chat(chat, sender, chat_id):
+        # A new administrator can obtain their own ID for the owner to add.
+        if chat.get("type") == "private" and incoming == sender and sender and command == "/start":
+            send_message(token, incoming, f"Ваш Telegram ID: {sender}\nПопросите владельца добавить его в список доступа.")
+        return
+    show_command(token, incoming, command)
 
 
 def load_offset() -> int | None:
@@ -297,7 +320,7 @@ def main() -> int:
                 params["offset"] = offset
             updates = telegram_call("getUpdates", config.token, params=params).get("result", [])
             for update in updates:
-                handle_update(update, config.token, config.chat_id, config.owner_id)
+                handle_update(update, config.token, config.chat_id, config.owner_id, config.admin_ids)
                 offset = int(update["update_id"]) + 1
                 save_offset(offset)
         except KeyboardInterrupt:

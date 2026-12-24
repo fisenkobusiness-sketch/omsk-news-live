@@ -29,6 +29,21 @@ class MaintenanceConfigTests(unittest.TestCase):
             self.assertEqual((result.chat_id, result.owner_id), ("123", "123"))
             self.assertNotIn("test", repr(result))
 
+    def test_admin_ids_include_owner_and_accept_separators(self):
+        settings = {
+            "MAINTENANCE_TELEGRAM_BOT_TOKEN": "test", "TELEGRAM_CHAT_ID": "123",
+            "MAINTENANCE_TELEGRAM_ADMIN_IDS": "456, 789\n456 # duplicate",
+        }
+        with self.settings(settings):
+            result = config.load_maintenance_config()
+            self.assertEqual(result.admin_ids, frozenset({"123", "456", "789"}))
+
+    def test_invalid_admin_ids_fail_closed(self):
+        with self.assertRaises(ValueError):
+            config.parse_admin_ids("456, @somebody", "123")
+        with self.assertRaises(ValueError):
+            config.parse_admin_ids("-456", "123")
+
     def test_group_requires_explicit_owner(self):
         settings = {"MAINTENANCE_TELEGRAM_BOT_TOKEN": "test", "MAINTENANCE_TELEGRAM_CHAT_ID": "-100123"}
         with self.settings(settings):
@@ -88,6 +103,44 @@ class MaintenanceRoutingTests(unittest.TestCase):
         with patch.object(bot, "handle_promo_callback") as delete, patch.object(bot, "answer_callback_query"):
             bot.handle_update(update, "token", "-100123", "123")
             delete.assert_not_called()
+
+    def test_allowlisted_admin_can_use_configured_group_and_private_chat(self):
+        admins = frozenset({"123", "456"})
+        private = {"message": {"text": "/start", "chat": {"id": 456, "type": "private"}, "from": {"id": 456}}}
+        with patch.object(bot, "show_command") as show:
+            bot.handle_update(self.message("/clean", sender=456), "token", "-100123", "123", admins)
+            bot.handle_update(private, "token", "-100123", "123", admins)
+            self.assertEqual(show.call_args_list[0].args, ("token", "-100123", "/clean"))
+            self.assertEqual(show.call_args_list[1].args, ("token", "456", "/start"))
+
+    def test_allowlisted_admin_cannot_use_another_group(self):
+        with patch.object(bot, "show_command") as show:
+            bot.handle_update(self.message("/clean", sender=456, chat=-100999),
+                              "token", "-100123", "123", frozenset({"123", "456"}))
+            show.assert_not_called()
+
+    def test_owner_can_discover_group_id_without_granting_access(self):
+        update = {"message": {"text": "/start", "chat": {"id": -100999, "type": "supergroup"}, "from": {"id": 123}}}
+        with patch.object(bot, "send_message") as send, patch.object(bot, "show_command") as show:
+            bot.handle_update(update, "token", "123", "123")
+            self.assertIn("-100999", send.call_args.args[2])
+            show.assert_not_called()
+
+    def test_unknown_user_can_get_only_their_own_id_in_private(self):
+        update = {"message": {"text": "/start", "chat": {"id": 456, "type": "private"}, "from": {"id": 456}}}
+        with patch.object(bot, "send_message") as send, patch.object(bot, "show_command") as show:
+            bot.handle_update(update, "token", "-100123", "123")
+            self.assertIn("456", send.call_args.args[2])
+            show.assert_not_called()
+
+    def test_allowlisted_callback_passes_acting_admin_id(self):
+        update = {"callback_query": {"id": "q", "data": "pa:d:key", "from": {"id": 456},
+                  "message": {"chat": {"id": -100123}}}}
+        with patch.object(bot, "handle_member_cleanup_callback", return_value=False), \
+             patch.object(bot, "handle_promo_selection_callback", return_value=False), \
+             patch.object(bot, "handle_promo_callback", return_value=True) as action:
+            bot.handle_update(update, "token", "-100123", "123", frozenset({"123", "456"}))
+            action.assert_called_once_with(update, "token", {"-100123"}, "456")
 
     def test_news_bot_redirects_old_commands(self):
         with patch.object(news, "send_message") as send:

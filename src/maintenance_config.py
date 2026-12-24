@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,6 +21,16 @@ class MaintenanceConfig:
     token: str = field(repr=False)
     chat_id: str
     owner_id: str
+    admin_ids: frozenset[str]
+
+
+def parse_admin_ids(value: str, owner_id: str) -> frozenset[str]:
+    """Accept comma-, space- or newline-separated Telegram user IDs."""
+    cleaned = "\n".join(line.split("#", 1)[0] for line in value.splitlines())
+    entries = [part for part in re.split(r"[,;\s]+", cleaned.strip()) if part]
+    if any(not part.isascii() or not part.isdigit() or int(part) <= 0 for part in entries):
+        raise ValueError("ID администраторов должны быть положительными числами.")
+    return frozenset({owner_id, *(str(int(part)) for part in entries)})
 
 
 def load_maintenance_config() -> MaintenanceConfig | None:
@@ -41,4 +52,9 @@ def load_maintenance_config() -> MaintenanceConfig | None:
         raise ValueError("Укажи ID чата и владельца бота проверок в .secrets.") from None
     if chat_number == 0 or owner_number <= 0:
         raise ValueError("ID чата должен быть ненулевым, ID владельца — положительным.")
-    return MaintenanceConfig(token=token, chat_id=str(chat_number), owner_id=str(owner_number))
+    owner_id = str(owner_number)
+    admin_ids = parse_admin_ids(
+        read_setting("maintenance_telegram_admin_ids.txt", "MAINTENANCE_TELEGRAM_ADMIN_IDS"),
+        owner_id,
+    )
+    return MaintenanceConfig(token=token, chat_id=str(chat_number), owner_id=owner_id, admin_ids=admin_ids)
