@@ -18,6 +18,19 @@ class ParticipantBanned:
         self.left = left
 
 
+class ParticipantAdmin:
+    pass
+
+
+class ParticipantCreator:
+    pass
+
+
+class BannedRights:
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)
+
+
 class InputPeerUser:
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
@@ -35,8 +48,15 @@ class RemovalTests(unittest.TestCase):
         lock = ModuleType("telegram_session_lock")
         lock.telegram_user_session_lock = nullcontext
         telethon = ModuleType("telethon")
-        telethon.functions = SimpleNamespace(channels=SimpleNamespace(GetParticipantRequest=lambda **kw: kw))
-        telethon.types = SimpleNamespace(ChannelParticipantLeft=ParticipantLeft, ChannelParticipantBanned=ParticipantBanned)
+        telethon.functions = SimpleNamespace(channels=SimpleNamespace(
+            GetParticipantRequest=lambda **kw: ("get", kw),
+            EditBannedRequest=lambda **kw: ("ban", kw),
+        ))
+        telethon.types = SimpleNamespace(
+            ChannelParticipantLeft=ParticipantLeft, ChannelParticipantBanned=ParticipantBanned,
+            ChannelParticipantAdmin=ParticipantAdmin, ChannelParticipantCreator=ParticipantCreator,
+            ChatBannedRights=BannedRights,
+        )
         tl_types = ModuleType("telethon.tl.types")
         tl_types.InputPeerUser = InputPeerUser
         modules = {"external_sources": external, "telegram_session_lock": lock,
@@ -50,12 +70,20 @@ class RemovalTests(unittest.TestCase):
 
     def test_member_is_checked_before_removal(self):
         client = self.run_removal(object())
-        client.assert_called_once()
-        client.kick_participant.assert_called_once()
+        self.assertEqual(client.call_count, 2)
+        request = client.call_args.args[0]
+        self.assertEqual(request[0], "ban")
+        self.assertTrue(request[1]["banned_rights"].view_messages)
+        self.assertEqual(request[1]["banned_rights"].until_date, 0)
+        client.kick_participant.assert_not_called()
 
     def test_left_member_is_not_removed(self):
         with self.assertRaisesRegex(RuntimeError, "уже не состоит"):
             self.run_removal(ParticipantLeft())
+
+    def test_admin_is_not_banned(self):
+        with self.assertRaisesRegex(RuntimeError, "администратора"):
+            self.run_removal(ParticipantAdmin())
 
     def test_banned_and_left_member_is_not_removed(self):
         with self.assertRaisesRegex(RuntimeError, "уже не состоит"):
@@ -67,7 +95,7 @@ class CandidateButtonTests(unittest.TestCase):
         with patch.object(cleanup, "_bot_message", return_value={"message_id": 1}) as send:
             cleanup._candidate_message("token", "chat", {"button_key": "abc"})
         buttons = send.call_args.args[3]["inline_keyboard"][0]
-        self.assertEqual(buttons[0], {"text": "🗑 Удалить", "callback_data": "mc:d:abc"})
+        self.assertEqual(buttons[0], {"text": "🚫 Забанить", "callback_data": "mc:b:abc"})
         self.assertEqual(buttons[1], {"text": "✅ Оставить", "callback_data": "mc:i:abc"})
 
 

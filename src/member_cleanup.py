@@ -589,8 +589,8 @@ def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> i
     keyboard = {
         "inline_keyboard": [[
             {
-                "text": "🗑 Удалить",
-                "callback_data": f"mc:d:{candidate['button_key']}",
+                "text": "🚫 Забанить",
+                "callback_data": f"mc:b:{candidate['button_key']}",
             },
             {
                 "text": "✅ Оставить",
@@ -708,8 +708,8 @@ def _edit_deleted_batch_summary(
         {
             "inline_keyboard": [[
                 {
-                    "text": f"Повторить для оставшихся ({remaining})",
-                    "callback_data": f"mc:a:{batch_key}",
+                    "text": f"🚫 Повторить бан для оставшихся ({remaining})",
+                    "callback_data": f"mc:ba:{batch_key}",
                 }
             ]]
         }
@@ -756,6 +756,7 @@ def start_deleted_batch(token: str, chat_id: str, batch_key: str) -> bool:
                 or candidate.get("status") != "pending"
                 or candidate.get("reason_code") != "deleted"
                 or candidate.get("platform") != batch.get("platform")
+                or candidate.get("group_key") != batch.get("group_key")
             ):
                 continue
             candidates.append(dict(candidate))
@@ -859,7 +860,7 @@ def _process_deleted_batch(
                                 if access_hash is None
                                 else InputPeerUser(user_id=user_id, access_hash=int(access_hash))
                             )
-                            client.kick_participant(entity, participant)
+                            _ban_telegram_participant(client, entity, participant)
                             _set_candidate_cleanup_status(str(candidate["key"]), "removed")
                             removed_now += 1
                         except Exception as exc:
@@ -900,7 +901,7 @@ def _process_deleted_batch(
     if remaining:
         result_text = (
             f"{batch.get('summary_text') or 'Проверка завершена.'}\n\n"
-            f"Удалено: {removed_total} из {total}. Не удалось удалить оставшиеся: "
+            f"Заблокировано: {removed_total} из {total}. Не удалось обработать оставшиеся: "
             f"{len(remaining)}. Причина: {failure[:450]}"
         )
         _edit_deleted_batch_summary(
@@ -914,7 +915,7 @@ def _process_deleted_batch(
     else:
         result_text = (
             f"{batch.get('summary_text') or 'Проверка завершена.'}\n\n"
-            f"✅ Удаление завершено: {removed_total} аккаунтов."
+            f"🚫 Заблокировано аккаунтов: {removed_total}."
         )
         _edit_deleted_batch_summary(token, chat_id, message_id, result_text)
 
@@ -955,8 +956,8 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
             reply_markup = {
                 "inline_keyboard": [[
                     {
-                        "text": f"Удалить все удалённые ({len(deleted)})",
-                        "callback_data": f"mc:a:{batch_key}",
+                        "text": f"🚫 Забанить удалённые ({len(deleted)})",
+                        "callback_data": f"mc:ba:{batch_key}",
                     }
                 ]]
             }
@@ -1034,6 +1035,31 @@ def _answer_callback(token: str, callback_id: Any, text: str, show_alert: bool =
         print(f"[Member cleanup] Не удалось подтвердить кнопку: {exc}", flush=True)
 
 
+def _ban_telegram_participant(client: Any, entity: Any, participant: Any) -> None:
+    """Permanently ban a current member after an explicit moderator action."""
+    from telethon import functions, types
+
+    try:
+        current = client(functions.channels.GetParticipantRequest(
+            channel=entity, participant=participant,
+        )).participant
+    except Exception as exc:
+        if type(exc).__name__ == "UserNotParticipantError":
+            raise RuntimeError("Аккаунт уже не состоит в сообществе.") from exc
+        raise
+    if isinstance(current, types.ChannelParticipantLeft) or (
+        isinstance(current, types.ChannelParticipantBanned) and current.left
+    ):
+        raise RuntimeError("Аккаунт уже не состоит в сообществе.")
+    if isinstance(current, (types.ChannelParticipantAdmin, types.ChannelParticipantCreator)):
+        raise RuntimeError("Блокировка администратора или владельца через этот модуль запрещена.")
+    client(functions.channels.EditBannedRequest(
+        channel=entity,
+        participant=participant,
+        banned_rights=types.ChatBannedRights(until_date=0, view_messages=True),
+    ))
+
+
 def _remove_candidate(candidate: dict[str, Any]) -> None:
     platform = str(candidate.get("platform") or "")
     if platform == "VK":
@@ -1043,7 +1069,6 @@ def _remove_candidate(candidate: dict[str, Any]) -> None:
         try:
             from external_sources import _new_telegram_client
             from telegram_session_lock import telegram_user_session_lock
-            from telethon import functions, types
             from telethon.tl.types import InputPeerUser
         except Exception as exc:
             raise RuntimeError(f"Не удалось загрузить Telegram-сессию: {exc}") from exc
@@ -1062,21 +1087,7 @@ def _remove_candidate(candidate: dict[str, Any]) -> None:
                     if access_hash is None
                     else InputPeerUser(user_id=user_id, access_hash=int(access_hash))
                 )
-                try:
-                    current = client(functions.channels.GetParticipantRequest(
-                        channel=entity, participant=participant,
-                    )).participant
-                except Exception as exc:
-                    if type(exc).__name__ == "UserNotParticipantError":
-                        raise RuntimeError("Аккаунт уже не состоит в сообществе.") from exc
-                    raise
-                if isinstance(current, types.ChannelParticipantLeft) or (
-                    isinstance(current, types.ChannelParticipantBanned) and current.left
-                ):
-                    raise RuntimeError("Аккаунт уже не состоит в сообществе.")
-                # Telethon kick removes the participant without keeping a ban,
-                # so the account can rejoin later if the removal was mistaken.
-                client.kick_participant(entity, participant)
+                _ban_telegram_participant(client, entity, participant)
             finally:
                 if client.is_connected():
                     client.disconnect()
@@ -1124,7 +1135,7 @@ def _finish_action(
             _save_state(state)
     if chat_id and message_id:
         result_label = (
-            "✅ Участник удалён из сообщества."
+            "🚫 Участник заблокирован в сообществе."
             if action == "delete"
             else "⏭ Исключён из следующих проверок."
         )
@@ -1180,14 +1191,18 @@ def handle_member_cleanup_callback(
         start_member_cleanup_scan(token, chat_id, platform, group_key)
         return True
 
-    if len(parts) == 3 and parts[1] == "a":
+    if len(parts) == 3 and parts[1] in {"a", "d"}:
+        _answer_callback(token, callback_id, "Старая кнопка удаления. Запусти /clean заново для блокировки.", True)
+        return True
+
+    if len(parts) == 3 and parts[1] == "ba":
         batch_key = parts[2]
-        _answer_callback(token, callback_id, "Удаляю только подтверждённые удалённые аккаунты…")
+        _answer_callback(token, callback_id, "Блокирую подтверждённые удалённые аккаунты…")
         start_deleted_batch(token, chat_id, batch_key)
         return True
 
-    if len(parts) == 3 and parts[1] in {"d", "i"}:
-        action = "delete" if parts[1] == "d" else "exclude"
+    if len(parts) == 3 and parts[1] in {"b", "i"}:
+        action = "delete" if parts[1] == "b" else "exclude"
         button_key = parts[2]
         with _STATE_LOCK:
             state = _load_state()
@@ -1227,7 +1242,7 @@ def handle_member_cleanup_callback(
                 print(f"[Member cleanup] Не удалось обновить карточку: {exc}", flush=True)
             _answer_callback(token, callback_id, "Исключил из следующих проверок.")
             return True
-        _answer_callback(token, callback_id, "Удаляю участника…")
+        _answer_callback(token, callback_id, "Блокирую участника…")
 
         def worker() -> None:
             _finish_action(token, callback, candidate, action)
