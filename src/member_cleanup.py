@@ -361,6 +361,28 @@ def _recent_telegram_members(client: Any, entity: Any) -> dict[int, Any]:
             if joined and user is not None}
 
 
+class _MemberAbsentError(RuntimeError):
+    """Telegram confirmed that the account is no longer a member."""
+
+
+def _current_telegram_participant(client: Any, entity: Any, participant: Any) -> Any:
+    from telethon import functions, types
+
+    try:
+        current = client(functions.channels.GetParticipantRequest(
+            channel=entity, participant=participant,
+        )).participant
+    except Exception as exc:
+        if type(exc).__name__ == "UserNotParticipantError":
+            return None
+        raise
+    if isinstance(current, types.ChannelParticipantLeft) or (
+        isinstance(current, types.ChannelParticipantBanned) and current.left
+    ):
+        return None
+    return current
+
+
 def _scan_telegram(
     group_key: str, group_name: str, details: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -430,22 +452,20 @@ def _scan_telegram(
                     if user_id in seen:
                         continue
                     classification = _telegram_reason(user)
-                    if classification and classification[0] != "nickname_review":
-                        # Verify stronger candidates before displaying them.
+                    if classification:
+                        # The admin log is historical. Check even weak nickname
+                        # matches before showing a card for a current member.
                         try:
-                            result = client(functions.channels.GetParticipantRequest(
-                                channel=entity, participant=user,
-                            ))
-                            participant = result.participant
-                            if isinstance(participant, types.ChannelParticipantLeft):
-                                continue
-                            if isinstance(participant, types.ChannelParticipantBanned) and participant.left:
+                            if _current_telegram_participant(client, entity, user) is None:
+                                _mark_candidate_absent(_candidate_key("Telegram", group_key, user_id))
                                 continue
                         except Exception as exc:
-                            if type(exc).__name__ == "UserNotParticipantError":
-                                continue
                             details["log_warning"] = "Не удалось подтвердить часть участников журнала."
+                            if type(exc).__name__ == "FloodWaitError":
+                                break
                             continue
+                        finally:
+                            time.sleep(0.5)
                     seen.add(user_id)
                     details["log_count"] += 1
                     inspect_user(user)
@@ -688,13 +708,23 @@ def _bind_deleted_batch_message(batch_key: str, message_id: int) -> None:
             _save_state(state)
 
 
+def _mark_candidate_absent(candidate_key: str) -> None:
+    with _STATE_LOCK:
+        state = _load_state()
+        candidate = state.get("candidates", {}).get(candidate_key)
+        if isinstance(candidate, dict) and candidate.get("status") == "pending":
+            candidate["status"] = "absent"
+            candidate["handled_at"] = int(time.time())
+            _save_state(state)
+
+
 def _set_candidate_cleanup_status(candidate_key: str, status: str) -> None:
     with _STATE_LOCK:
         state = _load_state()
         candidate = state.get("candidates", {}).get(candidate_key)
         if isinstance(candidate, dict):
             candidate["status"] = status
-            if status in {"removed", "excluded"}:
+            if status in {"removed", "excluded", "absent"}:
                 candidate["handled_at"] = int(time.time())
             _save_state(state)
 
@@ -839,6 +869,7 @@ def _process_deleted_batch(
     chat_id = str(batch.get("chat_id") or "")
     message_id = int(batch.get("summary_message_id") or 0)
     removed_now = 0
+    absent_now = 0
     failed_index: int | None = None
     failure = ""
 
@@ -869,6 +900,10 @@ def _process_deleted_batch(
                             _ban_telegram_participant(client, entity, participant)
                             _set_candidate_cleanup_status(str(candidate["key"]), "removed")
                             removed_now += 1
+                        except _MemberAbsentError:
+                            _set_candidate_cleanup_status(str(candidate["key"]), "absent")
+                            absent_now += 1
+                            continue
                         except Exception as exc:
                             failed_index = index
                             failure = str(exc)
@@ -896,6 +931,7 @@ def _process_deleted_batch(
         saved_batch = state.get("batches", {}).get(batch_key)
         if isinstance(saved_batch, dict):
             saved_batch["removed"] = int(saved_batch.get("removed") or 0) + removed_now
+            saved_batch["absent"] = int(saved_batch.get("absent") or 0) + absent_now
             saved_batch["candidate_keys"] = [str(item["key"]) for item in remaining]
             saved_batch["status"] = "pending" if remaining else "completed"
             saved_batch["finished_at"] = int(time.time())
@@ -904,6 +940,7 @@ def _process_deleted_batch(
 
     total = int(batch.get("total") or len(candidates))
     removed_total = int(batch.get("removed") or removed_now)
+    absent_total = int(batch.get("absent") or absent_now)
     if remaining:
         result_text = (
             f"{batch.get('summary_text') or 'Проверка завершена.'}\n\n"
@@ -921,7 +958,7 @@ def _process_deleted_batch(
     else:
         result_text = (
             f"{batch.get('summary_text') or 'Проверка завершена.'}\n\n"
-            f"🚫 Заблокировано аккаунтов: {removed_total}."
+            f"🚫 Заблокировано аккаунтов: {removed_total}. Уже отсутствовали: {absent_total}."
         )
         _edit_deleted_batch_summary(token, chat_id, message_id, result_text)
 
@@ -1200,18 +1237,9 @@ def _ban_telegram_participant(client: Any, entity: Any, participant: Any) -> Non
     """Permanently ban a current member after an explicit moderator action."""
     from telethon import functions, types
 
-    try:
-        current = client(functions.channels.GetParticipantRequest(
-            channel=entity, participant=participant,
-        )).participant
-    except Exception as exc:
-        if type(exc).__name__ == "UserNotParticipantError":
-            raise RuntimeError("Аккаунт уже не состоит в сообществе.") from exc
-        raise
-    if isinstance(current, types.ChannelParticipantLeft) or (
-        isinstance(current, types.ChannelParticipantBanned) and current.left
-    ):
-        raise RuntimeError("Аккаунт уже не состоит в сообществе.")
+    current = _current_telegram_participant(client, entity, participant)
+    if current is None:
+        raise _MemberAbsentError("Аккаунт уже не состоит в сообществе.")
     if isinstance(current, (types.ChannelParticipantAdmin, types.ChannelParticipantCreator)):
         raise RuntimeError("Блокировка администратора или владельца через этот модуль запрещена.")
     client(functions.channels.EditBannedRequest(
@@ -1270,6 +1298,18 @@ def _finish_action(
     try:
         if action == "delete":
             _remove_candidate(candidate)
+    except _MemberAbsentError:
+        _set_candidate_cleanup_status(str(candidate["key"]), "absent")
+        if chat_id and message_id:
+            try:
+                _bot_call(token, "editMessageText", {
+                    "chat_id": chat_id, "message_id": message_id,
+                    "text": ((message.get("text") or "") + "\n\n✅ Аккаунт уже не состоит в сообществе.")[:3900],
+                    "disable_web_page_preview": True, "reply_markup": {"inline_keyboard": []},
+                })
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось обновить карточку: {exc}", flush=True)
+        return
     except Exception as exc:
         with _STATE_LOCK:
             state = _load_state()
