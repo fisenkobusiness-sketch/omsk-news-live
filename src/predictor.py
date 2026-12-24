@@ -33,6 +33,7 @@ OUTPUT = "runtime/predictor_queue.json"
 from editorial_rules import is_excluded_topic, is_pet_adoption_request, is_promotional, is_low_priority_lifestyle, clean_legacy_metadata, topic_text, sports_match_relation
 from analysis import similar as content_similar
 from editorial_quality import calculate_editorial_quality
+from editorial_audience import classify_editorial_audience
 
 def clamp(x, a=0, b=100):
     return max(a, min(b, x))
@@ -295,11 +296,16 @@ def predict(t):
         # Shadow mode: collect model predictions for evaluation without changing
         # editorial decisions until the holdout results are stable by audience.
 
-    audience_quality_score = max(
-        (value["priority_score"] for value in audience_predictions.values()
-         if value["priority_score"] is not None),
-        default=None,
-    )
+    editorial_audience = classify_editorial_audience(t, audience_predictions)
+    selected_audience = editorial_audience["audience"]
+    if selected_audience in ("golos", "zhest"):
+        audience_quality_score = audience_predictions[selected_audience]["priority_score"]
+    else:
+        audience_quality_score = max(
+            (value["priority_score"] for value in audience_predictions.values()
+             if value["priority_score"] is not None),
+            default=None,
+        )
     quality_assessment = calculate_editorial_quality(
         audience_quality_score, score, event_impact
     )
@@ -330,6 +336,7 @@ def predict(t):
         "predicted_engagement_1h": round(predicted_engagement_1h, 6) if predicted_engagement_1h is not None else None,
         "predicted_engagement_3h": round(predicted_engagement_3h, 6) if predicted_engagement_3h is not None else None,
         "audience_model_predictions": audience_predictions,
+        "editorial_audience": editorial_audience,
         "views_forecast_mode": (
             "ranking"
             if any(model.get("views_model_active") for model in audience_predictions.values())

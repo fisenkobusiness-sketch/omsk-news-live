@@ -42,7 +42,8 @@ from live_monitor import get_github_token, github_request  # noqa: E402
 from editorial_rules import is_excluded_topic, is_promotional, sports_match_relation  # noqa: E402
 from analysis import similar as content_similar  # noqa: E402
 from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
-from editorial_quality import calculate_editorial_quality  # noqa: E402
+from editorial_quality import calculate_editorial_quality
+from editorial_audience import classify_editorial_audience  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
 from promo_audit import (  # noqa: E402
     bind_batch_message,
@@ -207,16 +208,18 @@ def audience_model_scores(topic: dict[str, Any]) -> dict[str, float]:
 
 
 def audience_label(topic: dict[str, Any]) -> str:
-    labels = {"golos": "Голос Омска", "zhest": "Жесть Омска"}
-    scores = audience_model_scores(topic)
-    if not scores:
-        return "Аудиторию выбери по ситуации"
-    if len(scores) == 1:
-        return labels[next(iter(scores))]
-    names = list(scores)
-    if abs(scores[names[0]] - scores[names[1]]) < 0.05:
-        return "Подходит обоим пабликам"
-    return labels[max(scores, key=scores.get)]
+    labels = {
+        "golos": "Голос Омска",
+        "zhest": "Жесть Омска",
+        "both": "Подходит обоим пабликам",
+    }
+    prediction = topic.get("prediction") or {}
+    profile = prediction.get("editorial_audience")
+    if not isinstance(profile, dict):
+        profile = classify_editorial_audience(
+            topic, prediction.get("audience_model_predictions") or {}
+        )
+    return labels.get(profile.get("audience"), "Аудиторию выбери по ситуации")
 
 
 def topic_keys(topic: dict[str, Any]) -> tuple[str, set[str]]:
@@ -306,12 +309,18 @@ def is_actionable(topic: Any) -> bool:
         and not is_excluded_topic(topic)
         and not is_promotional(topic)
         and bool(audience_model_scores(topic))
+        and audience_label(topic) in ("Голос Омска", "Жесть Омска", "Подходит обоим пабликам")
         and has_source_link(topic)
     )
 
 
 def audience_model_score(topic: dict[str, Any]) -> float | None:
     scores = audience_model_scores(topic)
+    label = audience_label(topic)
+    if label == "Голос Омска":
+        return scores.get("golos")
+    if label == "Жесть Омска":
+        return scores.get("zhest")
     return max(scores.values()) if scores else None
 
 
@@ -341,9 +350,22 @@ def candidate_rank_score(topic: dict[str, Any]) -> float:
     """Blend the validated views forecast into ordering, leaving eligibility unchanged."""
     editorial_score = editorial_quality(topic)["score"]
     views_score = audience_views_rank_score(topic)
-    if views_score is None:
-        return editorial_score
-    return 0.8 * editorial_score + 0.2 * views_score
+    base = editorial_score if views_score is None else 0.8 * editorial_score + 0.2 * views_score
+    prediction = topic.get("prediction") or {}
+    profile = prediction.get("editorial_audience")
+    if not isinstance(profile, dict):
+        profile = classify_editorial_audience(
+            topic, prediction.get("audience_model_predictions") or {}
+        )
+    audience = profile.get("audience")
+    fit_scores = profile.get("fit_scores") or {}
+    if audience in ("golos", "zhest"):
+        fit = fit_scores.get(audience)
+    elif audience == "both":
+        fit = min((fit_scores.get(key, 0) for key in ("golos", "zhest")), default=0)
+    else:
+        fit = None
+    return base if not isinstance(fit, (int, float)) else 0.9 * base + 0.1 * fit
 
 
 def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
