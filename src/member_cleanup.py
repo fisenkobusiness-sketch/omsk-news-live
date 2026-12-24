@@ -59,6 +59,8 @@ _STATE_LOCK = threading.RLock()
 _SCAN_LOCK = threading.Lock()
 _BULK_DELETE_LOCK = threading.Lock()
 _REVIEW_PAGE_LOCK = threading.Lock()
+_DEEP_STOP = threading.Event()
+_DEEP_ACTIVE_GROUP: str | None = None
 
 
 def _secret(filename: str, env_name: str) -> str:
@@ -549,6 +551,7 @@ def member_cleanup_menu() -> dict[str, Any]:
             }
         )
     rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
+    rows.append([{"text": "🔍 Глубокая проверка", "callback_data": "mc:deep"}])
     return {
         "text": (
             "Выбери одно Telegram-сообщество. Проверю удалённые аккаунты, явные слова "
@@ -995,6 +998,104 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
         _REVIEW_PAGE_LOCK.release()
 
 
+def _deep_menu() -> dict[str, Any]:
+    buttons = [{"text": label, "callback_data": f"mc:di:{key}"}
+               for key, label in TELEGRAM_TARGETS.items()]
+    return {"text": "Выбери канал для глубокой проверки. Поиск идёт по именам через Telegram API.",
+            "reply_markup": {"inline_keyboard": [buttons[i:i + 2] for i in range(0, len(buttons), 2)]}}
+
+
+def _deep_status_message(token: str, chat_id: str, group_key: str) -> None:
+    from deep_member_scan import export_path, scan_stats
+
+    stats = scan_stats(group_key)
+    status = stats["status"]
+    names = {"new": "ещё не запускалась", "running": "выполняется", "paused": "на паузе",
+             "rate_limited": "пауза по ограничению Telegram", "completed": "поиск завершён",
+             "limit": "достигнут предел запросов"}
+    text = (f"🔍 {TELEGRAM_TARGETS[group_key]} · {names.get(status, status)}\n"
+            f"Найдено уникальных профилей: {stats['profiles']}. "
+            f"Запросов выполнено: {stats['done']}, в очереди: {stats['pending']}.")
+    if stats["profiles"] and status != "running":
+        text += "\nЛокальный JSON: runtime/deep_members/" + export_path(group_key).name
+    if stats["saturated"]:
+        text += f"\nЗапросов с неразрешённым лимитом: {stats['saturated']}."
+    if stats["next_allowed"] > int(time.time()):
+        text += "\nПовторить после " + time.strftime("%H:%M:%S", time.localtime(stats["next_allowed"])) + "."
+    rows = []
+    if _DEEP_ACTIVE_GROUP == group_key:
+        rows.append([{"text": "⏸ Остановить", "callback_data": f"mc:dp:{group_key}"}])
+    else:
+        if status in {"new", "paused", "rate_limited", "running"}:
+            rows.append([{"text": "▶️ Запустить / продолжить", "callback_data": f"mc:ds:{group_key}"}])
+        if stats["profiles"]:
+            rows.append([{"text": "📋 Показать кандидатов", "callback_data": f"mc:dv:{group_key}"}])
+        if status != "new":
+            rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:dr:{group_key}"}])
+    _bot_message(token, chat_id, text, {"inline_keyboard": rows})
+
+
+def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
+    global _DEEP_ACTIVE_GROUP
+    if not _SCAN_LOCK.acquire(blocking=False):
+        _bot_message(token, chat_id, "Другая проверка уже выполняется. Дождись её или останови глубокую проверку.")
+        return
+    _DEEP_ACTIVE_GROUP = group_key
+    _DEEP_STOP.clear()
+
+    def worker() -> None:
+        global _DEEP_ACTIVE_GROUP
+        try:
+            from deep_member_scan import run_scan
+            from external_sources import _new_telegram_client
+            from telegram_session_lock import telegram_user_session_lock
+
+            run_scan(group_key, _DEEP_STOP, _telegram_reason, _new_telegram_client, telegram_user_session_lock)
+        except Exception as exc:
+            _bot_message(token, chat_id, f"Глубокая проверка прервана: {type(exc).__name__}. Прогресс сохранён.")
+        finally:
+            _DEEP_ACTIVE_GROUP = None
+            _SCAN_LOCK.release()
+        try:
+            _deep_status_message(token, chat_id, group_key)
+        except Exception as exc:
+            print(f"[Member cleanup] Не удалось показать статус: {type(exc).__name__}", flush=True)
+
+    try:
+        threading.Thread(target=worker, name="member-cleanup-deep", daemon=True).start()
+    except Exception:
+        _DEEP_ACTIVE_GROUP = None
+        _SCAN_LOCK.release()
+        raise
+    _deep_status_message(token, chat_id, group_key)
+
+
+def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
+    from deep_member_scan import get_candidates
+
+    found = get_candidates(group_key, TELEGRAM_TARGETS[group_key])
+    # Old snapshots must not reopen an already handled moderation decision.
+    with _STATE_LOCK:
+        state = _load_state()
+        found = [item for item in found if not isinstance(state["candidates"].get(
+            _candidate_key("Telegram", group_key, item["user_id"])), dict)
+            or state["candidates"][_candidate_key("Telegram", group_key, item["user_id"])].get("status")
+            in {"pending"}]
+    _, pending = _store_candidates(found)
+    deleted = [item for item in pending if item.get("reason_code") == "deleted"]
+    review = [item for item in pending if item.get("reason_code") != "deleted"]
+    review.sort(key=lambda item: item.get("reason_code") == "nickname_review")
+    summary = f"🔍 {TELEGRAM_TARGETS[group_key]} · кандидатов из сохранённого поиска: {len(pending)}.\nПрофили могли измениться после сбора."
+    batch_key = _create_deleted_batch(deleted, chat_id=chat_id, summary_text=summary) if deleted else None
+    markup = {"inline_keyboard": [[{"text": f"🚫 Забанить удалённые ({len(deleted)})",
+              "callback_data": f"mc:ba:{batch_key}"}]]} if batch_key else None
+    sent = _bot_message(token, chat_id, summary, markup)
+    if batch_key:
+        _bind_deleted_batch_message(batch_key, int(sent.get("message_id") or 0))
+    if review:
+        _send_review_page(token, chat_id, _create_review_page(chat_id, review))
+
+
 def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
     group_name = (
         TELEGRAM_TARGETS[group_key]
@@ -1237,6 +1338,50 @@ def handle_member_cleanup_callback(
         return True
 
     parts = data.split(":")
+    if len(parts) == 2 and parts[1] == "deep":
+        _answer_callback(token, callback_id, "Выбери канал.")
+        menu = _deep_menu()
+        _bot_message(token, chat_id, menu["text"], menu["reply_markup"])
+        return True
+
+    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "dv", "dr", "dc"}:
+        action, group_key = parts[1], parts[2]
+        if group_key not in TELEGRAM_TARGETS:
+            _answer_callback(token, callback_id, "Неизвестный канал.", True)
+            return True
+        _answer_callback(token, callback_id, "Открываю проверку.")
+        if action == "di":
+            _deep_status_message(token, chat_id, group_key)
+        elif action == "ds":
+            _start_deep_scan(token, chat_id, group_key)
+        elif action == "dp":
+            if _DEEP_ACTIVE_GROUP == group_key:
+                _DEEP_STOP.set()
+                _bot_message(token, chat_id, "⏸ Останавливаю после текущего запроса.")
+            else:
+                _deep_status_message(token, chat_id, group_key)
+        elif action == "dv":
+            def show_deep() -> None:
+                try:
+                    _show_deep_candidates(token, chat_id, group_key)
+                except Exception as exc:
+                    _bot_message(token, chat_id, f"Не удалось показать кандидатов: {type(exc).__name__}.")
+            threading.Thread(target=show_deep, name="member-cleanup-deep-review", daemon=True).start()
+        elif action == "dr":
+            _bot_message(token, chat_id, "Удалить локальный результат поиска и начать заново? Решения «Оставить» и история модерации сохранятся.",
+                         {"inline_keyboard": [[{"text": "🔄 Подтвердить сброс", "callback_data": f"mc:dc:{group_key}"}]]})
+        elif action == "dc":
+            if not _SCAN_LOCK.acquire(blocking=False):
+                _bot_message(token, chat_id, "Сначала останови текущую проверку.")
+                return True
+            try:
+                from deep_member_scan import reset_scan
+                reset_scan(group_key)
+            finally:
+                _SCAN_LOCK.release()
+            _deep_status_message(token, chat_id, group_key)
+        return True
+
     if len(parts) == 4 and parts[1] == "s":
         alias, group_key = parts[2], parts[3]
         platform = {"tg": "Telegram"}.get(alias)

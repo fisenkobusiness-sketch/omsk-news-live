@@ -1,0 +1,238 @@
+"""Resumable, read-only Telegram participant discovery for configured channels."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import time
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT / "runtime" / "deep_members"
+DB_FILE = DATA_DIR / "discovery.sqlite3"
+SEARCH_CHARS = "абвгдеёжзийклмнопрстуфхцчшщъыьэюяabcdefghijklmnopqrstuvwxyz0123456789_"
+RESULT_LIMIT = 200
+MAX_DEPTH = 7
+MAX_QUERIES = 10000
+REQUEST_GAP = 1.5
+REQUESTS_PER_SESSION = 5
+
+
+def _connect() -> sqlite3.Connection:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DB_FILE, timeout=30)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS jobs (
+            group_key TEXT PRIMARY KEY, status TEXT NOT NULL,
+            next_allowed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS queries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL,
+            query TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+            UNIQUE(group_key, query)
+        );
+        CREATE INDEX IF NOT EXISTS query_queue ON queries(group_key, state, id);
+        CREATE TABLE IF NOT EXISTS profiles (
+            group_key TEXT NOT NULL, user_id INTEGER NOT NULL,
+            display_name TEXT NOT NULL, username TEXT NOT NULL, access_hash TEXT,
+            reason_code TEXT, reason TEXT, updated_at INTEGER NOT NULL,
+            PRIMARY KEY(group_key, user_id)
+        );
+    """)
+    return db
+
+
+def _enqueue(db: sqlite3.Connection, group_key: str, terms: list[str]) -> None:
+    db.executemany(
+        "INSERT OR IGNORE INTO queries(group_key, query) VALUES (?, ?)",
+        ((group_key, term) for term in terms),
+    )
+
+
+def _ensure_job(db: sqlite3.Connection, group_key: str) -> None:
+    if db.execute("SELECT 1 FROM jobs WHERE group_key=?", (group_key,)).fetchone():
+        return
+    db.execute("INSERT INTO jobs(group_key,status,updated_at) VALUES (?, 'paused', ?)",
+               (group_key, int(time.time())))
+    _enqueue(db, group_key, [""] + list(SEARCH_CHARS))
+    db.commit()
+
+
+def _status(db: sqlite3.Connection, group_key: str, status: str, next_allowed: int = 0) -> None:
+    db.execute("UPDATE jobs SET status=?, next_allowed=?, updated_at=? WHERE group_key=?",
+               (status, next_allowed, int(time.time()), group_key))
+    db.commit()
+
+
+def _stats(db: sqlite3.Connection, group_key: str) -> dict[str, Any]:
+    job = db.execute("SELECT status,next_allowed FROM jobs WHERE group_key=?", (group_key,)).fetchone()
+    counts = dict(db.execute(
+        "SELECT state, COUNT(*) FROM queries WHERE group_key=? GROUP BY state", (group_key,)
+    ).fetchall())
+    profiles = db.execute("SELECT COUNT(*) FROM profiles WHERE group_key=?", (group_key,)).fetchone()[0]
+    return {"status": job["status"] if job else "new", "next_allowed": job["next_allowed"] if job else 0,
+            "profiles": profiles, "done": counts.get("done", 0) + counts.get("saturated", 0),
+            "pending": counts.get("pending", 0), "saturated": counts.get("saturated", 0)}
+
+
+def _participant_id(participant: Any) -> int | None:
+    value = getattr(participant, "user_id", None)
+    if value is None:
+        value = getattr(getattr(participant, "peer", None), "user_id", None)
+    return int(value) if value is not None else None
+
+
+def _record_result(db: sqlite3.Connection, group_key: str, query_id: int, query: str,
+                   result: Any, classify: Callable[[Any], Any]) -> None:
+    members = {_participant_id(p) for p in getattr(result, "participants", ())}
+    users = [u for u in getattr(result, "users", ()) if getattr(u, "id", None) in members]
+    now = int(time.time())
+    for user in users:
+        user_id = int(user.id)
+        name = " ".join(str(v) for v in (getattr(user, "first_name", ""), getattr(user, "last_name", "")) if v)
+        username = str(getattr(user, "username", "") or "")
+        reason = classify(user)
+        access_hash = getattr(user, "access_hash", None) if reason else None
+        db.execute("""INSERT INTO profiles VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(group_key,user_id) DO UPDATE SET
+            display_name=excluded.display_name, username=excluded.username,
+            access_hash=COALESCE(excluded.access_hash,profiles.access_hash),
+            reason_code=excluded.reason_code, reason=excluded.reason, updated_at=excluded.updated_at""",
+            (group_key, user_id, name or str(user_id), username,
+             str(access_hash) if access_hash is not None else None,
+             reason[0] if reason else None, reason[1] if reason else None, now))
+    saturated = len(getattr(result, "participants", ())) >= RESULT_LIMIT
+    if saturated and len(query) < MAX_DEPTH:
+        # Seed the next level with the common alphabet and observed Unicode continuations.
+        extra = set()
+        for user in users:
+            for field in ("first_name", "last_name", "username"):
+                value = str(getattr(user, field, "") or "").casefold()
+                if value.startswith(query) and len(value) > len(query):
+                    char = value[len(query)]
+                    if char.isalnum() or char == "_":
+                        extra.add(char)
+        if query:
+            _enqueue(db, group_key, [query + char for char in sorted(set(SEARCH_CHARS) | extra)])
+        else:
+            _enqueue(db, group_key, sorted(extra))
+    # A saturated leaf remains visible in the report even at the depth limit.
+    state = "saturated" if saturated and len(query) >= MAX_DEPTH else "done"
+    db.execute("UPDATE queries SET state=? WHERE id=?", (state, query_id))
+    db.commit()
+
+
+def export_path(group_key: str) -> Path:
+    filename = hashlib.sha256(group_key.encode("utf-8")).hexdigest()[:16] + ".json"
+    return DATA_DIR / filename
+
+
+def _export_json(db: sqlite3.Connection, group_key: str) -> Path:
+    # Do not export access hashes or Telegram session credentials.
+    path = export_path(group_key)
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8") as out:
+        out.write("[\n")
+        first = True
+        for row in db.execute("""SELECT user_id,display_name,username,reason_code,reason,updated_at
+                                 FROM profiles WHERE group_key=? ORDER BY user_id""", (group_key,)):
+            if not first:
+                out.write(",\n")
+            json.dump(dict(row), out, ensure_ascii=False)
+            first = False
+        out.write("\n]\n")
+    temporary.replace(path)
+    return path
+
+
+def get_candidates(group_key: str, group_name: str) -> list[dict[str, Any]]:
+    with closing(_connect()) as db:
+        return [{
+            "platform": "Telegram", "group_key": group_key, "group_name": group_name,
+            "user_id": row["user_id"], "display_name": row["display_name"],
+            "profile_url": ("https://t.me/" + row["username"]) if row["username"]
+                           else ("tg://user?id=" + str(row["user_id"])),
+            "access_hash": int(row["access_hash"]) if row["access_hash"] is not None else None,
+            "reason_code": row["reason_code"], "reason": row["reason"],
+        } for row in db.execute("""SELECT * FROM profiles WHERE group_key=? AND reason_code IS NOT NULL
+                                  ORDER BY CASE reason_code WHEN 'deleted' THEN 0
+                                  WHEN 'nickname_review' THEN 2 ELSE 1 END, user_id""", (group_key,))]
+
+
+def scan_stats(group_key: str) -> dict[str, Any]:
+    with closing(_connect()) as db:
+        return _stats(db, group_key)
+
+
+def reset_scan(group_key: str) -> None:
+    with closing(_connect()) as db:
+        for table in ("queries", "profiles", "jobs"):
+            db.execute("DELETE FROM " + table + " WHERE group_key=?", (group_key,))
+        db.commit()
+        export_path(group_key).unlink(missing_ok=True)
+
+
+def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
+             client_factory: Callable[[], Any], session_lock: Callable[[], Any]) -> dict[str, Any]:
+    from telethon import functions, types
+
+    with closing(_connect()) as db:
+        _ensure_job(db, group_key)
+        stats = _stats(db, group_key)
+        if stats["next_allowed"] > int(time.time()):
+            return stats
+        _status(db, group_key, "running")
+        done = stats["done"]
+        try:
+            while not stop.is_set():
+                if done >= MAX_QUERIES:
+                    _status(db, group_key, "limit")
+                    break
+                if not db.execute("SELECT 1 FROM queries WHERE group_key=? AND state='pending' LIMIT 1", (group_key,)).fetchone():
+                    _status(db, group_key, "completed")
+                    break
+                with session_lock():
+                    client = client_factory()
+                    try:
+                        client.flood_sleep_threshold = 0
+                        client.connect()
+                        if not client.is_user_authorized():
+                            raise RuntimeError("Пользовательская Telegram-сессия не авторизована.")
+                        entity = client.get_entity(group_key)
+                        for _ in range(REQUESTS_PER_SESSION):
+                            if stop.is_set():
+                                break
+                            row = db.execute("""SELECT id,query FROM queries WHERE group_key=? AND state='pending'
+                                                 ORDER BY id LIMIT 1""", (group_key,)).fetchone()
+                            if row is None:
+                                break
+                            result = client(functions.channels.GetParticipantsRequest(
+                                channel=entity, filter=types.ChannelParticipantsSearch(q=row["query"]),
+                                offset=0, limit=RESULT_LIMIT, hash=0,
+                            ))
+                            _record_result(db, group_key, row["id"], row["query"], result, classify)
+                            done += 1
+                            if done >= MAX_QUERIES:
+                                break
+                            time.sleep(REQUEST_GAP)
+                    finally:
+                        if client.is_connected():
+                            client.disconnect()
+                # Release the shared session between batches for other project processes.
+                if not stop.is_set():
+                    time.sleep(REQUEST_GAP)
+            if stop.is_set():
+                _status(db, group_key, "paused")
+        except Exception as exc:
+            if type(exc).__name__ == "FloodWaitError":
+                until = int(time.time()) + max(1, int(getattr(exc, "seconds", 60)))
+                _status(db, group_key, "rate_limited", until)
+            else:
+                _status(db, group_key, "paused")
+                raise
+        finally:
+            _export_json(db, group_key)
+        return _stats(db, group_key)
