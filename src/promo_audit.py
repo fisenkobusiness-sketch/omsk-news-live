@@ -432,7 +432,7 @@ def _batch_text(category: str, entries: list[dict[str, Any]]) -> str:
         if len(_clean(item.get("text"))) > 260:
             preview += "…"
         lines.extend((item["title"], preview, item["url"], ""))
-    lines.append("🗑 Удалить — удалить публикацию. 🚫 Исключить — оставить её и больше не показывать. ⏳ Отложить на 3 дня — оставить и вернуть в проверку через 72 часа.")
+    lines.append("🗑 Удалить — удалить публикацию. ✅ Оставить — оставить её и больше не показывать. ⏳ Отложить на 3 дня — оставить и вернуть в проверку через 72 часа.")
     return "\n".join(lines).strip()
 
 
@@ -477,7 +477,7 @@ def _make_batches(
                 item["callback_key"] = short_key
                 rows.append([
                     {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-                    {"text": "🚫 Исключить", "callback_data": f"pa:i:{short_key}"},
+                    {"text": "✅ Оставить", "callback_data": f"pa:i:{short_key}"},
                 ])
                 rows.append([
                     {"text": "⏳ Отложить на 3 дня", "callback_data": f"pa:t:{short_key}"},
@@ -720,7 +720,7 @@ def _keyboard_for_batch(state: dict[str, Any], batch_id: str) -> dict[str, Any]:
         short_key = item.get("callback_key") or hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
         rows.append([
             {"text": "🗑 Удалить", "callback_data": f"pa:d:{short_key}"},
-            {"text": "🚫 Исключить", "callback_data": f"pa:i:{short_key}"},
+            {"text": "✅ Оставить", "callback_data": f"pa:i:{short_key}"},
         ])
         rows.append([
             {"text": "⏳ Отложить на 3 дня", "callback_data": f"pa:t:{short_key}"},
@@ -766,7 +766,7 @@ def handle_promo_callback(
         return True
 
     action, short_key = parts[1], parts[2]
-    answer("Удаляю публикацию…" if action == "d" else ("Исключаю публикацию…" if action == "i" else ("Отложу на 3 дня…" if action == "t" else "Отложу на сутки…")))
+    answer("Удаляю публикацию…" if action == "d" else ("Оставляю публикацию…" if action == "i" else ("Отложу на 3 дня…" if action == "t" else "Отложу на сутки…")))
 
     def process_action() -> None:
         failure = ""
