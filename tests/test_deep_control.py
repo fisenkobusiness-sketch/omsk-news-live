@@ -39,6 +39,16 @@ class DeepControlTests(unittest.TestCase):
         _, markup = cleanup._deep_control_payload("test", {**self.stats, "profiles": 100}, None, cursor)
         self.assertNotIn("mc:dv:test", str(markup))
 
+    def test_control_card_omits_error_details(self):
+        cursor = {"status": "error", "offset": 4, "total": 10,
+                  "error": "Telegram sendMessage (400): BUTTON_USER_INVALID"}
+        text, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
+        self.assertIn("Прервана", text)
+        self.assertIn("Проверено записей: 4 из 10", text)
+        self.assertNotIn("Причина остановки", text)
+        self.assertNotIn("BUTTON_USER_INVALID", text)
+        self.assertIn("mc:dv:test", str(markup))
+
     def test_profile_buttons_for_username_and_id(self):
         candidate = {"platform": "Telegram", "group_name": "Тест", "user_id": 123,
                      "display_name": "Алина", "button_key": "abc"}

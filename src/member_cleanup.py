@@ -1303,8 +1303,6 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
         text += (f"\nПроверено записей: {offset:,} из {total:,}.".replace(",", " ")
                  + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
                  + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
-    if cursor.get("error") and status in {"error", "paused"}:
-        text += "\nПричина остановки: " + str(cursor["error"])[:550]
     rows = []
     if scan_phase:
         if scan_phase != "stopping":
