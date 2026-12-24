@@ -31,7 +31,7 @@ class ReviewPageTests(unittest.TestCase):
             self.assertEqual(send.call_count, 22)
 
     def test_manual_scan_reopens_previously_notified_pending_cards(self):
-        candidate = {"key": "old", "status": "pending", "notified_at": 123, "reason_code": "nickname_review"}
+        candidate = {"key": "old", "status": "pending", "notified_at": 123, "reason_code": "suspicious"}
         with patch.object(cleanup, "_scan_group", return_value=([], 1)), \
              patch.object(cleanup, "_store_candidates", return_value=([], [candidate])), \
              patch.object(cleanup, "_record_coverage"), \
@@ -42,6 +42,19 @@ class ReviewPageTests(unittest.TestCase):
             cleanup._scan_and_report("token", "123", "Telegram", key)
             create.assert_called_once_with("123", [candidate])
             send.assert_called_once_with("token", "123", "page")
+
+    def test_weak_nicknames_are_offered_separately(self):
+        candidate = {"key": "weak", "status": "pending", "reason_code": "nickname_review"}
+        with patch.object(cleanup, "_scan_group", return_value=([], 1)), \
+             patch.object(cleanup, "_store_candidates", return_value=([], [candidate])), \
+             patch.object(cleanup, "_record_coverage"), \
+             patch.object(cleanup, "_bot_message"), \
+             patch.object(cleanup, "_weak_review_button", return_value=[]) as weak, \
+             patch.object(cleanup, "_send_review_page") as send:
+            key = next(iter(cleanup.TELEGRAM_TARGETS))
+            cleanup._scan_and_report("token", "123", "Telegram", key)
+            weak.assert_called_once_with("123", [candidate])
+            send.assert_not_called()
 
     def test_page_cannot_be_used_in_another_chat(self):
         state = {"candidates": {"1": {"key": "1", "status": "pending"}}}
