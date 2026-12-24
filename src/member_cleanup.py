@@ -140,6 +140,58 @@ def _save_state(state: dict[str, Any]) -> None:
     temporary.replace(STATE_FILE)
 
 
+def _ensure_moderation_totals(state: dict[str, Any]) -> dict[str, Any]:
+    """Initialize once from retained decisions. Older overwritten decisions cannot be recovered."""
+    totals = state.get("moderation_totals")
+    if isinstance(totals, dict) and isinstance(totals.get("groups"), dict):
+        return totals
+    groups: dict[str, dict[str, int]] = {}
+    for candidate in state.get("candidates", {}).values():
+        if not isinstance(candidate, dict) or candidate.get("platform") != "Telegram":
+            continue
+        group_key = candidate.get("group_key")
+        status = candidate.get("status")
+        if not group_key or status not in {"removed", "excluded"}:
+            continue
+        group = groups.setdefault(str(group_key), {"blocked": 0, "amnestied": 0})
+        group["blocked" if status == "removed" else "amnestied"] += 1
+    totals = {"version": 1, "groups": groups}
+    state["moderation_totals"] = totals
+    return totals
+
+
+def _transition_candidate(state: dict[str, Any], candidate: dict[str, Any], status: str) -> None:
+    totals = _ensure_moderation_totals(state)
+    previous = candidate.get("status")
+    if candidate.get("platform") == "Telegram" and candidate.get("group_key"):
+        metric = None
+        if status == "removed" and previous == "deleting":
+            metric = "blocked"
+        elif status == "excluded" and previous == "pending":
+            metric = "amnestied"
+        if metric:
+            group = totals["groups"].setdefault(
+                str(candidate["group_key"]), {"blocked": 0, "amnestied": 0}
+            )
+            group[metric] = int(group.get(metric) or 0) + 1
+    candidate["status"] = status
+    if status in {"removed", "excluded", "absent"}:
+        candidate["handled_at"] = int(time.time())
+
+
+def _moderation_totals(group_key: str) -> dict[str, int]:
+    with _STATE_LOCK:
+        state = _load_state()
+        initialized = isinstance(state.get("moderation_totals"), dict) and isinstance(
+            state["moderation_totals"].get("groups"), dict
+        )
+        totals = _ensure_moderation_totals(state)
+        if not initialized:
+            _save_state(state)
+        group = totals["groups"].get(group_key) or {}
+        return {"blocked": int(group.get("blocked") or 0), "amnestied": int(group.get("amnestied") or 0)}
+
+
 def _record_coverage(group_key: str, details: dict[str, Any]) -> None:
     """Keep a local, aggregate-only record of the latest read-only scan."""
     fields = ("total", "list_count", "log_count", "search_count", "list_warning", "log_warning", "search_warning")
@@ -191,6 +243,7 @@ def _upsert_candidate(
     reason_code: str,
     access_hash: int | None = None,
 ) -> tuple[dict[str, Any], bool]:
+    _ensure_moderation_totals(state)
     key = _candidate_key(platform, group_key, user_id)
     candidates = state["candidates"]
     candidate = candidates.get(key)
@@ -759,9 +812,7 @@ def _set_candidate_cleanup_status(candidate_key: str, status: str) -> None:
         state = _load_state()
         candidate = state.get("candidates", {}).get(candidate_key)
         if isinstance(candidate, dict):
-            candidate["status"] = status
-            if status in {"removed", "excluded", "absent"}:
-                candidate["handled_at"] = int(time.time())
+            _transition_candidate(state, candidate, status)
             _save_state(state)
 
 
@@ -1127,6 +1178,10 @@ def _deep_status_payload(group_key: str, stats: dict[str, Any],
         title = names.get(status, "⚠️ Неизвестное состояние")
     text = (f"🔍 {TELEGRAM_TARGETS[group_key]} · {title}\n"
             + _format_deep_progress(stats["profiles"], stats.get("member_total")))
+    totals = stats.get("moderation_totals") or {}
+    blocked = f'{int(totals.get("blocked") or 0):,}'.replace(",", " ")
+    amnestied = f'{int(totals.get("amnestied") or 0):,}'.replace(",", " ")
+    text += f"\n🚫 Заблокировано: {blocked}\n🕊 Амнистировано: {amnestied}"
     if stats.get("saturated"):
         text += "\nЧасть поисковых совпадений ограничена Telegram."
     if stats.get("next_allowed", 0) > int(time.time()):
@@ -1157,6 +1212,7 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
     phase = None
     if _DEEP_ACTIVE_GROUP == group_key:
         phase = "stopping" if _DEEP_STOP.is_set() else (_DEEP_PHASE or "starting")
+    stats = {**stats, "moderation_totals": _moderation_totals(group_key)}
     text, markup = _deep_status_payload(group_key, stats, phase)
     if edit_message_id:
         try:
@@ -1620,8 +1676,7 @@ def _finish_action(
         state = _load_state()
         current = state["candidates"].get(candidate["key"])
         if isinstance(current, dict):
-            current["status"] = "removed" if action == "delete" else "excluded"
-            current["handled_at"] = int(time.time())
+            _transition_candidate(state, current, "removed" if action == "delete" else "excluded")
             _save_state(state)
     if chat_id and message_id:
         result_label = (
@@ -1779,8 +1834,7 @@ def handle_member_cleanup_callback(
             if action == "delete":
                 state["candidates"][candidate["key"]]["status"] = "deleting"
             else:
-                state["candidates"][candidate["key"]]["status"] = "excluded"
-                state["candidates"][candidate["key"]]["handled_at"] = int(time.time())
+                _transition_candidate(state, state["candidates"][candidate["key"]], "excluded")
             _save_state(state)
         if action == "exclude":
             try:
