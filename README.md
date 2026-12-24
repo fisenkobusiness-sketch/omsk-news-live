@@ -33,6 +33,10 @@
 - `runtime/` — временные очереди, состояние, база трекера и логи; эти данные не коммитятся.
 - `.secrets/` — локальные секреты; эта папка не коммитится.
 
+## Отдельный бот проверок
+
+Команды `/clean`, `/gift` и `/ad` перенесены в отдельного Telegram-бота. Для запуска создай бота в BotFather и сохрани токен в `.secrets/maintenance_telegram_bot_token.txt`. Настройка чата и владельца описана в [документации проверок](docs/PROMO_AUDIT.md). Без токена Алёшка и комбайн продолжают работать, бот проверок не запускается.
+
 ## Поток данных
 
 `VK → runtime/vk_today.json → src/analysis.py → runtime/editor_queue.json → src/predictor.py → runtime/predictor_queue.json → editorial_pool.json`

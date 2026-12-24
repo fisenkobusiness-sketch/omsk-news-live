@@ -14,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / "runtime"
@@ -26,14 +25,11 @@ OFFSET_FILE = RUNTIME / "editorial_telegram_offset.txt"
 QUEUE_FILE = RUNTIME / "predictor_queue.json"
 DUPLICATE_AUDIT_FILE = RUNTIME / "duplicate_skips.jsonl"
 QUALITY_AUDIT_FILE = RUNTIME / "editorial_quality_audit.jsonl"
-POLL_TIMEOUT = 15
 MAX_INITIAL_TOPICS = 3
 OMSK_TZ = timezone(timedelta(hours=6), name="Asia/Omsk")
 GITHUB_REPO = "fisenkobusiness-sketch/omsk-news-live"
 GITHUB_BRANCH = "main"
 PUBLISHED_PATH = "PUBLISHED_TOPICS.json"
-TELEGRAM_API = "https://api.telegram.org"
-_PROMO_AUDIT_LOCK = threading.Lock()
 _BOT_STATE_LOCK = threading.RLock()
 _MAINTENANCE_LOCK = threading.Lock()
 
@@ -45,18 +41,8 @@ from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality
 from editorial_audience import classify_editorial_audience  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
-from promo_audit import (  # noqa: E402
-    bind_batch_message,
-    handle_promo_callback,
-    parse_direct_command,
-    parse_selection_callback,
-    promo_selection_menu,
-    release_batch,
-    run_promo_audit,
-)
-from member_cleanup import (  # noqa: E402
-    handle_member_cleanup_callback,
-    member_cleanup_menu,
+from telegram_bot_api import (  # noqa: E402
+    POLL_TIMEOUT, answer_callback_query, send_message, telegram_call, truncate_telegram_text,
 )
 
 
@@ -104,52 +90,6 @@ def save_update_offset(offset: int) -> None:
     temp = OFFSET_FILE.with_suffix(".tmp")
     temp.write_text(str(int(offset)), encoding="utf-8")
     temp.replace(OFFSET_FILE)
-
-
-def telegram_call(method: str, token: str, *, params=None, data=None) -> dict[str, Any]:
-    url = f"{TELEGRAM_API}/bot{token}/{method}"
-    try:
-        response = requests.get(url, params=params, timeout=POLL_TIMEOUT + 10) if params is not None else requests.post(
-            url, data=data, timeout=25
-        )
-    except requests.exceptions.RequestException as exc:
-        safe_error = str(exc).replace(token, "[token скрыт]")
-        raise RuntimeError(f"Telegram API {method}: {safe_error}") from exc
-
-    try:
-        result = response.json()
-    except ValueError:
-        result = {}
-    if not response.ok or not result.get("ok"):
-        description = result.get("description") or response.reason
-        raise RuntimeError(
-            f"Telegram API {method}: HTTP {response.status_code}: {description}"
-        )
-    return result
-
-
-def telegram_text_units(value: str) -> int:
-    return len(value.encode("utf-16-le")) // 2
-
-
-def truncate_telegram_text(value: str, max_units: int) -> str:
-    chunks = []
-    used = 0
-    for char in value:
-        units = 2 if ord(char) > 0xFFFF else 1
-        if used + units > max_units:
-            break
-        chunks.append(char)
-        used += units
-    return "".join(chunks)
-
-
-def send_message(token: str, chat_id: str, message: str) -> dict[str, Any]:
-    return telegram_call(
-        "sendMessage",
-        token,
-        data={"chat_id": chat_id, "text": message, "disable_web_page_preview": True},
-    )["result"]
 
 
 def current_date() -> str:
@@ -976,150 +916,6 @@ def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> b
     )
 
 
-def send_promo_audit_results(
-    token: str,
-    chat_id: str,
-    category: str,
-    platform: str,
-    group_key: str,
-) -> None:
-    category_label = "розыгрыши" if category == "gift" else "рекламу"
-    send_message(
-        token,
-        chat_id,
-        f"🔎 Проверяю только {platform} · {group_key} на {category_label}. Удаление — только по кнопке.",
-    )
-    try:
-        audit = run_promo_audit(category, platform=platform, group_key=group_key)
-    except Exception as exc:
-        send_message(token, chat_id, f"Проверка не завершилась: {str(exc)[:500]}")
-        return
-    sent_count = 0
-    for batch in audit.get("batches", []):
-        try:
-            result = telegram_call(
-                "sendMessage",
-                token,
-                data={
-                    "chat_id": chat_id,
-                    "text": batch["text"],
-                    "reply_markup": json.dumps(batch["reply_markup"], ensure_ascii=False),
-                    "disable_web_page_preview": "true",
-                },
-            )
-            sent = result.get("result") or {}
-            bind_batch_message(batch["batch_id"], chat_id, int(sent["message_id"]))
-            sent_count += len(batch.get("keys", []))
-        except Exception as exc:
-            release_batch(batch["batch_id"])
-            send_message(token, chat_id, f"Не удалось отправить часть списка: {str(exc)[:250]}")
-    if not sent_count:
-        pending_count = int(audit.get("pending_count") or 0)
-        deferred_count = int(audit.get("deferred_count") or 0)
-        if audit.get("batches"):
-            reply_text = "Список не удалось доставить. Повтори команду, чтобы отправить его снова."
-        elif audit.get("errors"):
-            reply_text = "Проверка завершилась не полностью. Кандидатов пока нельзя считать отсутствующими; смотри ошибку ниже."
-        elif pending_count:
-            reply_text = f"Новых сообщений нет. В очереди уже есть {pending_count}; предыдущая карточка должна быть выше."
-        elif deferred_count:
-            reply_text = f"Новых кандидатов нет. {deferred_count} публикаций отложены на 3 дня."
-        else:
-            reply_text = f"Кандидатов на {category_label} в выбранной группе не найдено."
-        send_message(token, chat_id, reply_text)
-    errors = audit.get("errors") or []
-    if errors:
-        error_text = "Не удалось проверить источник:\n" + "\n".join(f"• {item}" for item in errors)
-        send_message(token, chat_id, truncate_telegram_text(error_text, 3500))
-
-
-
-def start_promo_audit_results(
-    token: str,
-    chat_id: str,
-    category: str,
-    platform: str,
-    group_key: str,
-) -> bool:
-    """Run one promo scan in the background so Telegram updates keep polling."""
-    if not _PROMO_AUDIT_LOCK.acquire(blocking=False):
-        send_message(token, chat_id, "Проверка уже выполняется. Дождись её результата.")
-        return False
-
-    def worker() -> None:
-        try:
-            send_promo_audit_results(token, chat_id, category, platform, group_key)
-        except Exception as exc:
-            print(f"[Telegram bot] Ошибка фоновой проверки публикаций: {exc}", flush=True)
-            try:
-                send_message(token, chat_id, f"Проверка не завершилась: {str(exc)[:500]}")
-            except Exception as send_exc:
-                print(f"[Telegram bot] Не удалось сообщить об ошибке проверки: {send_exc}", flush=True)
-        finally:
-            _PROMO_AUDIT_LOCK.release()
-
-    try:
-        threading.Thread(target=worker, name="promo-audit", daemon=True).start()
-    except Exception:
-        _PROMO_AUDIT_LOCK.release()
-        raise
-    return True
-
-
-def answer_callback_query(token: str, callback_id: Any, text: str, *, show_alert: bool = False) -> None:
-    try:
-        telegram_call(
-            "answerCallbackQuery",
-            token,
-            data={
-                "callback_query_id": callback_id,
-                "text": text,
-                "show_alert": show_alert,
-            },
-        )
-    except Exception as exc:
-        # A queued callback can already be expired. The update must still be
-        # consumed and its requested action must still run.
-        print(f"[Telegram bot] Не удалось подтвердить нажатие кнопки: {exc}", flush=True)
-
-
-
-def handle_promo_selection_callback(
-    update: dict[str, Any],
-    token: str,
-    allowed_chat_ids: set[str],
-    owner_user_id: str,
-) -> bool:
-    callback = update.get("callback_query") or {}
-    data = str(callback.get("data") or "")
-    if not data.startswith("pa:s:"):
-        return False
-    message = callback.get("message") or {}
-    chat = message.get("chat") or {}
-    chat_id = str(chat.get("id") or "")
-    if chat_id not in allowed_chat_ids:
-        return True
-    sender = callback.get("from") or {}
-    callback_id = callback.get("id")
-    if str(sender.get("id") or "") != str(owner_user_id):
-        answer_callback_query(
-            token, callback_id, "Эту команду может запускать владелец.", show_alert=True
-        )
-        return True
-    selection = parse_selection_callback(data)
-    if not selection:
-        answer_callback_query(
-            token, callback_id, "Не удалось определить сообщество.", show_alert=True
-        )
-        return True
-
-    # Acknowledge first. The previous scan may have left this callback waiting
-    # in Telegram's update queue; a stale acknowledgement must not block work.
-    answer_callback_query(token, callback_id, "Начинаю проверку выбранной группы.")
-    category, platform, group_key = selection
-    start_promo_audit_results(token, chat_id, category, platform, group_key)
-    return True
-
 def _handle_update_unlocked(
     update: dict[str, Any],
     token: str,
@@ -1135,12 +931,8 @@ def _handle_update_unlocked(
         if str(callback_chat.get("id") or "") not in {str(chat_id), community_inbox_chat_id}:
             return True
         try:
-            allowed_promo_chats = {chat_id, community_inbox_chat_id}
-            if handle_member_cleanup_callback(update, token, allowed_promo_chats, chat_id):
-                return True
-            if handle_promo_selection_callback(update, token, allowed_promo_chats, chat_id):
-                return True
-            if handle_promo_callback(update, token, allowed_promo_chats, chat_id):
+            if str(callback.get("data") or "").startswith(("pa:", "mc:")):
+                answer_callback_query(token, callback.get("id"), "Проверки перенесены в отдельного бота.")
                 return True
             if handle_inbox_callback(update, token):
                 return True
@@ -1173,59 +965,9 @@ def _handle_update_unlocked(
             )
         send_message(token, incoming_chat_id, reply)
         return True
-    if command == "/clean":
-        if incoming_chat_id not in {chat_id, community_inbox_chat_id}:
-            return True
-        sender_id = str((message.get("from") or {}).get("id") or "")
-        if sender_id != chat_id:
-            send_message(token, incoming_chat_id, "Команду проверки участников может запускать владелец бота.")
-            return True
-        menu = member_cleanup_menu()
-        telegram_call(
-            "sendMessage",
-            token,
-            data={
-                "chat_id": incoming_chat_id,
-                "text": menu["text"],
-                "reply_markup": json.dumps(menu["reply_markup"], ensure_ascii=False),
-                "disable_web_page_preview": "true",
-            },
-        )
-        return True
-    direct_selection = parse_direct_command(command)
-    if command in {"/gift", "/ad"}:
-        if incoming_chat_id not in {chat_id, community_inbox_chat_id}:
-            return True
-        sender_id = str((message.get("from") or {}).get("id") or "")
-        if sender_id != chat_id:
-            send_message(token, incoming_chat_id, "Команды проверки доступны владельцу бота.")
-            return True
-        category = "gift" if command == "/gift" else "ad"
-        menu = promo_selection_menu(category)
-        result = telegram_call(
-            "sendMessage",
-            token,
-            data={
-                "chat_id": incoming_chat_id,
-                "text": menu["text"],
-                "reply_markup": json.dumps(menu["reply_markup"], ensure_ascii=False),
-                "disable_web_page_preview": "true",
-            },
-        )
-        return True
-    if direct_selection:
-        if incoming_chat_id not in {chat_id, community_inbox_chat_id}:
-            return True
-        sender_id = str((message.get("from") or {}).get("id") or "")
-        if sender_id != chat_id:
-            send_message(token, incoming_chat_id, "Команды проверки доступны владельцу бота.")
-            return True
-        category, platform, group_key = direct_selection
-        start_promo_audit_results(token, incoming_chat_id, category, platform, group_key)
-        return True
-    if command.startswith("/gift_") or command.startswith("/ad_"):
+    if command in {"/clean", "/gift", "/ad"} or command.startswith(("/gift_", "/ad_")):
         if incoming_chat_id in {chat_id, community_inbox_chat_id}:
-            send_message(token, incoming_chat_id, "Не распознал площадку или группу. Выбери сообщество в меню.")
+            send_message(token, incoming_chat_id, "Команды чистки и проверки рекламы перенесены в отдельного бота.")
         return True
     if incoming_chat_id != chat_id:
         return True
