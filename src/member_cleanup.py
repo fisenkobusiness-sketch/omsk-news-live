@@ -397,17 +397,10 @@ def member_cleanup_menu() -> dict[str, Any]:
                 "callback_data": f"mc:s:tg:{group_key}",
             }
         )
-    for group_key, (label, _token_file, _env_name) in VK_TARGETS.items():
-        buttons.append(
-            {
-                "text": f"VK · {label}",
-                "callback_data": f"mc:s:vk:{group_key}",
-            }
-        )
     rows = [buttons[index:index + 2] for index in range(0, len(buttons), 2)]
     return {
         "text": (
-            "Выбери одно сообщество. Проверю удалённые аккаунты, явные слова "
+            "Выбери одно Telegram-сообщество. Проверю удалённые аккаунты, явные слова "
             "adult-спама и сочетание женского имени с эмодзи. Это только повод "
             "для ручной проверки; каждый аккаунт можно удалить или исключить."
         ),
@@ -420,8 +413,7 @@ def _scan_group(platform: str, group_key: str) -> tuple[list[dict[str, Any]], in
         group_name = TELEGRAM_TARGETS[group_key]
         return _scan_telegram(group_key, group_name)
     if platform == "VK":
-        group_name = VK_TARGETS[group_key][0]
-        return _scan_vk(group_key, group_name)
+        raise RuntimeError("Очистка участников ВК отключена: нет рабочего API-доступа.")
     raise RuntimeError("Неизвестная площадка.")
 
 
@@ -729,6 +721,7 @@ def _process_deleted_batch(
                     if client.is_connected():
                         client.disconnect()
         elif platform == "VK":
+            raise RuntimeError("Массовая очистка участников ВК отключена: нет рабочего API-доступа.")
             token_value = _vk_member_token()
             if not token_value:
                 raise RuntimeError(
@@ -862,6 +855,9 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
 
 
 def start_member_cleanup_scan(token: str, chat_id: str, platform: str, group_key: str) -> bool:
+    if platform != "Telegram":
+        _bot_message(token, chat_id, "Очистка участников ВК отключена: нет рабочего API-доступа.")
+        return False
     if not _SCAN_LOCK.acquire(blocking=False):
         _bot_message(token, chat_id, "Проверка участников уже выполняется. Дождись её результата.")
         return False
@@ -902,6 +898,7 @@ def _answer_callback(token: str, callback_id: Any, text: str, show_alert: bool =
 def _remove_candidate(candidate: dict[str, Any]) -> None:
     platform = str(candidate.get("platform") or "")
     if platform == "VK":
+        raise RuntimeError("Удаление участников ВК отключено: нет рабочего API-доступа.")
         token = _vk_member_token()
         if not token:
             raise RuntimeError(
@@ -1037,8 +1034,11 @@ def handle_member_cleanup_callback(
     parts = data.split(":")
     if len(parts) == 4 and parts[1] == "s":
         alias, group_key = parts[2], parts[3]
-        platform = {"tg": "Telegram", "vk": "VK"}.get(alias)
-        targets = TELEGRAM_TARGETS if platform == "Telegram" else VK_TARGETS
+        platform = {"tg": "Telegram"}.get(alias)
+        if alias == "vk":
+            _answer_callback(token, callback_id, "Очистка участников ВК отключена: нет рабочего API-доступа.", True)
+            return True
+        targets = TELEGRAM_TARGETS
         if platform is None or group_key not in targets:
             _answer_callback(token, callback_id, "Не удалось определить сообщество.", True)
             return True
