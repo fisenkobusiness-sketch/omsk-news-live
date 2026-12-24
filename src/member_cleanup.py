@@ -64,11 +64,13 @@ _BULK_DELETE_LOCK = threading.Lock()
 _REVIEW_PAGE_LOCK = threading.Lock()
 _DEEP_REVIEW_LOCK = threading.Lock()
 DEEP_REVIEW_BATCH = 10
-DEEP_REVIEW_PER_RUN = 80
 _DEEP_STOP = threading.Event()
 _DEEP_ACTIVE_GROUP: str | None = None
 _DEEP_PHASE: str | None = None
 _DEEP_CARD: tuple[str, int] | None = None
+_CONTROL_LOCK = threading.RLock()
+_DEEP_REVIEW_STOP = threading.Event()
+_DEEP_REVIEW_GROUP: str | None = None
 
 
 def _secret(filename: str, env_name: str) -> str:
@@ -713,7 +715,13 @@ def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> i
             },
         ]]
     }
-    if profile_url:
+    if platform == "Telegram":
+        user_id = str(candidate.get("user_id") or "")
+        if not profile_url.startswith("https://t.me/") and user_id.isdigit():
+            profile_url = f"tg://user?id={user_id}"
+        if profile_url.startswith(("https://t.me/", "tg://user?id=")):
+            keyboard["inline_keyboard"].append([{"text": "👤 Профиль", "url": profile_url}])
+    elif profile_url:
         text += f"\nПрофиль: {profile_url}"
     sent = _bot_message(token, chat_id, text, keyboard)
     return int(sent.get("message_id") or 0)
@@ -1200,6 +1208,60 @@ def _deep_status_payload(group_key: str, stats: dict[str, Any],
     return text, {"inline_keyboard": rows}
 
 
+def _control_key(chat_id: str, group_key: str) -> str:
+    return f"{chat_id}:{group_key}"
+
+
+def _control_message_id(chat_id: str, group_key: str) -> int:
+    with _STATE_LOCK:
+        cards = _load_state().get("deep_control_cards") or {}
+        return int(cards.get(_control_key(chat_id, group_key)) or 0)
+
+
+def _save_control_message_id(chat_id: str, group_key: str, message_id: int) -> None:
+    with _STATE_LOCK:
+        state = _load_state()
+        state.setdefault("deep_control_cards", {})[_control_key(chat_id, group_key)] = message_id
+        _save_state(state)
+
+
+def _deep_control_payload(group_key: str, stats: dict[str, Any],
+                          scan_phase: str | None, cursor: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    text, _ = _deep_status_payload(group_key, stats, scan_phase)
+    text = text.replace(f"🔍 {TELEGRAM_TARGETS[group_key]} · ",
+                        f"🔍 {TELEGRAM_TARGETS[group_key]} · Сбор участников · ", 1)
+    status = str(cursor.get("status") or "new")
+    if _DEEP_REVIEW_GROUP == group_key:
+        status = "stopping" if _DEEP_REVIEW_STOP.is_set() else "running"
+    elif status == "running":
+        status = "paused"
+    if status == "completed" and int(stats.get("profiles") or 0) > int(cursor.get("source_profiles") or 0):
+        status = "new"
+    labels = {"new": "🆕 Не запускалась", "running": "🟢 Выполняется",
+              "stopping": "🟠 Останавливается", "paused": "⏸ На паузе",
+              "completed": "✅ Завершена", "error": "⚠️ Прервана"}
+    text += "\n\n📋 Проверка кандидатов · " + labels.get(status, "⚠️ Неизвестный статус")
+    if cursor:
+        offset = int(cursor.get("offset") or 0)
+        total = int(cursor.get("total") or 0)
+        text += (f"\nПроверено записей: {offset:,} из {total:,}.".replace(",", " ")
+                 + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
+                 + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
+    rows = []
+    if scan_phase:
+        if scan_phase != "stopping":
+            rows.append([{"text": "⏸ Остановить сбор", "callback_data": f"mc:dp:{group_key}"}])
+    elif stats["status"] in {"new", "paused", "rate_limited", "running", "error"}:
+        rows.append([{"text": "▶️ Запустить / продолжить сбор", "callback_data": f"mc:ds:{group_key}"}])
+    if status == "running":
+        rows.append([{"text": "⏸ Остановить проверку кандидатов", "callback_data": f"mc:dx:{group_key}"}])
+    elif status != "stopping" and stats.get("profiles") and status != "completed":
+        rows.append([{"text": "▶️ Проверить кандидатов", "callback_data": f"mc:dv:{group_key}"}])
+    if not scan_phase and status not in {"running", "stopping"} and stats["status"] != "new":
+        rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:dr:{group_key}"}])
+    return text, {"inline_keyboard": rows}
+
+
 def _deep_status_message(token: str, chat_id: str, group_key: str, *,
                          stats: dict[str, Any] | None = None, edit_message_id: int = 0,
                          final: bool = False, status_override: str | None = None) -> int:
@@ -1212,24 +1274,46 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
     phase = None
     if _DEEP_ACTIVE_GROUP == group_key:
         phase = "stopping" if _DEEP_STOP.is_set() else (_DEEP_PHASE or "starting")
-    stats = {**stats, "moderation_totals": _moderation_totals(group_key)}
-    text, markup = _deep_status_payload(group_key, stats, phase)
-    if edit_message_id:
-        try:
-            _bot_call(token, "editMessageText", {
-                "chat_id": str(chat_id), "message_id": edit_message_id, "text": text,
-                "disable_web_page_preview": True, "reply_markup": markup,
-            })
-            return edit_message_id
-        except Exception as exc:
-            print(f"[Deep scan] Не удалось обновить карточку: {type(exc).__name__}", flush=True)
-            if not final:
-                return edit_message_id
-    sent = _bot_message(token, chat_id, text, markup)
-    message_id = int(sent.get("message_id") or 0)
-    if phase and message_id:
-        _DEEP_CARD = (str(chat_id), message_id)
-    return message_id
+    with _CONTROL_LOCK:
+        with _STATE_LOCK:
+            state = _load_state()
+            cursor = dict((state.get("deep_review") or {}).get(group_key) or {})
+        stats = {**stats, "moderation_totals": _moderation_totals(group_key)}
+        text, markup = _deep_control_payload(group_key, stats, phase, cursor)
+        old_id = _control_message_id(chat_id, group_key) or edit_message_id
+        if old_id and not final:
+            try:
+                _bot_call(token, "editMessageText", {
+                    "chat_id": str(chat_id), "message_id": old_id, "text": text,
+                    "disable_web_page_preview": True, "reply_markup": markup,
+                })
+                if phase:
+                    _DEEP_CARD = (str(chat_id), old_id)
+                return old_id
+            except Exception as exc:
+                # A failed edit may simply mean the text has not changed.
+                print(f"[Deep scan] Не удалось обновить карточку: {type(exc).__name__}", flush=True)
+                response = getattr(exc, "response", None)
+                if not (response is not None and response.status_code == 400
+                        and "message to edit not found" in str(getattr(response, "text", "")).lower()):
+                    if phase:
+                        _DEEP_CARD = (str(chat_id), old_id)
+                    return old_id
+        sent = _bot_message(token, chat_id, text, markup)
+        message_id = int(sent.get("message_id") or 0)
+        if message_id:
+            _save_control_message_id(chat_id, group_key, message_id)
+            if old_id and old_id != message_id:
+                try:
+                    _bot_call(token, "editMessageReplyMarkup", {
+                        "chat_id": str(chat_id), "message_id": old_id,
+                        "reply_markup": {"inline_keyboard": []},
+                    })
+                except Exception as exc:
+                    print(f"[Deep scan] Не удалось отключить старые кнопки: {type(exc).__name__}", flush=True)
+            if phase:
+                _DEEP_CARD = (str(chat_id), message_id)
+        return message_id
 
 
 def _update_deep_card(token: str, group_key: str, stats: dict[str, Any] | None = None) -> None:
@@ -1356,34 +1440,35 @@ def _save_deep_review_cursor(group_key: str, cursor: dict[str, Any]) -> None:
         _save_state(state)
 
 
-def _deep_review_progress(token: str, chat_id: str, message_id: int, text: str,
-                          rows: list[list[dict[str, str]]] | None = None,
-                          final: bool = False) -> None:
-    markup = {"inline_keyboard": rows or []}
-    try:
-        if not message_id:
-            raise RuntimeError("Нет ID сообщения")
-        _bot_call(token, "editMessageText", {
-            "chat_id": str(chat_id), "message_id": message_id,
-            "text": text[:3900], "disable_web_page_preview": True, "reply_markup": markup,
-        })
-    except Exception as exc:
-        # A failed progress edit must not interrupt profile checks.
-        print(f"[Member cleanup] Не удалось обновить прогресс: {type(exc).__name__}", flush=True)
-        if final:
-            _bot_message(token, chat_id, text, markup if rows else None)
-
-
 def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
-    from deep_member_scan import get_candidates
+    global _DEEP_REVIEW_GROUP
+    from deep_member_scan import get_candidates, scan_stats
 
     if not _DEEP_REVIEW_LOCK.acquire(blocking=False):
-        _bot_message(token, chat_id, "Показ кандидатов уже выполняется. Дождись окончания.")
+        _bot_message(token, chat_id, "Проверка кандидатов уже выполняется в другом окне.")
         return
+    _DEEP_REVIEW_GROUP = group_key
+    _DEEP_REVIEW_STOP.clear()
+    cursor: dict[str, Any] | None = None
+    last_update = 0.0
+
+    def update_control(*, final: bool = False) -> None:
+        nonlocal last_update
+        now = time.monotonic()
+        if not final and last_update and now - last_update < 20:
+            return
+        last_update = now
+        try:
+            _deep_status_message(token, chat_id, group_key, final=final)
+        except Exception as exc:
+            print(f"[Member cleanup] Не удалось обновить управление: {type(exc).__name__}", flush=True)
+
     try:
         label = TELEGRAM_TARGETS[group_key]
-        started = _bot_message(token, chat_id, f"🔎 {label} · загружаю сохранённые результаты.")
-        message_id = int(started.get("message_id") or 0)
+        try:
+            source_profiles = int(scan_stats(group_key).get("profiles") or 0)
+        except Exception:
+            source_profiles = 0
         found = get_candidates(group_key, label)
         deleted = [item for item in found if item.get("reason_code") == "deleted"]
         names = sorted(
@@ -1392,16 +1477,19 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
              and _target_nickname(str(item.get("display_name") or ""))),
             key=lambda item: int(item["user_id"]),
         )
-        # The saved result can grow when a paused search is resumed.
         signature = hashlib.sha256(json.dumps(
             [(item["user_id"], item.get("reason_code"), item.get("display_name")) for item in deleted + names],
             ensure_ascii=False, sort_keys=True,
         ).encode("utf-8")).hexdigest()
         cursor = _deep_review_cursor(group_key, signature)
         offset = min(max(0, int(cursor.get("offset") or 0)), len(names))
+        cursor.update(status="running", total=len(names), offset=offset)
+        cursor.setdefault("sent", 0)
+        cursor["source_profiles"] = source_profiles
+        _save_deep_review_cursor(group_key, cursor)
+        update_control()
         with _STATE_LOCK:
-            state = _load_state()
-            known = state["candidates"]
+            known = _load_state()["candidates"]
 
         def still_pending(item: dict[str, Any], *, skip_notified: bool) -> bool:
             key = _candidate_key("Telegram", group_key, item["user_id"])
@@ -1411,7 +1499,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
                      not previous.get("deep_deleted_offered") and
                      (not skip_notified or not previous.get("notified_at"))))
 
-        if not cursor.get("deleted_offered"):
+        if not cursor.get("deleted_offered") and not _DEEP_REVIEW_STOP.is_set():
             _, pending_deleted = _store_candidates(
                 [item for item in deleted if still_pending(item, skip_notified=False)]
             )
@@ -1433,13 +1521,9 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             cursor["deleted_offered"] = True
             _save_deep_review_cursor(group_key, cursor)
 
-        sent_count = 0
-        processed_this_run = 0
         paused = False
-        _deep_review_progress(token, chat_id, message_id,
-                              f"🔎 {label} · обработано {offset} из {len(names)} записей по никам. Осталось {len(names) - offset}.")
-        while offset < len(names) and processed_this_run < DEEP_REVIEW_PER_RUN:
-            chunk = names[offset:offset + min(DEEP_REVIEW_BATCH, DEEP_REVIEW_PER_RUN - processed_this_run)]
+        while offset < len(names) and not _DEEP_REVIEW_STOP.is_set():
+            chunk = names[offset:offset + DEEP_REVIEW_BATCH]
             eligible = [item for item in chunk if still_pending(item, skip_notified=True)]
             enriched, stats = _enrich_profile_candidates(eligible)
             matches = [item for item in enriched if item.get("reason_code") == "profile_evidence"]
@@ -1450,36 +1534,27 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
                 if not _send_review_page(token, chat_id, page_key):
                     paused = True
                     break
-                sent_count += len(cards)
+                cursor["sent"] = int(cursor.get("sent") or 0) + len(cards)
             if stats.get("unavailable") or stats.get("deferred"):
-                # Retry this chunk later. Already sent cards are skipped on retry.
                 paused = True
                 break
             offset += len(chunk)
-            processed_this_run += len(chunk)
             cursor["offset"] = offset
             _save_deep_review_cursor(group_key, cursor)
-            _deep_review_progress(token, chat_id, message_id,
-                                  f"🔎 {label} · обработано {offset} из {len(names)} записей по никам. "
-                                  f"Осталось {len(names) - offset}. Карточек отправлено: {sent_count}.")
-
-        remaining = len(names) - offset
-        text = (f"🔎 {label} · обработано {offset} из {len(names)} записей по никам.\n"
-                f"Карточек отправлено за этот запуск: {sent_count}.")
-        rows = []
-        if remaining:
-            text += f"\nОсталось: {remaining}."
-            if paused:
-                text += "\nПроверка приостановлена: часть данных недоступна или карточки заняты. Повтори позже."
-            rows.append([{"text": "▶️ Продолжить проверку кандидатов", "callback_data": f"mc:dv:{group_key}"}])
-        else:
-            text += "\nПроверка кандидатов завершена."
-            if not names and not deleted:
-                text += " Подходящих записей в сохранённом поиске нет."
-        _deep_review_progress(token, chat_id, message_id, text, rows, final=True)
+            update_control()
+        cursor["status"] = "paused" if paused or offset < len(names) or not cursor.get("deleted_offered") else "completed"
+        _save_deep_review_cursor(group_key, cursor)
+    except Exception:
+        if cursor is not None:
+            cursor["status"] = "error"
+            _save_deep_review_cursor(group_key, cursor)
+        raise
     finally:
-        _DEEP_REVIEW_LOCK.release()
-
+        _DEEP_REVIEW_GROUP = None
+        try:
+            update_control(final=True)
+        finally:
+            _DEEP_REVIEW_LOCK.release()
 
 def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
     group_name = (
@@ -1728,19 +1803,38 @@ def handle_member_cleanup_callback(
         _bot_message(token, chat_id, menu["text"], menu["reply_markup"])
         return True
 
-    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "dv", "dr", "dc"}:
+    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "dv", "dx", "dr", "dc"}:
         action, group_key = parts[1], parts[2]
         if group_key not in TELEGRAM_TARGETS:
             _answer_callback(token, callback_id, "Неизвестный канал.", True)
             return True
+        if action in {"ds", "dp", "dv", "dx", "dr"}:
+            current_id = _control_message_id(chat_id, group_key)
+            clicked_id = int(message.get("message_id") or 0)
+            if current_id and clicked_id and current_id != clicked_id:
+                _answer_callback(token, callback_id, "Эта карточка устарела. Открой актуальное меню.", True)
+                try:
+                    _bot_call(token, "editMessageReplyMarkup", {
+                        "chat_id": chat_id, "message_id": clicked_id,
+                        "reply_markup": {"inline_keyboard": []},
+                    })
+                except Exception:
+                    pass
+                return True
         _answer_callback(token, callback_id, "Открываю проверку.")
         if action == "di":
-            _deep_status_message(token, chat_id, group_key)
+            _deep_status_message(token, chat_id, group_key, final=True)
         elif action == "ds":
             _start_deep_scan(token, chat_id, group_key)
         elif action == "dp":
             if _DEEP_ACTIVE_GROUP == group_key:
                 _request_deep_stop(token, chat_id, group_key)
+            else:
+                _deep_status_message(token, chat_id, group_key)
+        elif action == "dx":
+            if _DEEP_REVIEW_GROUP == group_key:
+                _DEEP_REVIEW_STOP.set()
+                _deep_status_message(token, chat_id, group_key)
             else:
                 _deep_status_message(token, chat_id, group_key)
         elif action == "dv":
@@ -1751,9 +1845,19 @@ def handle_member_cleanup_callback(
                     _bot_message(token, chat_id, f"Не удалось показать кандидатов: {type(exc).__name__}.")
             threading.Thread(target=show_deep, name="member-cleanup-deep-review", daemon=True).start()
         elif action == "dr":
-            _bot_message(token, chat_id, "Удалить локальный результат поиска и начать заново? Решения «Оставить» и история модерации сохранятся.",
+            confirmation = _bot_message(token, chat_id, "Удалить локальный результат поиска и начать заново? Решения «Оставить» и история модерации сохранятся.",
                          {"inline_keyboard": [[{"text": "🔄 Подтвердить сброс", "callback_data": f"mc:dc:{group_key}"}]]})
+            with _STATE_LOCK:
+                state = _load_state()
+                state.setdefault("deep_reset_confirmations", {})[_control_key(chat_id, group_key)] = int(confirmation.get("message_id") or 0)
+                _save_state(state)
         elif action == "dc":
+            with _STATE_LOCK:
+                state = _load_state()
+                expected = int((state.get("deep_reset_confirmations") or {}).get(_control_key(chat_id, group_key)) or 0)
+            if not expected or int(message.get("message_id") or 0) != expected:
+                _bot_message(token, chat_id, "Подтверждение устарело. Открой актуальное меню проверки.")
+                return True
             if not _SCAN_LOCK.acquire(blocking=False):
                 _bot_message(token, chat_id, "Сначала останови текущую проверку.")
                 return True
@@ -1767,11 +1871,19 @@ def handle_member_cleanup_callback(
                 with _STATE_LOCK:
                     state = _load_state()
                     state.get("deep_review", {}).pop(group_key, None)
+                    state.get("deep_reset_confirmations", {}).pop(_control_key(chat_id, group_key), None)
                     _save_state(state)
+                try:
+                    _bot_call(token, "editMessageReplyMarkup", {
+                        "chat_id": chat_id, "message_id": expected,
+                        "reply_markup": {"inline_keyboard": []},
+                    })
+                except Exception:
+                    pass
             finally:
                 _DEEP_REVIEW_LOCK.release()
                 _SCAN_LOCK.release()
-            _deep_status_message(token, chat_id, group_key)
+            _deep_status_message(token, chat_id, group_key, final=True)
         return True
 
     if len(parts) == 4 and parts[1] == "s":

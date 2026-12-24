@@ -21,10 +21,10 @@ class DeepReviewTests(unittest.TestCase):
             patch.object(cleanup, "_load_state", side_effect=lambda: self.state),
             patch.object(cleanup, "_save_state"),
             patch.object(cleanup, "_bot_message", return_value={"message_id": 42}),
-            patch.object(cleanup, "_deep_review_progress"),
+            patch.object(cleanup, "_deep_status_message"),
+            patch("deep_member_scan.scan_stats", return_value={"profiles": 3}),
             patch.object(cleanup, "_send_review_page", return_value=True),
             patch.object(cleanup, "DEEP_REVIEW_BATCH", 1),
-            patch.object(cleanup, "DEEP_REVIEW_PER_RUN", 2),
         ]
         for item in self.patches:
             item.start()
@@ -35,6 +35,8 @@ class DeepReviewTests(unittest.TestCase):
 
         def enrich(items):
             checked.extend(item["user_id"] for item in items)
+            if checked == [1, 2]:
+                cleanup._DEEP_REVIEW_STOP.set()
             matches = [{**item, "reason_code": "profile_evidence"} for item in items
                        if item["user_id"] != 2]
             return matches, {"checked": len(items)}
@@ -43,10 +45,25 @@ class DeepReviewTests(unittest.TestCase):
              patch.object(cleanup, "_enrich_profile_candidates", side_effect=enrich):
             cleanup._show_deep_candidates("token", "123", "test")
             self.assertEqual(self.state["deep_review"]["test"]["offset"], 2)
+            self.assertEqual(self.state["deep_review"]["test"]["status"], "paused")
             cleanup._show_deep_candidates("token", "123", "test")
         self.assertEqual(checked, [1, 2, 3])
         self.assertEqual(self.state["deep_review"]["test"]["offset"], 3)
         self.assertEqual(len(self.state["review_pages"]), 2)
+
+    def test_automatically_processes_all_batches_without_another_click(self):
+        checked = []
+
+        def enrich(items):
+            checked.extend(item["user_id"] for item in items)
+            return [], {"checked": len(items)}
+
+        with patch("deep_member_scan.get_candidates", return_value=[name(i) for i in range(1, 92)]), \
+             patch.object(cleanup, "_enrich_profile_candidates", side_effect=enrich):
+            cleanup._show_deep_candidates("token", "123", "test")
+        self.assertEqual(len(checked), 91)
+        self.assertEqual(self.state["deep_review"]["test"]["status"], "completed")
+        self.assertEqual(self.state["deep_review"]["test"]["offset"], 91)
 
     def test_unavailable_profile_keeps_cursor_for_retry(self):
         with patch("deep_member_scan.get_candidates", return_value=[name(1)]), \
