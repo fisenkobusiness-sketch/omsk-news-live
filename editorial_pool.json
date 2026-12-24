@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T02:11:03+06:00",
+  "generated_at": "2026-12-25T05:41:31+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -50,10 +50,269 @@
   },
   "topics": [
     {
-      "score": 47.5,
+      "score": 34.0,
+      "base_score": 9.0,
+      "recency_score": 98.4,
+      "age_minutes": 2.9,
+      "newest_source_timestamp": 1798155517.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "auto_omsk",
+          "id": 302563,
+          "date": "2026-12-25 05:38:37",
+          "timestamp": 1798155517,
+          "text": "Улицу Масленникова и Маяковского знатно засыпали реагентами 🤬",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-107249315_302563",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "Улицу Масленникова и Маяковского знатно засыпали реагентами 🤬",
+      "primary_source": "auto_omsk",
+      "primary_url": "https://vk.ru/wall-107249315_302563",
+      "source_urls": [
+        "https://vk.ru/wall-107249315_302563"
+      ],
+      "prediction": {
+        "priority_score": 47.7,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 58.9,
+        "training_samples_1h": 679,
+        "training_samples_3h": 640,
+        "predicted_engagement_1h": 0.015849,
+        "predicted_engagement_3h": 0.012061,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.020576,
+            "engagement_3h": 0.016146,
+            "priority_score": 72.5,
+            "training_samples_1h": 323,
+            "training_samples_3h": 305,
+            "predicted_views_3h": 245,
+            "views_rank_score": 36.4,
+            "views_training_samples_3h": 305,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 1.53,
+                  "samples": 305,
+                  "rank_score": 51.0,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.22,
+                  "samples": 305,
+                  "rank_score": 21.7,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.59,
+                  "samples": 305,
+                  "rank_score": 29.3,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          },
+          "zhest": {
+            "engagement_1h": 0.009892,
+            "engagement_3h": 0.008221,
+            "priority_score": 42.9,
+            "training_samples_1h": 356,
+            "training_samples_3h": 335,
+            "predicted_views_3h": 376,
+            "views_rank_score": 47.9,
+            "views_training_samples_3h": 335,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 0.51,
+                  "samples": 335,
+                  "rank_score": 25.5,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.07,
+                  "samples": 335,
+                  "rank_score": 7.2,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.35,
+                  "samples": 335,
+                  "rank_score": 35.2,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          }
+        },
+        "editorial_audience": {
+          "audience": "golos",
+          "fit_scores": {
+            "golos": 20.0,
+            "zhest": 20.0
+          },
+          "signals": {
+            "golos": [],
+            "zhest": []
+          },
+          "ml_adjustment": 5.9
+        },
+        "views_forecast_mode": "shadow",
+        "editorial_quality_score": 53.2,
+        "editorial_quality_components": {
+          "audience_model": 72.5,
+          "event_impact": 20.0,
+          "editorial_priority": 47.7
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 98.4,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 34.0,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 23.4,
       "base_score": 32.5,
-      "recency_score": 86.1,
-      "age_minutes": 25.0,
+      "recency_score": 0.0,
+      "age_minutes": 235.5,
       "newest_source_timestamp": 1798141563.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -72,8 +331,8 @@
       "opinion_detected": false,
       "advertising_detected": false,
       "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
       "members": [
         {
           "source": "tg_omskinform_news",
@@ -98,8 +357,8 @@
         "https://t.me/omskinform_news/19882"
       ],
       "prediction": {
-        "priority_score": 57.3,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "priority_score": 27.6,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
         "exclusion_reason": null,
@@ -270,11 +529,11 @@
           "ml_adjustment": 1.4
         },
         "views_forecast_mode": "shadow",
-        "editorial_quality_score": 46.2,
+        "editorial_quality_score": 38.8,
         "editorial_quality_components": {
           "audience_model": 53.7,
           "event_impact": 20.0,
-          "editorial_priority": 57.3
+          "editorial_priority": 27.6
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -285,7 +544,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 86.1,
+          "freshness": 0,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -302,279 +561,20 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 47.5,
+          "analyzer_score": 23.4,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
       },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 34.1,
-      "base_score": 9.0,
-      "recency_score": 98.7,
-      "age_minutes": 2.3,
-      "newest_source_timestamp": 1798142928.0,
-      "viral_score": 0.0,
-      "editorial_score": 18.0,
-      "confidence": 65.0,
-      "posts": 1,
-      "social_sources": 1,
-      "views": 0.0,
-      "reposts": 0.0,
-      "likes": 0.0,
-      "comments": 0.0,
-      "content_type": "social_story",
-      "official_attribution": false,
-      "source_type": "regional_media",
-      "nonlocal_detected": false,
-      "help_request": false,
-      "opinion_detected": false,
-      "advertising_detected": false,
-      "excluded_topic": false,
-      "status": "take_now",
-      "action": "БРАТЬ В РАБОТУ",
-      "members": [
-        {
-          "source": "tg_gorod55ru",
-          "id": 24481,
-          "source_name": "Город55 | Новости Омска",
-          "source_type": "telegram",
-          "timestamp": 1798142928,
-          "date": "2026-12-25 02:08:48",
-          "text": "Высшее образование дистанционно в МТИ!\n\nПолучите диплом престижного московского вуза, не меняя привычный ритм жизни!\n\n• Полностью онлайн: учитесь в удобное время и в любом месте\n• Диплом гособразца: подтвердим квалификацию признанным документом\n• От 7500 ₽/мес.: без удара по вашему бюджету\n• Более 80 направлений: от IT и инженерии до экономики и управления\n• Программа 2 диплома: оптимально для поступающих без ЕГЭ\n• Персональный куратор: поддержим на каждом этапе – от поступления до защиты диплома\n• 5 способов оплатить обучение: подберём комфортный для вас\n\n⚡Переходи на сайт и получи скидку 10%⚡ \n\nПерейти на сайт",
-          "url": "https://t.me/gorod55ru/24481",
-          "media_type": "photo",
-          "views": null,
-          "likes": null,
-          "comments": null,
-          "reposts": null
-        }
-      ],
-      "text": "Высшее образование дистанционно в МТИ!\n\nПолучите диплом престижного московского вуза, не меняя привычный ритм жизни!\n\n• Полностью онлайн: учитесь в удобное время и в любом месте\n• Диплом гособразца: подтвердим квалификацию признанным документом\n• От 7500 ₽/мес.: без удара по вашему бюджету\n• Более 80 направлений: от IT и инженерии до экономики и управления\n• Программа 2 диплома: оптимально для поступающих без ЕГЭ\n• Персональный куратор: поддержим на каждом этапе – от поступления до защиты диплома\n• 5 способов оплатить обучение: подберём комфортный для вас\n\n⚡Переходи на сайт и получи скидку 10%⚡ \n\nПерейти на сайт",
-      "primary_source": "tg_gorod55ru",
-      "primary_url": "https://t.me/gorod55ru/24481",
-      "source_urls": [
-        "https://t.me/gorod55ru/24481"
-      ],
-      "prediction": {
-        "priority_score": 47.8,
-        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
-        "confidence": 65.0,
-        "eligible": true,
-        "exclusion_reason": null,
-        "score_version": "editorial_v2",
-        "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 51.4,
-        "training_samples_1h": 679,
-        "training_samples_3h": 640,
-        "predicted_engagement_1h": 0.012536,
-        "predicted_engagement_3h": 0.010526,
-        "audience_model_predictions": {
-          "golos": {
-            "engagement_1h": 0.015141,
-            "engagement_3h": 0.014096,
-            "priority_score": 63.3,
-            "training_samples_1h": 323,
-            "training_samples_3h": 305,
-            "predicted_views_3h": 375,
-            "views_rank_score": 55.8,
-            "views_training_samples_3h": 305,
-            "views_model_active": false,
-            "metric_forecasts": {
-              "3h": {
-                "likes": {
-                  "predicted": 1.13,
-                  "samples": 305,
-                  "rank_score": 37.6,
-                  "active": false
-                },
-                "comments": {
-                  "predicted": 0.2,
-                  "samples": 305,
-                  "rank_score": 19.5,
-                  "active": false
-                },
-                "reposts": {
-                  "predicted": 0.63,
-                  "samples": 305,
-                  "rank_score": 31.6,
-                  "active": false
-                },
-                "reach_non_subscribers": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                }
-              },
-              "24h": {
-                "views": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "likes": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "comments": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "reposts": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "reach_non_subscribers": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                }
-              }
-            }
-          },
-          "zhest": {
-            "engagement_1h": 0.009272,
-            "engagement_3h": 0.007379,
-            "priority_score": 38.5,
-            "training_samples_1h": 356,
-            "training_samples_3h": 335,
-            "predicted_views_3h": 418,
-            "views_rank_score": 53.4,
-            "views_training_samples_3h": 335,
-            "views_model_active": false,
-            "metric_forecasts": {
-              "3h": {
-                "likes": {
-                  "predicted": 0.5,
-                  "samples": 335,
-                  "rank_score": 25.2,
-                  "active": false
-                },
-                "comments": {
-                  "predicted": 0.1,
-                  "samples": 335,
-                  "rank_score": 9.7,
-                  "active": false
-                },
-                "reposts": {
-                  "predicted": 0.26,
-                  "samples": 335,
-                  "rank_score": 25.8,
-                  "active": false
-                },
-                "reach_non_subscribers": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                }
-              },
-              "24h": {
-                "views": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "likes": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "comments": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "reposts": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                },
-                "reach_non_subscribers": {
-                  "predicted": null,
-                  "samples": 0,
-                  "rank_score": null,
-                  "active": false
-                }
-              }
-            }
-          }
-        },
-        "editorial_audience": {
-          "audience": "golos",
-          "fit_scores": {
-            "golos": 20.0,
-            "zhest": 20.0
-          },
-          "signals": {
-            "golos": [],
-            "zhest": []
-          },
-          "ml_adjustment": 5.0
-        },
-        "views_forecast_mode": "shadow",
-        "editorial_quality_score": 48.6,
-        "editorial_quality_components": {
-          "audience_model": 63.3,
-          "event_impact": 20.0,
-          "editorial_priority": 47.8
-        },
-        "event_class": "general",
-        "complaint_signal": false,
-        "complaint_viral_signal": false,
-        "complaint_bonus": 0.0,
-        "low_priority_lifestyle": false,
-        "cross_source_count": 1,
-        "metric_coverage": [],
-        "coverage_ratio": 0.0,
-        "signals": {
-          "freshness": 98.7,
-          "local_relevance": 30.0,
-          "event_impact": 20.0,
-          "reach": null,
-          "engagement": null,
-          "discussion": null,
-          "reshare": null,
-          "velocity": null,
-          "cross_source_spread": 0
-        },
-        "score_weights": {
-          "freshness": 0.3448,
-          "local_relevance": 0.2759,
-          "event_impact": 0.2759,
-          "cross_source_spread": 0.1034
-        },
-        "legacy_scores": {
-          "analyzer_score": 34.1,
-          "viral_score": 0.0,
-          "editorial_score": 18.0
-        }
-      },
-      "editor_status": "🟢 В РАБОТУ",
-      "publication_mode": "editorial_work",
-      "editorial_exclusion_reason": null
-    },
-    {
-      "score": 34.3,
+      "score": 23.4,
       "base_score": 32.5,
-      "recency_score": 38.9,
-      "age_minutes": 110.0,
+      "recency_score": 0.0,
+      "age_minutes": 320.5,
       "newest_source_timestamp": 1798136464.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -619,7 +619,7 @@
         "https://t.me/omskinform_news/19881"
       ],
       "prediction": {
-        "priority_score": 41.0,
+        "priority_score": 27.6,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 65.0,
         "eligible": true,
@@ -788,11 +788,11 @@
           "ml_adjustment": 3.8
         },
         "views_forecast_mode": "shadow",
-        "editorial_quality_score": 41.9,
+        "editorial_quality_score": 38.5,
         "editorial_quality_components": {
           "audience_model": 53.2,
           "event_impact": 20.0,
-          "editorial_priority": 41.0
+          "editorial_priority": 27.6
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -803,7 +803,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 38.9,
+          "freshness": 0,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -820,7 +820,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 34.3,
+          "analyzer_score": 23.4,
           "viral_score": 3.5,
           "editorial_score": 61.4
         }
@@ -830,10 +830,269 @@
       "editorial_exclusion_reason": "below_priority_threshold"
     },
     {
-      "score": 26.6,
+      "score": 6.5,
       "base_score": 9.0,
-      "recency_score": 71.7,
-      "age_minutes": 50.9,
+      "recency_score": 0.0,
+      "age_minutes": 212.7,
+      "newest_source_timestamp": 1798142928.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 65.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "regional_media",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "reject",
+      "action": "ИСКЛЮЧИТЬ",
+      "members": [
+        {
+          "source": "tg_gorod55ru",
+          "id": 24481,
+          "source_name": "Город55 | Новости Омска",
+          "source_type": "telegram",
+          "timestamp": 1798142928,
+          "date": "2026-12-25 02:08:48",
+          "text": "Высшее образование дистанционно в МТИ!\n\nПолучите диплом престижного московского вуза, не меняя привычный ритм жизни!\n\n• Полностью онлайн: учитесь в удобное время и в любом месте\n• Диплом гособразца: подтвердим квалификацию признанным документом\n• От 7500 ₽/мес.: без удара по вашему бюджету\n• Более 80 направлений: от IT и инженерии до экономики и управления\n• Программа 2 диплома: оптимально для поступающих без ЕГЭ\n• Персональный куратор: поддержим на каждом этапе – от поступления до защиты диплома\n• 5 способов оплатить обучение: подберём комфортный для вас\n\n⚡Переходи на сайт и получи скидку 10%⚡ \n\nПерейти на сайт",
+          "url": "https://t.me/gorod55ru/24481",
+          "media_type": "photo",
+          "views": null,
+          "likes": null,
+          "comments": null,
+          "reposts": null
+        }
+      ],
+      "text": "Высшее образование дистанционно в МТИ!\n\nПолучите диплом престижного московского вуза, не меняя привычный ритм жизни!\n\n• Полностью онлайн: учитесь в удобное время и в любом месте\n• Диплом гособразца: подтвердим квалификацию признанным документом\n• От 7500 ₽/мес.: без удара по вашему бюджету\n• Более 80 направлений: от IT и инженерии до экономики и управления\n• Программа 2 диплома: оптимально для поступающих без ЕГЭ\n• Персональный куратор: поддержим на каждом этапе – от поступления до защиты диплома\n• 5 способов оплатить обучение: подберём комфортный для вас\n\n⚡Переходи на сайт и получи скидку 10%⚡ \n\nПерейти на сайт",
+      "primary_source": "tg_gorod55ru",
+      "primary_url": "https://t.me/gorod55ru/24481",
+      "source_urls": [
+        "https://t.me/gorod55ru/24481"
+      ],
+      "prediction": {
+        "priority_score": 13.8,
+        "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
+        "confidence": 65.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 51.4,
+        "training_samples_1h": 679,
+        "training_samples_3h": 640,
+        "predicted_engagement_1h": 0.012536,
+        "predicted_engagement_3h": 0.010526,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.015141,
+            "engagement_3h": 0.014096,
+            "priority_score": 63.3,
+            "training_samples_1h": 323,
+            "training_samples_3h": 305,
+            "predicted_views_3h": 375,
+            "views_rank_score": 55.8,
+            "views_training_samples_3h": 305,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 1.13,
+                  "samples": 305,
+                  "rank_score": 37.6,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.2,
+                  "samples": 305,
+                  "rank_score": 19.5,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.63,
+                  "samples": 305,
+                  "rank_score": 31.6,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          },
+          "zhest": {
+            "engagement_1h": 0.009272,
+            "engagement_3h": 0.007379,
+            "priority_score": 38.5,
+            "training_samples_1h": 356,
+            "training_samples_3h": 335,
+            "predicted_views_3h": 418,
+            "views_rank_score": 53.4,
+            "views_training_samples_3h": 335,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 0.5,
+                  "samples": 335,
+                  "rank_score": 25.2,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.1,
+                  "samples": 335,
+                  "rank_score": 9.7,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.26,
+                  "samples": 335,
+                  "rank_score": 25.8,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          }
+        },
+        "editorial_audience": {
+          "audience": "golos",
+          "fit_scores": {
+            "golos": 20.0,
+            "zhest": 20.0
+          },
+          "signals": {
+            "golos": [],
+            "zhest": []
+          },
+          "ml_adjustment": 5.0
+        },
+        "views_forecast_mode": "shadow",
+        "editorial_quality_score": 40.1,
+        "editorial_quality_components": {
+          "audience_model": 63.3,
+          "event_impact": 20.0,
+          "editorial_priority": 13.8
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 0,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 6.5,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "⚪ ИСКЛЮЧИТЬ: НИЗКИЙ ПРИОРИТЕТ",
+      "publication_mode": "below_priority_threshold",
+      "editorial_exclusion_reason": "below_priority_threshold"
+    },
+    {
+      "score": 6.5,
+      "base_score": 9.0,
+      "recency_score": 0.0,
+      "age_minutes": 261.4,
       "newest_source_timestamp": 1798140007.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -878,7 +1137,7 @@
         "https://vk.ru/wall-50738246_4003141"
       ],
       "prediction": {
-        "priority_score": 38.5,
+        "priority_score": 13.8,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -1047,11 +1306,11 @@
           "ml_adjustment": 6.4
         },
         "views_forecast_mode": "shadow",
-        "editorial_quality_score": 51.4,
+        "editorial_quality_score": 45.2,
         "editorial_quality_components": {
           "audience_model": 73.6,
           "event_impact": 20.0,
-          "editorial_priority": 38.5
+          "editorial_priority": 13.8
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -1062,7 +1321,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 71.7,
+          "freshness": 0,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1079,7 +1338,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 26.6,
+          "analyzer_score": 6.5,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
