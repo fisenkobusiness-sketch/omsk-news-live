@@ -306,8 +306,9 @@ def main() -> None:
             for audience_key, audience in AUDIENCES.items():
                 views_update = train_views_model(audience=audience_key)
                 if views_update.get("trained"):
-                    log(f"ML-модель прогнозирования просмотров {audience['name']} обновлена: {views_update['samples']} замеров, горизонт 3 ч.")
-                    views_eval = evaluate_views_model(audience=audience_key)
+                    mode = "включена в ранжирование" if views_update.get("ranking_enabled") else "пока в теневом режиме"
+                    log(f"ML-модель прогнозирования просмотров {audience['name']} обновлена: {views_update['samples']} замеров, горизонт 3 ч.; {mode}.")
+                    views_eval = views_update.get("validation") or evaluate_views_model(audience=audience_key)
                     if views_eval.get("test_samples"):
                         improvement = views_eval.get("mae_improvement_percent")
                         correlation = views_eval.get("spearman_ml")
