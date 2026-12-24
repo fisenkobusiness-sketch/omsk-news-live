@@ -188,6 +188,17 @@ def classify(p):
       "explicit_omsk_relevance":explicit_omsk,"confidence":conf
     }
 
+def prefer_news_source(members, infos):
+    """Use a news source for the link when a cluster also contains promotion."""
+    members, infos = list(members), list(infos)
+    if infos and infos[0]["advertising_signal"]:
+        clean_index = next((i for i, info in enumerate(infos) if not info["advertising_signal"]), None)
+        if clean_index is not None:
+            members.insert(0, members.pop(clean_index))
+            infos.insert(0, infos.pop(clean_index))
+    return members, infos
+
+
 def words(s): return text_signature(s)[1]
 
 def similar(a,b):
@@ -305,7 +316,7 @@ def main():
 
     out=[]
     for q in topics:
-        ms=q["members"]; infos=[classify(m["post"]) for m in ms]
+        ms, infos = prefer_news_source(q["members"], [classify(m["post"]) for m in q["members"]])
         texts=[m["text"] for m in ms]; sources={source_of(m["post"]) for m in ms if source_of(m["post"])}
         conf=round(sum(i["confidence"] for i in infos)/len(infos),1)
         official=any(i["official_attribution"] for i in infos)

@@ -69,18 +69,31 @@ REPORTING_CONTEXT = re.compile(
 )
 GIVEAWAY = re.compile(
     r"\bрозыгрыш\w*\b|"
-    r"\b(?:разыгрыва\w*|разыгра\w*|дарим|подарим|подар\w*|раздаем|раздадим)\b"
+    r"\b(?:разыгрыва(?:ем|ет|ют|ется|ются|ть)|разыгра(?:ем|ет|ют|ть)|дарим|подарим|подарю|раздаем|раздадим)\b"
     r"[\s\S]{0,180}\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|"
     r"приглашен\w*|подписк\w*|мерч\w*|ozon|руб\w*)\b|"
     r"\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|приглашен\w*|"
     r"подписк\w*|мерч\w*|ozon|руб\w*)\b"
-    r"[\s\S]{0,180}\b(?:розыгрыш\w*|разыгрыва\w*|дарим|подарим|участвуй\w*|участвовать)\b|"
+    r"[\s\S]{0,180}\b(?:розыгрыш\w*|разыгрыва(?:ем|ет|ют|ется|ются|ть)|дарим|подарим|участвуй\w*|участвовать)\b|"
     r"\bпобедител\w*\b[\s\S]{0,100}\b(?:получит\w*|выигра\w*|заберет)\b"
     r"[\s\S]{0,140}\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|"
     r"приглашен\w*|подписк\w*|мерч\w*|ozon)\b|"
     r"\b(?:участвуй\w*|участвовать|участие|подписывайтесь|сделайте\s+репост)\b"
     r"[\s\S]{0,120}\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|"
     r"приглашен\w*|подписк\w*|мерч\w*|ozon)\b",
+    re.IGNORECASE,
+)
+COMPLETED_CONTEST = re.compile(
+    r"\b(?:итог\w*|результат\w*|завершил\w*|завершен\w*|вручил\w*|наградил\w*)\b"
+    r".{0,120}\b(?:конкурс\w*|розыгрыш\w*|победител\w*|призер\w*|подарк\w*)\b|"
+    r"\b(?:конкурс\w*|розыгрыш\w*)\b.{0,100}\b(?:завершен\w*|завершил\w*|итог\w*|результат\w*)\b",
+    re.IGNORECASE,
+)
+ACTIVE_GIVEAWAY = re.compile(
+    r"\b(?:разыгрыва(?:ем|ет|ют|ется|ются|ть)|разыграем|дарим|подарим|раздаем|раздадим|"
+    r"участвуйте|участвуй\w*|сделайте\s+репост|условия\s+участия)\b|"
+    r"\b(?:нов\w*|очередн\w*|старт\w*|начал\w*|проводим)\s+(?:в\s+)?розыгрыш\w*\b|"
+    r"\bрозыгрыш\w*\s+(?:старт\w*|начал\w*|подар\w*)\b",
     re.IGNORECASE,
 )
 PROVIDER = re.compile(
@@ -286,7 +299,9 @@ def _assessment(text: str) -> dict[str, Any]:
     deadline = bool(DEADLINE.search(text))
     commercial_copy = bool(COMMERCIAL_COPY.search(text))
     reporting_context = bool(REPORTING_CONTEXT.search(text))
-    giveaway = bool(GIVEAWAY.search(text))
+    giveaway = bool(GIVEAWAY.search(text)) and (
+        not COMPLETED_CONTEST.search(text) or bool(ACTIVE_GIVEAWAY.search(text))
+    )
     social_invite = bool(GROUP_INVITE.search(text) and CONTACT_SOCIAL_PROOF.search(text))
     program_promo = bool(
         re.search(r"\(\s*0\s*\+\s*\)", text)
