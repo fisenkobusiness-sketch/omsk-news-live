@@ -64,6 +64,31 @@ class TelegramErrorTests(unittest.TestCase):
         self.assertEqual(len(markup), 1)
         self.assertEqual(len(markup[0]), 2)
 
+    def test_copy_name_is_available_when_public_username_is_missing(self):
+        candidate = {"platform": "Telegram", "user_id": 123, "button_key": "abc",
+                     "display_name": "Алина 🌸", "profile_url": "tg://user?id=123"}
+        with patch.object(cleanup, "_bot_message", return_value={"message_id": 1}) as send:
+            cleanup._candidate_message("token", "42", candidate)
+        row = send.call_args.args[3]["inline_keyboard"][1]
+        self.assertEqual(row[1], {"text": "📋 Копировать имя", "copy_text": {"text": "Алина 🌸"}})
+
+    def test_copy_name_survives_rejected_profile_button(self):
+        candidate = {"platform": "Telegram", "user_id": 123, "button_key": "abc",
+                     "display_name": "Алина 🌸"}
+        error = cleanup.TelegramAPIError("sendMessage", 400, "Bad Request: BUTTON_USER_INVALID")
+        with patch.object(cleanup, "_bot_message", side_effect=[error, {"message_id": 2}]) as send:
+            cleanup._candidate_message("token", "42", candidate)
+        rows = send.call_args.args[3]["inline_keyboard"]
+        self.assertEqual(rows[1][0]["copy_text"]["text"], "Алина 🌸")
+        self.assertNotIn("url", rows[1][0])
+
+    def test_public_profile_does_not_need_copy_button(self):
+        candidate = {"platform": "Telegram", "user_id": 123, "button_key": "abc",
+                     "display_name": "Алина", "profile_url": "https://t.me/example"}
+        with patch.object(cleanup, "_bot_message", return_value={"message_id": 1}) as send:
+            cleanup._candidate_message("token", "42", candidate)
+        self.assertEqual(len(send.call_args.args[3]["inline_keyboard"][1]), 1)
+
     def test_other_errors_do_not_trigger_duplicate_send(self):
         candidate = {"platform": "Telegram", "user_id": 123, "button_key": "abc"}
         error = cleanup.TelegramAPIError("sendMessage", 403, "Forbidden")

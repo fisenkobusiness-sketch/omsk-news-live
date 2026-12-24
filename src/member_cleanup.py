@@ -735,6 +735,7 @@ def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> i
     label = candidate.get("group_name") or candidate.get("group_key") or "сообщество"
     platform = candidate.get("platform") or "?"
     profile_url = str(candidate.get("profile_url") or "").strip()
+    display_name = str(candidate.get("display_name") or "").strip()
     text = (
         f"🔎 Проверка участников · {platform} · {label}\n\n"
         f"{candidate.get('display_name') or 'Без имени'}\n"
@@ -753,23 +754,34 @@ def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> i
             },
         ]]
     }
+    profile_button_added = False
+    copy_button = ({"text": "📋 Копировать имя", "copy_text": {"text": display_name[:256]}}
+                   if display_name else None)
     if platform == "Telegram":
         user_id = str(candidate.get("user_id") or "")
-        if not profile_url.startswith("https://t.me/") and user_id.isdigit():
+        has_public_name = profile_url.startswith("https://t.me/")
+        if not has_public_name and user_id.isdigit():
             profile_url = f"tg://user?id={user_id}"
         if profile_url.startswith(("https://t.me/", "tg://user?id=")):
-            keyboard["inline_keyboard"].append([{"text": "👤 Профиль", "url": profile_url}])
+            profile_row = [{"text": "👤 Профиль", "url": profile_url}]
+            profile_button_added = True
+            if copy_button and not has_public_name:
+                profile_row.append(copy_button)
+            keyboard["inline_keyboard"].append(profile_row)
+        elif copy_button:
+            keyboard["inline_keyboard"].append([copy_button])
     elif profile_url:
         text += f"\nПрофиль: {profile_url}"
     try:
         sent = _bot_message(token, chat_id, text, keyboard)
     except TelegramAPIError as exc:
-        if not (platform == "Telegram" and len(keyboard["inline_keyboard"]) > 1
-                and exc.invalid_button_url()):
+        if not (platform == "Telegram" and profile_button_added and exc.invalid_button_url()):
             raise
         # A rejected URL means Telegram did not send the message. Keep the
         # moderation buttons and ID, then retry once without the profile link.
         fallback = {"inline_keyboard": keyboard["inline_keyboard"][:1]}
+        if copy_button:
+            fallback["inline_keyboard"].append([copy_button])
         sent = _bot_message(token, chat_id, text + "\nСсылка на профиль недоступна.", fallback)
     return int(sent.get("message_id") or 0)
 
