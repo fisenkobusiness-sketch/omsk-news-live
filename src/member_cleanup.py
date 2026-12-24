@@ -274,6 +274,21 @@ def _nickname_review_signal(display_name: str, username: str = "") -> str | None
             "спам; проверьте профиль вручную.")
 
 
+def _target_nickname(name: str) -> bool:
+    """Match the agreed nickname styles, never infer from a profile photo."""
+    name = unicodedata.normalize("NFKC", str(name or "")).strip()
+    plain = EMOJI_SIGNAL.sub(" ", name)
+    words = re.findall(r"[а-яё]{3,}", plain, re.I)
+    if not words:
+        return False
+    if any(DIMINUTIVE_NAME.fullmatch(word) for word in words):
+        return True
+    if SWEET_ALIAS.search(plain) and len(words) >= 2:
+        return True
+    extra_names = re.search(r"\b(?:анюта|тася|стася|флора|каролина|милена|полина|алина)\b", plain, re.I)
+    return bool(EMOJI_SIGNAL.search(name) and (FEMALE_NAME_SIGNAL.search(plain) or extra_names))
+
+
 def _telegram_reason(user: Any) -> tuple[str, str] | None:
     if bool(getattr(user, "deleted", False)):
         return "deleted", "Telegram помечает аккаунт как удалённый."
@@ -295,7 +310,7 @@ def _telegram_reason(user: Any) -> tuple[str, str] | None:
     signal = _profile_signal(name)
     if signal:
         prefix = "бот" if bool(getattr(user, "bot", False)) else "профиль"
-        return "suspicious", f"В имени или username {prefix} найден маркер «{signal}»."
+        return "nickname_review", f"В имени или username {prefix} найден маркер «{signal}»; требуется дополнительный признак."
     nickname = _nickname_review_signal(display_name, getattr(user, "username", "") or "")
     if nickname:
         return "nickname_review", nickname
@@ -1163,8 +1178,15 @@ def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
 def _enrich_profile_candidates(
     found: list[dict[str, Any]], probes: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    probes = probes or []
-    targets = sum(item.get("reason_code") == "nickname_review" for item in found) + len(probes)
+    found = [dict(item) for item in found]
+    probes = [dict(item) for item in (probes or [])]
+    for item in found + probes:
+        if item.get("reason_code") == "suspicious":
+            item["reason_code"] = "nickname_review"
+        item["target_nickname"] = _target_nickname(str(item.get("display_name") or ""))
+    probes = [item for item in probes if item["target_nickname"] and item.get("photo_visible")]
+    targets = sum(item.get("reason_code") == "nickname_review" and item["target_nickname"]
+                  and item.get("photo_visible") is not False for item in found) + len(probes)
     if not targets:
         return found, {"checked": 0, "unavailable": 0, "deferred": 0}
     try:

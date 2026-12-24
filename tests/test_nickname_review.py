@@ -29,11 +29,11 @@ class NicknameReviewTests(unittest.TestCase):
         user = SimpleNamespace(first_name="Мира", last_name="Иванова", username="mira_1234")
         self.assertIsNone(_telegram_reason(user))
 
-    def test_deleted_and_explicit_markers_take_priority(self):
+    def test_deleted_is_separate_and_explicit_names_need_review(self):
         self.assertEqual(_telegram_reason(SimpleNamespace(deleted=True))[0], "deleted")
         self.assertIsNotNone(_profile_signal("pоrn"))
         user = SimpleNamespace(first_name="Мира 🔮", username="onlyfans")
-        self.assertEqual(_telegram_reason(user)[0], "suspicious")
+        self.assertEqual(_telegram_reason(user)[0], "nickname_review")
 
 
 if __name__ == "__main__":

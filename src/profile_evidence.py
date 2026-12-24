@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
-CACHE_FILE = ROOT / "runtime" / "profile_evidence_cache.json"
+CACHE_FILE = ROOT / "runtime" / "profile_evidence_v4_cache.json"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
@@ -27,18 +27,6 @@ CALL_TO_ACTION = re.compile(
 URL = re.compile(r"(?:https?://|tg://|www\.|(?:t|telegram)\.me/)[^\s]+", re.I)
 
 
-def _text_signal(text: str, links: list[str], source: str) -> str | None:
-    text = str(text or "").strip()
-    combined = " ".join([text, *[str(link or "") for link in links]])
-    match = EXPLICIT.search(combined)
-    if match:
-        return f"{source}: явный маркер «{match.group(0)[:45]}»."
-    has_link = bool(any(links) or URL.search(text))
-    if has_link and CALL_TO_ACTION.search(text):
-        return f"{source}: призыв перейти и ссылка. Проверьте вручную."
-    return None
-
-
 def _links(obj: Any) -> list[str]:
     links = []
     for field in ("entities", "media_areas"):
@@ -50,36 +38,32 @@ def _links(obj: Any) -> list[str]:
 
 
 def profile_signal(full_result: Any, stories: Any = None, channel_title: str = "",
-                   weak_nickname: bool = False) -> str | None:
-    """Use only returned text and links; never infer from a face or photo."""
+                   weak_nickname: bool = False, photo_visible: bool = False) -> str | None:
+    """Require photo, a matching nickname pattern and a visible link together."""
     full = getattr(full_result, "full_user", None)
-    if full is None:
+    if full is None or not photo_visible or not weak_nickname:
         return None
-    signal = _text_signal(getattr(full, "about", "") or "", [], "Био")
-    if signal:
-        return signal
+
+    about = str(getattr(full, "about", "") or "")
+    sources = [("био", about, [])]
+    story_list = stories if stories is not None else getattr(full, "stories", None)
+    for story in getattr(story_list, "stories", None) or ():
+        sources.append(("активной сторис", str(getattr(story, "caption", "") or ""), _links(story)))
     channel_id = getattr(full, "personal_channel_id", None)
     if channel_id is not None:
         for chat in getattr(full_result, "chats", None) or ():
             if getattr(chat, "id", None) == channel_id:
-                signal = _text_signal(getattr(chat, "title", "") or "", [], "Связанный канал")
-                if signal:
-                    return signal
-    if channel_title:
-        signal = _text_signal(channel_title, [], "Связанный канал")
-        if signal:
-            return signal
-    story_list = stories if stories is not None else getattr(full, "stories", None)
-    for story in getattr(story_list, "stories", None) or ():
-        caption = getattr(story, "caption", "") or ""
-        links = _links(story)
-        signal = _text_signal(caption, links, "Активная сторис")
-        if signal:
-            return signal
-        if weak_nickname and (links or URL.search(caption)):
-            return "Активная сторис содержит ссылку; вместе с оформлением ника требует проверки."
-    return None
+                channel_title = str(getattr(chat, "title", "") or "")
+                break
+        # A linked channel is a link to a profile-owned channel. Require
+        # explicit content in its title to avoid flagging ordinary channels.
+        if channel_title and EXPLICIT.search(channel_title):
+            return "Фото, вариант ника и ссылка на связанный канал с взрослым маркером. Проверьте вручную."
 
+    for source, text, links in sources:
+        if links or URL.search(text):
+            return f"Фото, вариант ника и ссылка в {source}. Проверьте вручную."
+    return None
 
 def _read_cache(path: Path) -> dict[str, Any]:
     try:
@@ -107,7 +91,8 @@ def enrich_candidates(
     now = int(time.time())
     cache = {key: value for key, value in cache.items()
              if isinstance(value, dict) and now - int(value.get("at") or 0) < CACHE_TTL}
-    targets = [c for c in candidates if c.get("reason_code") in {"nickname_review", "profile_probe"}]
+    targets = [c for c in candidates if c.get("reason_code") in {"nickname_review", "profile_probe"}
+               and c.get("target_nickname") and c.get("photo_visible") is not False]
     waiting = []
     for candidate in targets:
         key = str(candidate["user_id"])
@@ -161,8 +146,16 @@ def enrich_candidates(
                                 if type(exc).__name__ == "FloodWaitError":
                                     halted = True
                             time.sleep(REQUEST_GAP)
+                        photo_visible = bool(candidate.get("photo_visible"))
+                        if not photo_visible:
+                            for user in getattr(result, "users", None) or ():
+                                if getattr(user, "id", None) == user_id:
+                                    photo = getattr(user, "photo", None)
+                                    photo_visible = photo is not None and type(photo).__name__ not in {"UserProfilePhotoEmpty", "PhotoEmpty"}
+                                    break
                         signal = profile_signal(result, stories, channel_title,
-                                                weak_nickname=candidate.get("reason_code") == "nickname_review")
+                                                weak_nickname=bool(candidate.get("target_nickname")),
+                                                photo_visible=photo_visible)
                     except Exception as exc:
                         status = "unavailable"
                         if type(exc).__name__ == "FloodWaitError":
@@ -182,7 +175,7 @@ def enrich_candidates(
     stats = {"checked": 0, "unconfirmed": 0, "unavailable": 0, "deferred": 0}
     for candidate in candidates:
         item = dict(candidate)
-        if item.get("reason_code") in {"nickname_review", "profile_probe"}:
+        if item.get("reason_code") in {"nickname_review", "profile_probe"} and item.get("target_nickname") and item.get("photo_visible") is not False:
             entry = cache.get(str(item["user_id"]))
             if not entry:
                 stats["deferred"] += 1
@@ -201,5 +194,6 @@ def enrich_candidates(
                 stats["unconfirmed"] += 1
             if candidate.get("reason_code") == "profile_probe" and item.get("reason_code") != "profile_evidence":
                 continue
-        enriched.append(item)
+        if item.get("reason_code") != "profile_probe":
+            enriched.append(item)
     return enriched, stats
