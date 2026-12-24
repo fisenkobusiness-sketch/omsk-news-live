@@ -38,10 +38,10 @@ class ProfileEvidenceTests(unittest.TestCase):
         story = SimpleNamespace(caption="", entities=[], media_areas=[SimpleNamespace(url="https://example.org")])
         stories = SimpleNamespace(stories=[story])
         self.assertIn("сторис", evidence.profile_signal(full(), stories, weak_nickname=True, photo_visible=True))
-        result = full(channel_id=42, chats=[SimpleNamespace(id=42, title="РАЗДЕНЬ ЛЮБУЮ")])
-        self.assertIn("связанный канал", evidence.profile_signal(result, weak_nickname=True, photo_visible=True))
-        ordinary = full(channel_id=42, chats=[SimpleNamespace(id=42, title="Мои заметки")])
-        self.assertIsNone(evidence.profile_signal(ordinary, weak_nickname=True, photo_visible=True))
+        result = full(channel_id=42, chats=[SimpleNamespace(id=42, title="Мои заметки")])
+        self.assertIn("связанного канала", evidence.profile_signal(result, weak_nickname=True, photo_visible=True))
+        self.assertIsNone(evidence.profile_signal(result, photo_visible=True))
+        self.assertIsNone(evidence.profile_signal(full(), weak_nickname=True, photo_visible=True))
 
     def test_enrichment_and_cache(self):
         module = ModuleType("telethon")
