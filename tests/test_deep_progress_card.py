@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import nullcontext
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,81 @@ class DeepProgressTests(unittest.TestCase):
         self.assertIn("неизвестен", cleanup._format_deep_progress(10, None))
         self.assertIn("неизвестен", cleanup._format_deep_progress(11, 10))
         self.assertIn("0 из 0", cleanup._format_deep_progress(0, 0))
+
+    def test_channel_entity_is_used_when_full_count_is_missing(self):
+        functions = SimpleNamespace(channels=SimpleNamespace(GetFullChannelRequest=lambda **kw: kw))
+        client = Mock(return_value=SimpleNamespace(full_chat=SimpleNamespace(participants_count=None),
+                                                     chats=[]))
+        entity = SimpleNamespace(id=1, participants_count=1234)
+        with deep.closing(deep._connect()) as db:
+            deep._ensure_job(db, "channel")
+            deep._refresh_member_total(db, "channel", client, entity, functions)
+            self.assertEqual(deep._stats(db, "channel")["member_total"], 1234)
+
+    def test_returned_channel_can_supply_count(self):
+        functions = SimpleNamespace(channels=SimpleNamespace(GetFullChannelRequest=lambda **kw: kw))
+        client = Mock(return_value=SimpleNamespace(full_chat=SimpleNamespace(participants_count=None),
+                     chats=[SimpleNamespace(id=1, participants_count=4321)]))
+        with deep.closing(deep._connect()) as db:
+            deep._ensure_job(db, "channel")
+            deep._refresh_member_total(db, "channel", client, SimpleNamespace(id=1), functions)
+            self.assertEqual(deep._stats(db, "channel")["member_total"], 4321)
+
+    def test_status_uses_live_phase_instead_of_old_paused_record(self):
+        with patch.dict(cleanup.TELEGRAM_TARGETS, {"channel": "Канал"}):
+            stats = {"status": "paused", "profiles": 7716, "member_total": 8584}
+            for phase, label in (("starting", "Запускается"), ("running", "Выполняется"),
+                                 ("stopping", "Останавливается")):
+                text, markup = cleanup._deep_status_payload("channel", stats, phase)
+                self.assertIn(label, text)
+                self.assertIn("89,9%", text)
+                if phase == "stopping":
+                    self.assertEqual(markup["inline_keyboard"], [])
+                else:
+                    self.assertIn("mc:dp:", markup["inline_keyboard"][0][0]["callback_data"])
+
+    def test_all_saved_states_have_distinct_statuses(self):
+        with patch.dict(cleanup.TELEGRAM_TARGETS, {"channel": "Канал"}):
+            titles = set()
+            for status in ("new", "paused", "running", "rate_limited", "completed", "limit", "error"):
+                text, _ = cleanup._deep_status_payload(
+                    "channel", {"status": status, "profiles": 10, "member_total": 20}
+                )
+                titles.add(text.splitlines()[0])
+                self.assertIn("50,0%", text)
+            self.assertEqual(len(titles), 7)
+
+
+    def test_scan_publishes_count_before_periodic_progress(self):
+        import threading
+        import types
+        stop = threading.Event()
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        client.get_entity.return_value = SimpleNamespace(id=1, participants_count=12)
+
+        def request(kind):
+            if kind == "full":
+                return SimpleNamespace(full_chat=SimpleNamespace(participants_count=15), chats=[])
+            stop.set()
+            return SimpleNamespace(participants=[], users=[])
+
+        client.side_effect = request
+        telethon = types.ModuleType("telethon")
+        telethon.functions = SimpleNamespace(channels=SimpleNamespace(
+            GetFullChannelRequest=lambda **kw: "full",
+            GetParticipantsRequest=lambda **kw: "participants"))
+        telethon.types = SimpleNamespace(ChannelParticipantsSearch=lambda **kw: kw)
+        progress = Mock()
+        with patch.dict(sys.modules, {"telethon": telethon}), \
+             patch.object(deep.time, "sleep"):
+            result = deep.run_scan("channel", stop, lambda user: None, lambda: client,
+                                   nullcontext, progress=progress)
+        self.assertEqual(result["status"], "paused")
+        self.assertEqual(result["member_total"], 15)
+        self.assertEqual(progress.call_args_list[0].args[0]["member_total"], 15)
+        self.assertEqual(progress.call_args_list[0].args[0]["status"], "running")
 
 
 if __name__ == "__main__":

@@ -186,22 +186,30 @@ def reset_scan(group_key: str) -> None:
 
 def _refresh_member_total(db: sqlite3.Connection, group_key: str, client: Any, entity: Any,
                           functions: Any) -> None:
-    """Cache the latest available Telegram subscriber count without blocking status views."""
+    """Cache an available Telegram count, falling back to the channel entity."""
+    total = getattr(entity, "participants_count", None)
     try:
-        full = client(functions.channels.GetFullChannelRequest(channel=entity)).full_chat
-        total = getattr(full, "participants_count", None)
+        result = client(functions.channels.GetFullChannelRequest(channel=entity))
+        full_total = getattr(result.full_chat, "participants_count", None)
+        if isinstance(full_total, int) and full_total >= 0:
+            total = full_total
+        elif total is None:
+            for channel in getattr(result, "chats", ()) or ():
+                if getattr(channel, "id", None) == getattr(entity, "id", None):
+                    total = getattr(channel, "participants_count", None)
+                    break
     except Exception as exc:
-        # Respect Telegram's flood limits instead of continuing with more requests.
+        # A FloodWait must stop the scan rather than trigger more requests.
         if type(exc).__name__ == "FloodWaitError":
             raise
-        return
+        print(f"[Deep scan] Счётчик полного канала недоступен: {type(exc).__name__}", flush=True)
     if isinstance(total, int) and total >= 0:
         db.execute("UPDATE jobs SET member_total=? WHERE group_key=?", (total, group_key))
         db.commit()
 
-
 def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
-             client_factory: Callable[[], Any], session_lock: Callable[[], Any]) -> dict[str, Any]:
+             client_factory: Callable[[], Any], session_lock: Callable[[], Any],
+             progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     from telethon import functions, types
 
     with closing(_connect()) as db:
@@ -212,6 +220,21 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
         _status(db, group_key, "running")
         done = stats["done"]
         total_refreshed = False
+        last_notify: float | None = None
+
+        def notify_progress(force: bool = False) -> None:
+            nonlocal last_notify
+            if progress is None:
+                return
+            now = time.monotonic()
+            if not force and last_notify is not None and now - last_notify < 45:
+                return
+            last_notify = now
+            try:
+                progress(_stats(db, group_key))
+            except Exception as exc:
+                print(f"[Deep scan] Не удалось обновить прогресс: {type(exc).__name__}", flush=True)
+
         try:
             while not stop.is_set():
                 if done >= MAX_QUERIES:
@@ -231,6 +254,7 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
                         if not total_refreshed:
                             _refresh_member_total(db, group_key, client, entity, functions)
                             total_refreshed = True
+                            notify_progress(force=True)
                         for _ in range(REQUESTS_PER_SESSION):
                             if stop.is_set():
                                 break
@@ -244,6 +268,7 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
                             ))
                             _record_result(db, group_key, row["id"], row["query"], result, classify)
                             done += 1
+                            notify_progress()
                             if done >= MAX_QUERIES:
                                 break
                             time.sleep(REQUEST_GAP)
@@ -260,7 +285,7 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
                 until = int(time.time()) + max(1, int(getattr(exc, "seconds", 60)))
                 _status(db, group_key, "rate_limited", until)
             else:
-                _status(db, group_key, "paused")
+                _status(db, group_key, "error")
                 raise
         finally:
             _export_json(db, group_key)

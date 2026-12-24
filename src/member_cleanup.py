@@ -67,6 +67,8 @@ DEEP_REVIEW_BATCH = 10
 DEEP_REVIEW_PER_RUN = 80
 _DEEP_STOP = threading.Event()
 _DEEP_ACTIVE_GROUP: str | None = None
+_DEEP_PHASE: str | None = None
+_DEEP_CARD: tuple[str, int] | None = None
 
 
 def _secret(filename: str, env_name: str) -> str:
@@ -1106,66 +1108,147 @@ def _format_deep_progress(found: int, total: int | None) -> str:
             f"Осталось найти: {number(remaining)} ({percent(remaining, total)}%).")
 
 
-def _deep_status_message(token: str, chat_id: str, group_key: str) -> None:
-    from deep_member_scan import scan_stats
-
-    stats = scan_stats(group_key)
+def _deep_status_payload(group_key: str, stats: dict[str, Any],
+                         phase: str | None = None) -> tuple[str, dict[str, Any]]:
     status = stats["status"]
-    names = {"new": "ещё не запускалась", "running": "выполняется", "paused": "на паузе",
-             "rate_limited": "пауза по ограничению Telegram", "completed": "поиск завершён",
-             "limit": "достигнут предел запросов"}
-    text = (f"🔍 {TELEGRAM_TARGETS[group_key]} · {names.get(status, status)}\n"
+    names = {
+        "new": "🆕 Ещё не запускалась", "paused": "⏸ На паузе",
+        "rate_limited": "⚠️ Ограничение Telegram", "completed": "✅ Поиск завершён",
+        "limit": "⚠️ Достигнут предел запросов", "error": "⚠️ Прервана из-за ошибки",
+        "running": "⏸ Прервана после перезапуска",
+    }
+    if phase == "starting":
+        title = "🟡 Запускается"
+    elif phase == "stopping":
+        title = "🟠 Останавливается"
+    elif phase == "running":
+        title = "🟢 Выполняется"
+    else:
+        title = names.get(status, "⚠️ Неизвестное состояние")
+    text = (f"🔍 {TELEGRAM_TARGETS[group_key]} · {title}\n"
             + _format_deep_progress(stats["profiles"], stats.get("member_total")))
-    if stats["saturated"]:
+    if stats.get("saturated"):
         text += "\nЧасть поисковых совпадений ограничена Telegram."
-    if stats["next_allowed"] > int(time.time()):
+    if stats.get("next_allowed", 0) > int(time.time()):
         text += "\nПовторить после " + time.strftime("%H:%M:%S", time.localtime(stats["next_allowed"])) + "."
     rows = []
-    if _DEEP_ACTIVE_GROUP == group_key:
-        rows.append([{"text": "⏸ Остановить", "callback_data": f"mc:dp:{group_key}"}])
+    if phase:
+        if phase != "stopping":
+            rows.append([{"text": "⏸ Остановить", "callback_data": f"mc:dp:{group_key}"}])
     else:
-        if status in {"new", "paused", "rate_limited", "running"}:
+        if status in {"new", "paused", "rate_limited", "running", "error"}:
             rows.append([{"text": "▶️ Запустить / продолжить", "callback_data": f"mc:ds:{group_key}"}])
         if stats["profiles"]:
             rows.append([{"text": "📋 Показать кандидатов", "callback_data": f"mc:dv:{group_key}"}])
         if status != "new":
             rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:dr:{group_key}"}])
-    _bot_message(token, chat_id, text, {"inline_keyboard": rows})
+    return text, {"inline_keyboard": rows}
+
+
+def _deep_status_message(token: str, chat_id: str, group_key: str, *,
+                         stats: dict[str, Any] | None = None, edit_message_id: int = 0,
+                         final: bool = False, status_override: str | None = None) -> int:
+    global _DEEP_CARD
+    if stats is None:
+        from deep_member_scan import scan_stats
+        stats = scan_stats(group_key)
+    if status_override:
+        stats = {**stats, "status": status_override}
+    phase = None
+    if _DEEP_ACTIVE_GROUP == group_key:
+        phase = "stopping" if _DEEP_STOP.is_set() else (_DEEP_PHASE or "starting")
+    text, markup = _deep_status_payload(group_key, stats, phase)
+    if edit_message_id:
+        try:
+            _bot_call(token, "editMessageText", {
+                "chat_id": str(chat_id), "message_id": edit_message_id, "text": text,
+                "disable_web_page_preview": True, "reply_markup": markup,
+            })
+            return edit_message_id
+        except Exception as exc:
+            print(f"[Deep scan] Не удалось обновить карточку: {type(exc).__name__}", flush=True)
+            if not final:
+                return edit_message_id
+    sent = _bot_message(token, chat_id, text, markup)
+    message_id = int(sent.get("message_id") or 0)
+    if phase and message_id:
+        _DEEP_CARD = (str(chat_id), message_id)
+    return message_id
+
+
+def _update_deep_card(token: str, group_key: str, stats: dict[str, Any] | None = None) -> None:
+    card = _DEEP_CARD
+    if card and _DEEP_ACTIVE_GROUP == group_key:
+        _deep_status_message(token, card[0], group_key, stats=stats, edit_message_id=card[1])
+
+
+def _request_deep_stop(token: str, chat_id: str, group_key: str) -> None:
+    global _DEEP_PHASE
+    _DEEP_PHASE = "stopping"
+    _DEEP_STOP.set()
+    if _DEEP_CARD:
+        _update_deep_card(token, group_key)
+    else:
+        _deep_status_message(token, chat_id, group_key)
 
 
 def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
-    global _DEEP_ACTIVE_GROUP
+    global _DEEP_ACTIVE_GROUP, _DEEP_PHASE, _DEEP_CARD
     if not _SCAN_LOCK.acquire(blocking=False):
         _bot_message(token, chat_id, "Другая проверка уже выполняется. Дождись её или останови глубокую проверку.")
         return
     _DEEP_ACTIVE_GROUP = group_key
+    _DEEP_PHASE = "starting"
+    _DEEP_CARD = None
     _DEEP_STOP.clear()
 
     def worker() -> None:
-        global _DEEP_ACTIVE_GROUP
+        global _DEEP_ACTIVE_GROUP, _DEEP_PHASE, _DEEP_CARD
+        failed = False
+        result = None
+
+        def progress(stats: dict[str, Any]) -> None:
+            global _DEEP_PHASE
+            if not _DEEP_STOP.is_set():
+                _DEEP_PHASE = "running"
+            _update_deep_card(token, group_key, stats)
+
         try:
             from deep_member_scan import run_scan
             from external_sources import _new_telegram_client
             from telegram_session_lock import telegram_user_session_lock
 
-            run_scan(group_key, _DEEP_STOP, _telegram_reason, _new_telegram_client, telegram_user_session_lock)
+            result = run_scan(group_key, _DEEP_STOP, _telegram_reason, _new_telegram_client,
+                              telegram_user_session_lock, progress=progress)
         except Exception as exc:
-            _bot_message(token, chat_id, f"Глубокая проверка прервана: {type(exc).__name__}. Прогресс сохранён.")
+            failed = True
+            try:
+                _bot_message(token, chat_id, f"Глубокая проверка прервана: {type(exc).__name__}. Прогресс сохранён.")
+            except Exception:
+                pass
         finally:
+            card = _DEEP_CARD
             _DEEP_ACTIVE_GROUP = None
-            _SCAN_LOCK.release()
-        try:
-            _deep_status_message(token, chat_id, group_key)
-        except Exception as exc:
-            print(f"[Member cleanup] Не удалось показать статус: {type(exc).__name__}", flush=True)
+            _DEEP_PHASE = None
+            _DEEP_CARD = None
+            try:
+                target_chat, message_id = card if card else (chat_id, 0)
+                _deep_status_message(token, target_chat, group_key, stats=result, edit_message_id=message_id,
+                                     final=True, status_override="error" if failed else None)
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось показать статус: {type(exc).__name__}", flush=True)
+            finally:
+                _SCAN_LOCK.release()
 
     try:
+        _deep_status_message(token, chat_id, group_key)
         threading.Thread(target=worker, name="member-cleanup-deep", daemon=True).start()
     except Exception:
         _DEEP_ACTIVE_GROUP = None
+        _DEEP_PHASE = None
+        _DEEP_CARD = None
         _SCAN_LOCK.release()
         raise
-    _deep_status_message(token, chat_id, group_key)
 
 
 def _enrich_profile_candidates(
@@ -1602,8 +1685,7 @@ def handle_member_cleanup_callback(
             _start_deep_scan(token, chat_id, group_key)
         elif action == "dp":
             if _DEEP_ACTIVE_GROUP == group_key:
-                _DEEP_STOP.set()
-                _bot_message(token, chat_id, "⏸ Останавливаю после текущего запроса.")
+                _request_deep_stop(token, chat_id, group_key)
             else:
                 _deep_status_message(token, chat_id, group_key)
         elif action == "dv":
