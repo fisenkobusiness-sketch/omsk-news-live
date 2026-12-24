@@ -48,7 +48,7 @@ def has_promo_pattern(t):
 
 
 from metrics import aggregate_topic_stats, topic_age_hours, newest_timestamp
-from ml_model import features_for_topic, predict as ml_predict, predict_views as ml_predict_views
+from ml_model import features_for_topic, predict as ml_predict, predict_views as ml_predict_views, predict_metric
 
 OMSK_TZ = timezone(timedelta(hours=6), name="Asia/Omsk")
 
@@ -279,6 +279,21 @@ def predict(t):
         target_1h, target_n1h, _ = ml_predict(model_features, horizon=1, audience=audience_name)
         target_3h, target_n3h, target_scale = ml_predict(model_features, horizon=3, audience=audience_name)
         views_3h, views_n3h, views_scale, views_active = ml_predict_views(model_features, audience=audience_name)
+        metric_forecasts = {}
+        for horizon in (3, 24):
+            metric_forecasts[f"{horizon}h"] = {}
+            for metric in ("views", "likes", "comments", "reposts", "reach_non_subscribers"):
+                if horizon == 3 and metric == "views":
+                    continue
+                value, samples, scale, active = predict_metric(
+                    model_features, metric=metric, horizon=horizon, audience=audience_name
+                )
+                metric_forecasts[f"{horizon}h"][metric] = {
+                    "predicted": round(value, 2) if value is not None else None,
+                    "samples": samples,
+                    "rank_score": round(clamp(100 * value / max(scale, 1.0)), 1) if value is not None else None,
+                    "active": active,
+                }
         audience_predictions[audience_name] = {
             "engagement_1h": round(target_1h, 6) if target_1h is not None else None,
             "engagement_3h": round(target_3h, 6) if target_3h is not None else None,
@@ -289,6 +304,7 @@ def predict(t):
             "views_rank_score": round(clamp(100.0 * views_3h / max(views_scale, 1.0)), 1) if views_3h is not None else None,
             "views_training_samples_3h": views_n3h,
             "views_model_active": views_active,
+            "metric_forecasts": metric_forecasts,
         }
     ml_score = None
     if predicted_engagement_3h is not None:
@@ -612,3 +628,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

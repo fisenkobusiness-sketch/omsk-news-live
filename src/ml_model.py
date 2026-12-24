@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+from contextlib import closing
 import math
 import sqlite3
 from pathlib import Path
+from measurement_timing import DATA_VERSION, checkpoint_clause
 
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "runtime" / "smm_poiskovik_engagement.sqlite3"
@@ -26,7 +28,8 @@ VIEWS_MIN_RANKING_SAMPLES = 100
 VIEWS_MIN_HOLDOUT_SAMPLES = 20
 VIEWS_MIN_MAE_IMPROVEMENT_PERCENT = 5.0
 VIEWS_MIN_SPEARMAN = 0.15
-VIEWS_ACTIVATION_VERSION = 1
+VIEWS_ACTIVATION_VERSION = 2
+METRIC_NAMES = ("views", "likes", "comments", "reposts", "reach_non_subscribers")
 
 
 def _semantic_features(text):
@@ -37,7 +40,7 @@ def _semantic_features(text):
 def _model_path(horizon, audience=None):
     if audience:
         return ROOT / "runtime" / f"engagement_model_{audience}_{horizon}h.json"
-    return MODEL_PATH_1H if horizon == 1 else MODEL_PATH
+    return ROOT / "runtime" / f"engagement_model_{horizon}h.json" if horizon != 3 else MODEL_PATH
 
 
 def _views_model_path(audience=None):
@@ -50,7 +53,7 @@ def _features(row):
     posts = [m.get("post", m) if isinstance(m, dict) else {} for m in members]
     text = " ".join(str(p.get("text") or "") for p in posts)
     ts = max((int(p.get("timestamp") or 0) for p in posts), default=0)
-    hour = (ts // 3600) % 24
+    hour = (ts // 3600 + 6) % 24
     vals = [min(len(text), 2000) / 2000, math.sin(2 * math.pi * hour / 24), math.cos(2 * math.pi * hour / 24)]
     vals += _semantic_features(text)
     return [1.0] + [float(v or 0) for v in vals]
@@ -61,7 +64,7 @@ def features_for_topic(topic):
     posts = [m.get("post", m) if isinstance(m, dict) else {} for m in members]
     text = " ".join(str(p.get("text") or "") for p in posts) or str(topic.get("text") or "")
     timestamp = max((int(p.get("timestamp") or 0) for p in posts), default=0)
-    hour = (timestamp // 3600) % 24
+    hour = (timestamp // 3600 + 6) % 24
     values = [min(len(text), 2000) / 2000,
             math.sin(2 * math.pi * hour / 24), math.cos(2 * math.pi * hour / 24)]
     return values + _semantic_features(text)
@@ -96,8 +99,14 @@ def _fit(xs, ys):
 def _rank(values):
     order = sorted(range(len(values)), key=lambda i: values[i])
     ranks = [0.0] * len(values)
-    for rank, index in enumerate(order):
-        ranks[index] = float(rank)
+    i = 0
+    while i < len(order):
+        j = i + 1
+        while j < len(order) and values[order[j]] == values[order[i]]:
+            j += 1
+        for index in order[i:j]:
+            ranks[index] = (i + j - 1) / 2
+        i = j
     return ranks
 
 
@@ -113,11 +122,11 @@ def _spearman(a, b):
 
 def evaluate(db_path: Path = DB_PATH, horizon: int = 3, test_fraction: float = 0.2, paired: bool = True):
     """Chronological holdout evaluation; does not write to the database or model file."""
-    with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
-        other = 3 if horizon == 1 else 1
-        paired_clause = f" AND completed_{other}h=1 AND score_at_{other}h IS NOT NULL" if paired else ""
-        rows = db.execute(f"SELECT * FROM observations WHERE completed_{horizon}h=1 AND score_at_{horizon}h IS NOT NULL{paired_clause} ORDER BY predicted_at,observation_id").fetchall()
+        other = 3 if horizon in (1, 24) else 1
+        paired_clause = f" AND {checkpoint_clause(other)} AND score_at_{other}h IS NOT NULL" if paired else ""
+        rows = db.execute(f"SELECT * FROM observations WHERE {checkpoint_clause(horizon)} AND score_at_{horizon}h IS NOT NULL{paired_clause} ORDER BY published_at,observation_id").fetchall()
     n = len(rows); split = max(1, min(n - 1, int(n * (1.0 - test_fraction))))
     if n < 30:
         return {"samples": n, "reason": "need_30_completed_samples"}
@@ -145,10 +154,12 @@ def evaluate(db_path: Path = DB_PATH, horizon: int = 3, test_fraction: float = 0
     by_audience = {}
     for audience in sorted({row["audience"] for row in test_rows}):
         indices = [i for i, row in enumerate(test_rows) if row["audience"] == audience]
+        ml_corr = _spearman([preds[i] for i in indices], [ys_test[i] for i in indices])
+        baseline_corr = _spearman([baseline_scores[i] for i in indices], [ys_test[i] for i in indices])
         by_audience[audience] = {
             "test_samples": len(indices),
-            "spearman_ml": round(_spearman([preds[i] for i in indices], [ys_test[i] for i in indices]), 4) if len(indices) >= 2 else None,
-            "spearman_current_heuristic": round(_spearman([baseline_scores[i] for i in indices], [ys_test[i] for i in indices]), 4) if len(indices) >= 2 else None,
+            "spearman_ml": round(ml_corr, 4) if ml_corr is not None else None,
+            "spearman_current_heuristic": round(baseline_corr, 4) if baseline_corr is not None else None,
         }
     result["by_audience"] = by_audience
     return result
@@ -157,16 +168,16 @@ def evaluate(db_path: Path = DB_PATH, horizon: int = 3, test_fraction: float = 0
 def train(db_path: Path = DB_PATH, model_path: Path | None = None, horizon: int = 3, audience: str | None = None):
     """Train ridge regression on completed checkpoints; persist coefficients atomically."""
     model_path = model_path or _model_path(horizon, audience)
-    with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         where_audience = " AND audience=?" if audience else ""
         params = (audience,) if audience else ()
-        rows = db.execute(f"SELECT * FROM observations WHERE completed_{horizon}h=1 AND score_at_{horizon}h IS NOT NULL{where_audience} ORDER BY predicted_at", params).fetchall()
+        rows = db.execute(f"SELECT * FROM observations WHERE {checkpoint_clause(horizon)} AND score_at_{horizon}h IS NOT NULL{where_audience} ORDER BY published_at,observation_id", params).fetchall()
     if len(rows) < 30:
         return {"trained": False, "samples": len(rows), "reason": "need_30_completed_samples"}
     try:
         current = json.loads(model_path.read_text(encoding="utf-8"))
-        if current.get("samples") == len(rows) and current.get("horizon_hours") == horizon and current.get("audience") == audience and current.get("features") == list(FEATURES):
+        if current.get("data_version") == DATA_VERSION and current.get("samples") == len(rows) and current.get("horizon_hours") == horizon and current.get("audience") == audience and current.get("features") == list(FEATURES):
             return {"trained": False, "samples": len(rows), "reason": "up_to_date"}
     except (OSError, ValueError, TypeError):
         pass
@@ -175,7 +186,7 @@ def train(db_path: Path = DB_PATH, model_path: Path | None = None, horizon: int 
     coefficients = _fit(xs, ys)
     sorted_y = sorted(ys)
     scale = math.expm1(sorted_y[min(len(sorted_y) - 1, int(0.9 * len(sorted_y)))])
-    payload = {"version": 1, "horizon_hours": horizon, "audience": audience, "samples": len(rows), "features": list(FEATURES), "coefficients": coefficients, "score_scale": max(scale, 1e-6)}
+    payload = {"version": 1, "data_version": DATA_VERSION, "horizon_hours": horizon, "audience": audience, "samples": len(rows), "features": list(FEATURES), "coefficients": coefficients, "score_scale": max(scale, 1e-6)}
     model_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = model_path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -185,14 +196,14 @@ def train(db_path: Path = DB_PATH, model_path: Path | None = None, horizon: int 
 
 def evaluate_views(db_path: Path = DB_PATH, test_fraction: float = 0.2, audience: str | None = None):
     """Chronologically evaluate the 3-hour views forecast against a training-median baseline."""
-    with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         where_audience = " AND audience=?" if audience else ""
         params = (audience,) if audience else ()
         rows = db.execute(
             f"""SELECT * FROM observations
-                WHERE completed_3h=1 AND views_at_3h IS NOT NULL{where_audience}
-                ORDER BY predicted_at,observation_id""",
+                WHERE {checkpoint_clause(3)} AND views_at_3h IS NOT NULL{where_audience}
+                ORDER BY published_at,observation_id""",
             params,
         ).fetchall()
 
@@ -229,14 +240,14 @@ def evaluate_views(db_path: Path = DB_PATH, test_fraction: float = 0.2, audience
 def train_views(db_path: Path = DB_PATH, model_path: Path | None = None, audience: str | None = None):
     """Train a separate model for views_at_3h without changing engagement scores."""
     model_path = model_path or _views_model_path(audience)
-    with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         where_audience = " AND audience=?" if audience else ""
         params = (audience,) if audience else ()
         rows = db.execute(
             f"""SELECT * FROM observations
-                WHERE completed_3h=1 AND views_at_3h IS NOT NULL{where_audience}
-                ORDER BY predicted_at,observation_id""",
+                WHERE {checkpoint_clause(3)} AND views_at_3h IS NOT NULL{where_audience}
+                ORDER BY published_at,observation_id""",
             params,
         ).fetchall()
 
@@ -245,7 +256,8 @@ def train_views(db_path: Path = DB_PATH, model_path: Path | None = None, audienc
     try:
         current = json.loads(model_path.read_text(encoding="utf-8"))
         if (
-            current.get("target") == "views_at_3h"
+            current.get("data_version") == DATA_VERSION
+            and current.get("target") == "views_at_3h"
             and current.get("samples") == len(rows)
             and current.get("audience") == audience
             and current.get("features") == list(FEATURES)
@@ -274,6 +286,7 @@ def train_views(db_path: Path = DB_PATH, model_path: Path | None = None, audienc
     views_scale = math.expm1(sorted_y[min(len(sorted_y) - 1, int(0.9 * len(sorted_y)))])
     payload = {
         "version": 1,
+        "data_version": DATA_VERSION,
         "model_type": "ridge_views_3h_v1",
         "target": "views_at_3h",
         "horizon_hours": 3,
@@ -330,12 +343,12 @@ def predict(features: list[float], model_path: Path | None = None, horizon: int 
     model_path = model_path or _model_path(horizon, audience)
     model = _load_model(model_path)
     try:
-        if model is None or model.get("features") != list(FEATURES):
+        if model is None or model.get("data_version") != DATA_VERSION or model.get("features") != list(FEATURES):
             return None, 0, 1.0
         coeff = model["coefficients"]
         value = math.expm1(sum(c * x for c, x in zip(coeff, [1.0] + features)))
         return max(0.0, value), int(model["samples"]), float(model.get("score_scale", 1.0))
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, OverflowError):
         return None, 0, 1.0
 
 
@@ -344,7 +357,7 @@ def predict_views(features: list[float], model_path: Path | None = None, audienc
     model_path = model_path or _views_model_path(audience)
     model = _load_model(model_path)
     try:
-        if model is None or model.get("target") != "views_at_3h" or model.get("features") != list(FEATURES):
+        if model is None or model.get("data_version") != DATA_VERSION or model.get("target") != "views_at_3h" or model.get("features") != list(FEATURES):
             return None, 0, 1.0, False
         coeff = model["coefficients"]
         value = math.expm1(sum(c * x for c, x in zip(coeff, [1.0] + features)))
@@ -356,3 +369,83 @@ def predict_views(features: list[float], model_path: Path | None = None, audienc
         )
     except (ValueError, KeyError, TypeError):
         return None, 0, 1.0, False
+
+
+def _metric_path(metric: str, horizon: int, audience: str | None) -> Path:
+    if metric not in METRIC_NAMES or horizon not in (3, 24):
+        raise ValueError("Unsupported metric or horizon")
+    return ROOT / "runtime" / f"metric_{audience or 'all'}_{metric}_{horizon}h.json"
+
+
+def train_metric(db_path: Path = DB_PATH, model_path: Path | None = None, *,
+                 metric: str, horizon: int = 3, audience: str | None = None):
+    """Fit independent count forecasts. Missing reach is never treated as zero."""
+    default_path = _metric_path(metric, horizon, audience)
+    model_path = model_path or default_path
+    where_audience = " AND audience=?" if audience else ""
+    params = (audience,) if audience else ()
+    field = f"{metric}_at_{horizon}h"
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute(
+            f"SELECT * FROM observations WHERE {checkpoint_clause(horizon)} "
+            f"AND {field} IS NOT NULL AND {field} >= 0{where_audience} "
+            "ORDER BY published_at,observation_id", params
+        ).fetchall()
+    n = len(rows)
+    if n < 30:
+        return {"trained": False, "samples": n, "reason": "need_30_completed_samples"}
+    target = f"{metric}_at_{horizon}h"
+    try:
+        old = json.loads(model_path.read_text(encoding="utf-8"))
+        if (old.get("data_version") == DATA_VERSION and old.get("target") == target
+            and old.get("audience") == audience and old.get("samples") == n
+            and old.get("features") == list(FEATURES)):
+            return {"trained": False, "samples": n, "reason": "up_to_date"}
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    xs = [_features(row) for row in rows]
+    ys = [math.log1p(row[field]) for row in rows]
+    split = max(1, min(n - 1, int(n * 0.8)))
+    hold_coeff = _fit(xs[:split], ys[:split])
+    preds = [sum(c*x for c, x in zip(hold_coeff, row)) for row in xs[split:]]
+    actual = ys[split:]
+    baseline = sorted(ys[:split])[split // 2]
+    base_mae = sum(abs(y-baseline) for y in actual) / len(actual)
+    mae = sum(abs(y-p) for y, p in zip(actual, preds)) / len(actual)
+    improvement = 100 * (base_mae-mae) / base_mae if base_mae else None
+    corr = _spearman(preds, actual)
+    enabled = (n >= VIEWS_MIN_RANKING_SAMPLES and len(actual) >= VIEWS_MIN_HOLDOUT_SAMPLES
+               and improvement is not None and improvement >= VIEWS_MIN_MAE_IMPROVEMENT_PERCENT
+               and corr is not None and corr >= VIEWS_MIN_SPEARMAN)
+    sorted_y = sorted(ys)
+    scale = math.expm1(sorted_y[min(n-1, int(0.9*n))])
+    payload = {
+        "data_version": DATA_VERSION, "target": target, "audience": audience,
+        "samples": n, "features": list(FEATURES), "coefficients": _fit(xs, ys),
+        "scale": max(1.0, scale), "ranking_enabled": enabled,
+        "validation": {"test_samples": len(actual),
+                       "mae_improvement_percent": round(improvement, 2) if improvement is not None else None,
+                       "spearman": round(corr, 4) if corr is not None else None},
+    }
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = model_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(model_path)
+    return {"trained": True, "samples": n, "ranking_enabled": enabled, "validation": payload["validation"]}
+
+
+def predict_metric(features: list[float], *, metric: str, horizon: int = 3,
+                   audience: str | None = None, model_path: Path | None = None):
+    default_path = _metric_path(metric, horizon, audience)
+    model = _load_model(model_path or default_path)
+    try:
+        if (not model or model.get("data_version") != DATA_VERSION
+            or model.get("target") != f"{metric}_at_{horizon}h"
+            or model.get("features") != list(FEATURES)):
+            return None, 0, 1.0, False
+        value = math.expm1(sum(c*x for c, x in zip(model["coefficients"], [1.0] + features)))
+        return max(0.0, value), int(model["samples"]), float(model.get("scale", 1.0)), bool(model.get("ranking_enabled"))
+    except (ValueError, KeyError, TypeError, OverflowError):
+        return None, 0, 1.0, False
+

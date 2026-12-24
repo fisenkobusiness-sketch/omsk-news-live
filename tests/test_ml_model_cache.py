@@ -16,6 +16,7 @@ import ml_model  # noqa: E402
 
 def model_payload(samples: int, intercept: float = 0.0) -> dict:
     return {
+        "data_version": ml_model.DATA_VERSION,
         "features": list(ml_model.FEATURES),
         "coefficients": [intercept] + [0.0] * len(ml_model.FEATURES),
         "samples": samples,
@@ -68,3 +69,4 @@ class ModelCacheTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

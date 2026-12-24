@@ -346,8 +346,29 @@ def audience_views_rank_score(topic: dict[str, Any]) -> float | None:
     return max(scores) if scores else None
 
 
+def secondary_metric_rank_score(topic: dict[str, Any]) -> float | None:
+    """Use only validated three-hour forecasts for the selected audience."""
+    models = (topic.get("prediction") or {}).get("audience_model_predictions") or {}
+    label = audience_label(topic)
+    keys = ("golos",) if label == "Голос Омска" else ("zhest",) if label == "Жесть Омска" else ("golos", "zhest")
+    weights = {"reposts": 0.45, "comments": 0.30, "reach_non_subscribers": 0.20, "likes": 0.05}
+    scores = []
+    for key in keys:
+        model = models.get(key) or {}
+        forecasts = (model.get("metric_forecasts") or {}).get("3h") or {}
+        weighted = []
+        for metric, weight in weights.items():
+            value = forecasts.get(metric) or {}
+            score = value.get("rank_score")
+            if value.get("active") is True and isinstance(score, (int, float)):
+                weighted.append((weight, float(score)))
+        if weighted:
+            scores.append(sum(w*s for w,s in weighted) / sum(w for w,_ in weighted))
+    return max(scores) if scores else None
+
+
 def candidate_rank_score(topic: dict[str, Any]) -> float:
-    """Blend the validated views forecast into ordering, leaving eligibility unchanged."""
+    """Blend validated forecasts and editorial fit, with existing fallback scores."""
     editorial_score = editorial_quality(topic)["score"]
     views_score = audience_views_rank_score(topic)
     base = editorial_score if views_score is None else 0.8 * editorial_score + 0.2 * views_score
@@ -365,7 +386,10 @@ def candidate_rank_score(topic: dict[str, Any]) -> float:
         fit = min((fit_scores.get(key, 0) for key in ("golos", "zhest")), default=0)
     else:
         fit = None
-    return base if not isinstance(fit, (int, float)) else 0.9 * base + 0.1 * fit
+    if isinstance(fit, (int, float)):
+        base = 0.9 * base + 0.1 * fit
+    secondary = secondary_metric_rank_score(topic)
+    return base if secondary is None else 0.85 * base + 0.15 * secondary
 
 
 def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
@@ -1392,3 +1416,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
