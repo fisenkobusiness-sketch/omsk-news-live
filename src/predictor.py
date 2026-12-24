@@ -277,7 +277,7 @@ def predict(t):
     for audience_name in ("golos", "zhest"):
         target_1h, target_n1h, _ = ml_predict(model_features, horizon=1, audience=audience_name)
         target_3h, target_n3h, target_scale = ml_predict(model_features, horizon=3, audience=audience_name)
-        views_3h, views_n3h, views_scale = ml_predict_views(model_features, audience=audience_name)
+        views_3h, views_n3h, views_scale, views_active = ml_predict_views(model_features, audience=audience_name)
         audience_predictions[audience_name] = {
             "engagement_1h": round(target_1h, 6) if target_1h is not None else None,
             "engagement_3h": round(target_3h, 6) if target_3h is not None else None,
@@ -287,6 +287,7 @@ def predict(t):
             "predicted_views_3h": round(views_3h) if views_3h is not None else None,
             "views_rank_score": round(clamp(100.0 * views_3h / max(views_scale, 1.0)), 1) if views_3h is not None else None,
             "views_training_samples_3h": views_n3h,
+            "views_model_active": views_active,
         }
     ml_score = None
     if predicted_engagement_3h is not None:
@@ -329,7 +330,11 @@ def predict(t):
         "predicted_engagement_1h": round(predicted_engagement_1h, 6) if predicted_engagement_1h is not None else None,
         "predicted_engagement_3h": round(predicted_engagement_3h, 6) if predicted_engagement_3h is not None else None,
         "audience_model_predictions": audience_predictions,
-        "views_forecast_mode": "shadow",
+        "views_forecast_mode": (
+            "ranking"
+            if any(model.get("views_model_active") for model in audience_predictions.values())
+            else "shadow"
+        ),
         "editorial_quality_score": quality_assessment["score"],
         "editorial_quality_components": quality_assessment["components"],
         "event_class": event_class,
