@@ -642,9 +642,8 @@ def member_cleanup_menu() -> dict[str, Any]:
     rows.append([{"text": "🔍 Глубокая проверка", "callback_data": "mc:deep"}])
     return {
         "text": (
-            "Выбери одно Telegram-сообщество. Проверю удалённые аккаунты, явные слова "
-            "adult-спама и необычное оформление ников. Слабые признаки показываются "
-            "отдельно для ручной проверки и сами по себе не доказывают спам."
+            "Выбери Telegram-сообщество. Проверю удалённые аккаунты и сочетание "
+            "аватарки, варианта ника и ссылки. Кандидатов покажу для ручного решения."
         ),
         "reply_markup": {"inline_keyboard": rows},
     }
@@ -1052,6 +1051,13 @@ def _create_review_page(chat_id: str, candidates: list[dict[str, Any]]) -> str:
     return page_key
 
 
+def _is_weak_telegram_candidate(candidate: dict[str, Any]) -> bool:
+    """Do not reopen old Telegram cards based only on nickname markers."""
+    return candidate.get("platform") == "Telegram" and candidate.get("reason_code") in {
+        "nickname_review", "suspicious"
+    }
+
+
 def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
     if not _REVIEW_PAGE_LOCK.acquire(blocking=False):
         _bot_message(token, chat_id, "Карточки уже отправляются. Дождись окончания.")
@@ -1071,7 +1077,8 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
                 if offset >= len(keys):
                     return
                 candidate = state["candidates"].get(keys[offset])
-                if not isinstance(candidate, dict) or candidate.get("status") != "pending":
+                if (not isinstance(candidate, dict) or candidate.get("status") != "pending"
+                    or _is_weak_telegram_candidate(candidate)):
                     page["offset"] = offset + 1
                     _save_state(state)
                     continue
@@ -1202,13 +1209,6 @@ def _enrich_profile_candidates(
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
 
 
-def _weak_review_button(chat_id: str, weak: list[dict[str, Any]]) -> list[list[dict[str, str]]]:
-    if not weak:
-        return []
-    key = _create_review_page(chat_id, weak)
-    return [[{"text": f"🟡 Показать слабые совпадения ({len(weak)})", "callback_data": f"mc:n:{key}"}]]
-
-
 def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
     from deep_member_scan import get_candidates
 
@@ -1221,9 +1221,9 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             or state["candidates"][_candidate_key("Telegram", group_key, item["user_id"])].get("status")
             in {"pending"}]
     found, profile_stats = _enrich_profile_candidates(found)
+    found = [item for item in found if item.get("reason_code") in {"deleted", "profile_evidence"}]
     _, pending = _store_candidates(found)
     deleted = [item for item in pending if item.get("reason_code") == "deleted"]
-    weak = [item for item in pending if item.get("reason_code") == "nickname_review"]
     review = [item for item in pending if item.get("reason_code") not in {"deleted", "nickname_review"}]
     summary = f"🔍 {TELEGRAM_TARGETS[group_key]} · кандидатов из сохранённого поиска: {len(review)}.\nПрофили могли измениться после сбора."
     if profile_stats.get("deferred"):
@@ -1232,7 +1232,6 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
     rows = []
     if batch_key:
         rows.append([{"text": f"🚫 Забанить удалённые ({len(deleted)})", "callback_data": f"mc:ba:{batch_key}"}])
-    rows.extend(_weak_review_button(chat_id, weak))
     if profile_stats.get("deferred"):
         rows.append([{"text": "▶️ Продолжить проверку профилей", "callback_data": f"mc:dv:{group_key}"}])
     sent = _bot_message(token, chat_id, summary, {"inline_keyboard": rows} if rows else None)
@@ -1257,23 +1256,26 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
             if probes or any(item.get("reason_code") == "nickname_review" for item in found):
                 _bot_message(token, chat_id, "🔎 Проверяю доступные био, связанные каналы и активные сторис. Это может занять несколько минут.")
                 found, profile_stats = _enrich_profile_candidates(found, probes)
+        if platform == "Telegram":
+            found = [item for item in found if item.get("reason_code") in {"deleted", "profile_evidence"}]
         _, current_pending = _store_candidates(found)
         deleted = [candidate for candidate in current_pending if candidate.get("reason_code") == "deleted"]
-        weak = [candidate for candidate in current_pending if candidate.get("reason_code") == "nickname_review"]
         suspicious = [candidate for candidate in current_pending
                       if candidate.get("reason_code") not in {"deleted", "nickname_review"}]
         summary_text = (
-            f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}.\n"
-            f"Удалённых аккаунтов: {len(deleted)}. Кандидатов с дополнительными признаками: {len(suspicious)}.\n"
-            f"Ники без дополнительных сигналов: {len(weak)}."
+            f"Проверка «{group_name}» завершена.\n"
+            f"Найдено профилей: {scanned}.\n"
+            f"Удалённых аккаунтов: {len(deleted)}.\n"
+            f"Кандидатов на проверку: {len(suspicious)}."
         )
         if platform == "Telegram":
-            summary_text += "\n" + _coverage_summary(details)
-            summary_text += f"\nПрофили проверены: {profile_stats.get('checked', 0)}."
+            summary_text += f"\nДополнительно проверено профилей: {profile_stats.get('checked', 0)}."
             if profile_stats.get("unavailable"):
-                summary_text += f" Недоступны частично или полностью: {profile_stats['unavailable']}."
+                summary_text += f" Недоступно: {profile_stats['unavailable']}."
             if profile_stats.get("deferred"):
                 summary_text += f" Ожидают проверки: {profile_stats['deferred']}."
+            if any(details.get(key) for key in ("list_warning", "log_warning", "search_warning")):
+                summary_text += "\n⚠️ Часть источников участников недоступна."
             try:
                 _record_coverage(group_key, details)
             except OSError:
@@ -1284,7 +1286,6 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
             batch_key = _create_deleted_batch(deleted, chat_id=chat_id, summary_text=summary_text)
             rows.append([{"text": f"🚫 Забанить удалённые ({len(deleted)})",
                           "callback_data": f"mc:ba:{batch_key}"}])
-        rows.extend(_weak_review_button(chat_id, weak))
         if platform == "Telegram" and profile_stats.get("deferred"):
             rows.append([{"text": "▶️ Продолжить проверку профилей", "callback_data": f"mc:s:tg:{group_key}"}])
         summary = _bot_message(token, chat_id, summary_text, {"inline_keyboard": rows} if rows else None)
@@ -1580,6 +1581,9 @@ def handle_member_cleanup_callback(
             )
             if not candidate or candidate.get("status") != "pending":
                 _answer_callback(token, callback_id, "Эта карточка уже обработана.", True)
+                return True
+            if action == "delete" and _is_weak_telegram_candidate(candidate):
+                _answer_callback(token, callback_id, "Слабое совпадение больше не проверяется.", True)
                 return True
             if action == "delete":
                 state["candidates"][candidate["key"]]["status"] = "deleting"
