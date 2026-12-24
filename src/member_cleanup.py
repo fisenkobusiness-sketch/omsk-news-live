@@ -120,7 +120,7 @@ class TelegramAPIError(RuntimeError):
     def invalid_button_url(self) -> bool:
         description = self.description.lower()
         return self.code == 400 and any(marker in description for marker in (
-            "button_url_invalid", "button url is invalid", "inline keyboard button url",
+            "button_url_invalid", "button_user_invalid", "button url is invalid", "inline keyboard button url",
             "wrong http url", "url host is empty",
         ))
 

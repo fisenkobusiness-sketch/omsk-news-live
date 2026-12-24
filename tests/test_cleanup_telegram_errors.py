@@ -54,6 +54,16 @@ class TelegramErrorTests(unittest.TestCase):
         self.assertEqual(len(markup["inline_keyboard"]), 1)
         self.assertEqual(len(markup["inline_keyboard"][0]), 2)
 
+    def test_invalid_user_button_falls_back_without_stopping_review(self):
+        candidate = {"platform": "Telegram", "user_id": 123, "button_key": "abc"}
+        error = cleanup.TelegramAPIError("sendMessage", 400, "Bad Request: BUTTON_USER_INVALID")
+        with patch.object(cleanup, "_bot_message", side_effect=[error, {"message_id": 78}]) as send:
+            self.assertEqual(cleanup._candidate_message("token", "42", candidate), 78)
+        self.assertEqual(send.call_count, 2)
+        markup = send.call_args.args[3]["inline_keyboard"]
+        self.assertEqual(len(markup), 1)
+        self.assertEqual(len(markup[0]), 2)
+
     def test_other_errors_do_not_trigger_duplicate_send(self):
         candidate = {"platform": "Telegram", "user_id": 123, "button_key": "abc"}
         error = cleanup.TelegramAPIError("sendMessage", 403, "Forbidden")
