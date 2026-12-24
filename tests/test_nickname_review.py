@@ -13,6 +13,11 @@ class NicknameReviewTests(unittest.TestCase):
             ("Сашуля 🍼", ""),
             ("Мира 🔮", ""),
             ("Ника Конфетка", ""),
+            ("Оля Зайка", ""),
+            ("Тася Зайка", ""),
+            ("Ника Киса", ""),
+            ("Катенька", ""),
+            ("Миленочка", ""),
             ("Mira City 🐚", "mira_name_c332j"),
         ):
             with self.subTest(name=name):

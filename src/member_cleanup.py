@@ -50,7 +50,13 @@ FEMALE_NAME_SIGNAL = re.compile(
     re.IGNORECASE,
 )
 EMOJI_SIGNAL = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF]")
-SWEET_ALIAS = re.compile(r"\b(?:конфетк\w*|зефирк\w*|сахароч\w*|плюшк\w*|лапочк\w*)\b", re.I)
+SWEET_ALIAS = re.compile(r"\b(?:конфетк\w*|зефирк\w*|сахароч\w*|плюшк\w*|лапочк\w*|"
+                         r"зайка|зайчик|заинька|котик|котёнок|котенок|кошечка|киска|киса|"
+                         r"мурочка|мурка|милашка|пупсик|солнышко)\b", re.I)
+DIMINUTIVE_NAME = re.compile(r"[а-яё]{3,}(?:очка|ечка|енька|онька|ушка|юшка|уся)", re.I)
+NICKNAME_SEARCH_TERMS = ("зайка", "заинька", "зайчик", "конфетка", "лапочка", "кошечка",
+                         "киса", "мурочка", "милашка", "кат", "мил", "наст", "даш",
+                         "маш", "анн", "вик", "лер", "полин", "юл")
 HANDLE_SUFFIX = re.compile(r"(?:^|_)[a-z]{1,6}\d{2,}[a-z]{0,3}$", re.I)
 HOMOGLYPHS = str.maketrans("аеорсхуктмн", "aeopcxyktmh")
 
@@ -134,7 +140,7 @@ def _save_state(state: dict[str, Any]) -> None:
 
 def _record_coverage(group_key: str, details: dict[str, Any]) -> None:
     """Keep a local, aggregate-only record of the latest read-only scan."""
-    fields = ("total", "list_count", "log_count", "list_warning", "log_warning")
+    fields = ("total", "list_count", "log_count", "search_count", "list_warning", "log_warning", "search_warning")
     entry = {key: details.get(key) for key in fields}
     entry["checked_at_unix"] = int(time.time())
     with _STATE_LOCK:
@@ -154,8 +160,9 @@ def _record_coverage(group_key: str, details: dict[str, Any]) -> None:
 def _coverage_summary(details: dict[str, Any]) -> str:
     listed = int(details.get("list_count") or 0)
     logged = int(details.get("log_count") or 0)
-    lines = [f"Из списка Telegram: {listed}; дополнительно из журнала: {logged}."]
-    for key in ("list_warning", "log_warning"):
+    searched = int(details.get("search_count") or 0)
+    lines = [f"Из списка Telegram: {listed}; из журнала: {logged}; по поиску ников: {searched}."]
+    for key in ("list_warning", "log_warning", "search_warning"):
         if details.get(key):
             lines.append("⚠️ " + str(details[key]))
     return "\n".join(lines)
@@ -255,8 +262,10 @@ def _nickname_review_signal(display_name: str, username: str = "") -> str | None
     suffix = bool(HANDLE_SUFFIX.search(handle))
     if decorated and (len(words) == 1 or _female_name_with_emoji(name)):
         detail = "Имя с эмодзи"
-    elif sweet and len(words) >= 2:
-        detail = "Имя с ласковым прозвищем"
+    elif sweet:
+        detail = "Ласковое прозвище в имени"
+    elif len(words) == 1 and DIMINUTIVE_NAME.fullmatch(words[0]):
+        detail = "Уменьшительная форма имени"
     elif suffix and decorated:
         detail = "Эмодзи и буквенно-цифровой суффикс username"
     else:
@@ -383,6 +392,37 @@ def _current_telegram_participant(client: Any, entity: Any, participant: Any) ->
     return current
 
 
+def _search_nickname_members(client: Any, entity: Any, seen: set[int],
+                             inspect_user: Any, details: dict[str, Any]) -> None:
+    """Supplement the recent list with bounded, read-only nickname searches."""
+    from telethon import functions, types
+
+    for term in NICKNAME_SEARCH_TERMS:
+        try:
+            result = client(functions.channels.GetParticipantsRequest(
+                channel=entity, filter=types.ChannelParticipantsSearch(q=term),
+                offset=0, limit=200, hash=0,
+            ))
+            member_ids = set()
+            for participant in getattr(result, "participants", ()):
+                user_id = getattr(participant, "user_id", None)
+                if user_id is None:
+                    user_id = getattr(getattr(participant, "peer", None), "user_id", None)
+                if user_id is not None:
+                    member_ids.add(int(user_id))
+            for user in getattr(result, "users", ()):
+                user_id = int(getattr(user, "id", 0) or 0)
+                if user_id in member_ids and user_id not in seen:
+                    seen.add(user_id)
+                    details["search_count"] = int(details.get("search_count") or 0) + 1
+                    inspect_user(user)
+        except Exception as exc:
+            details["search_warning"] = f"Поиск ников прерван ({type(exc).__name__})."
+            break
+        finally:
+            time.sleep(1.0)
+
+
 def _scan_telegram(
     group_key: str, group_name: str, details: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
@@ -396,7 +436,7 @@ def _scan_telegram(
     details = details if details is not None else {}
     found: list[dict[str, Any]] = []
     seen: set[int] = set()
-    details.update(list_count=0, log_count=0)
+    details.update(list_count=0, log_count=0, search_count=0)
 
     def inspect_user(user: Any) -> None:
         classification = _telegram_reason(user)
@@ -443,6 +483,8 @@ def _scan_telegram(
                 details["list_warning"] = (
                     f"Чтение списка прервано ({type(exc).__name__}); сохранены доступные результаты."
                 )
+                if type(exc).__name__ == "FloodWaitError":
+                    return found, len(seen)
 
             # The recent log can expose members omitted by getParticipants.
             # Only retain users whose latest visible join/leave action is a join.
@@ -462,6 +504,7 @@ def _scan_telegram(
                         except Exception as exc:
                             details["log_warning"] = "Не удалось подтвердить часть участников журнала."
                             if type(exc).__name__ == "FloodWaitError":
+                                details["rate_limited"] = True
                                 break
                             continue
                         finally:
@@ -471,6 +514,10 @@ def _scan_telegram(
                     inspect_user(user)
             except Exception as exc:
                 details["log_warning"] = f"Журнал вступлений недоступен ({type(exc).__name__})."
+                if type(exc).__name__ == "FloodWaitError":
+                    details["rate_limited"] = True
+            if not details.get("rate_limited"):
+                _search_nickname_members(client, entity, seen, inspect_user, details)
         finally:
             if client.is_connected():
                 client.disconnect()
