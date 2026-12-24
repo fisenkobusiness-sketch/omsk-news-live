@@ -15,6 +15,8 @@ from typing import Any
 
 import requests
 
+from vk_inbox_auth import get_vk_inbox_token
+
 ROOT = Path(__file__).resolve().parents[1]
 SECRETS = ROOT / ".secrets"
 RUNTIME = ROOT / "runtime"
@@ -86,7 +88,7 @@ def _secret(filename: str, env_name: str) -> str:
 def _vk_member_token() -> str:
     return (
         _secret("vk_member_cleanup_user_token.txt", "VK_MEMBER_CLEANUP_USER_TOKEN")
-        or _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
+        or get_vk_inbox_token()
     )
 
 

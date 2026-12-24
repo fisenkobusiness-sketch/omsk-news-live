@@ -2,6 +2,8 @@
 """Authorize a VK administrator account and save its user access token locally."""
 from __future__ import annotations
 
+import argparse
+import os
 import secrets
 import sys
 import webbrowser
@@ -11,6 +13,10 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import vk_inbox_auth as auth  # noqa: E402
+from community_inbox.service import VK_GROUPS  # noqa: E402
 SECRETS = ROOT / ".secrets"
 APP_ID_FILE = SECRETS / "vk_app_id.txt"
 APP_SECRET_FILE = SECRETS / "vk_app_secret.txt"
@@ -46,7 +52,7 @@ def authorization_code(value: str, expected_state: str) -> str:
     return code
 
 
-def main() -> int:
+def legacy_main() -> int:
     try:
         client_id = read_required(APP_ID_FILE, "ID приложения")
         client_secret = read_required(APP_SECRET_FILE, "защищённый ключ приложения")
@@ -106,12 +112,56 @@ def main() -> int:
         temporary = TOKEN_FILE.with_suffix(".tmp")
         temporary.write_text(access_token + "\n", encoding="utf-8")
         temporary.replace(TOKEN_FILE)
-    except (requests.RequestException, OSError, ValueError, RuntimeError) as exc:
-        print(f"Не удалось получить токен ВК: {exc}", flush=True)
+    except (requests.RequestException, OSError, ValueError, RuntimeError, EOFError):
+        print("Не удалось получить токен ВК. Проверь вход и настройки приложения.", flush=True)
         return 1
 
     print(f"✅ Пользовательский токен сохранён в {TOKEN_FILE}", flush=True)
     print("В консоль сам токен не выводился.", flush=True)
+    return 0
+
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Подключение администратора ВК")
+    parser.add_argument("--legacy", action="store_true", help="Старый вход без обновления ключа")
+    parser.add_argument("--redirect-uri", default=os.getenv("VK_ID_REDIRECT_URI", auth.DEFAULT_REDIRECT))
+    args = parser.parse_args()
+    if args.legacy:
+        if auth.OAUTH_FILE.exists():
+            print("Уже настроено обновление VK ID. Старый вход не заменяет эти данные.", flush=True)
+            return 1
+        return legacy_main()
+    try:
+        if os.getenv("VK_INBOX_USER_TOKEN", "").strip():
+            raise auth.VKAuthError("Удали VK_INBOX_USER_TOKEN из настроек запуска перед подключением VK ID.")
+        client_id = read_required(APP_ID_FILE, "ID приложения")
+        if not client_id.isdigit():
+            raise auth.VKAuthError("ID приложения должен состоять из цифр.")
+        state = secrets.token_urlsafe(24)
+        verifier = secrets.token_urlsafe(64)
+        url = auth.authorization_url(client_id, args.redirect_uri, state, verifier)
+        print("Откроется вход ВК. Используй аккаунт администратора сообществ.", flush=True)
+        print("Если браузер не открылся, открой адрес:", url, flush=True)
+        webbrowser.open(url)
+        returned = input("Вставь сюда полный адрес возврата из браузера: ").strip()
+        code, device_id = auth.parse_callback(returned, state, args.redirect_uri)
+        payload = auth.exchange_code(code, device_id, verifier, client_id, args.redirect_uri, state)
+        record = auth.make_record(payload, client_id=client_id, device_id=device_id,
+                                  redirect_uri=args.redirect_uri)
+        print("Проверяю доступ к предложкам без изменений в сообществах…", flush=True)
+        auth.validate_suggestions(record["access_token"], [g["screen_name"] for g in VK_GROUPS.values()])
+        if auth.OAUTH_FILE.exists() or (TOKEN_FILE.exists() and TOKEN_FILE.read_text(encoding="utf-8").strip()):
+            if input("Для замены сохранённого входа введи REPLACE: ").strip() != "REPLACE":
+                print("Сохранённый вход не изменён.", flush=True)
+                return 1
+        auth.install_record(record)
+    except (auth.VKAuthError, OSError, ValueError, EOFError) as exc:
+        print(f"Не удалось подключить VK ID: {exc}", flush=True)
+        print("Прежние данные входа сохранены. Если приложение не поддерживает wall, "
+              "проверь его настройки. Старый вход доступен через --legacy до настройки VK ID.", flush=True)
+        return 1
+    print(f"✅ Вход сохранён локально в {auth.OAUTH_FILE}. Ключи в консоль не выводились.", flush=True)
     return 0
 
 

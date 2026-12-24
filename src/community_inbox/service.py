@@ -15,6 +15,8 @@ from typing import Any
 
 import requests
 
+from vk_inbox_auth import VKAPIError, VKAuthError, get_vk_inbox_token, with_vk_inbox_token
+
 ROOT = Path(__file__).resolve().parents[2]
 SECRETS = ROOT / ".secrets"
 RUNTIME = ROOT / "runtime"
@@ -146,7 +148,8 @@ def _vk_call(token: str, method: str, **params: Any) -> Any:
     body = response.json()
     if body.get("error"):
         error = body["error"]
-        raise RuntimeError(f"VK {method}: {error.get('error_msg', 'API error')}")
+        message = str(error.get("error_msg") or "API error").replace(token, "[скрыто]") if token else "API error"
+        raise VKAPIError(method, int(error.get("error_code") or 0), message)
     if "response" not in body:
         raise RuntimeError(f"VK {method}: unexpected response")
     return body["response"]
@@ -707,49 +710,55 @@ def _poll_ok(
         )
 
 
+def _warn_vk_auth_once(state: dict[str, Any], telegram_token: str, chat_id: str, message: str) -> None:
+    # Keep one notification per outage, even after a restart.
+    if "vk:auth" not in _warned:
+        print(f"[Inbox VK] Авторизация недоступна: {message}", flush=True)
+        _warned.add("vk:auth")
+    if state.get("vk_auth_warning_sent"):
+        return
+    try:
+        _telegram_call(telegram_token, "sendMessage", {
+            "chat_id": chat_id,
+            "text": "⚠️ ВК: предложки временно недоступны. " + message +
+                    " Личные сообщения групп продолжают проверяться, если доступны ключи групп.",
+        })
+        state["vk_auth_warning_sent"] = True
+        _save_state(state)
+    except Exception:
+        # Retry the notification on the next poll if Telegram is unavailable.
+        pass
+
+
 def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
     """Poll supported VK/OK inboxes once; errors never stop the editorial bot."""
     state = _load_state()
-    vk_user_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
-    if not vk_user_token:
-        if "vk:user-token" not in _warned:
-            print("[Inbox VK] Не настроен пользовательский токен .secrets/vk_inbox_user_token.txt.", flush=True)
-            _warned.add("vk:user-token")
-    else:
-        for group_key, config in VK_GROUPS.items():
-            group_state = _vk_group_state(state, group_key)
-            warning_key = f"vk:group-token:{group_key}"
-            group_token = _secret(config["token_file"], config["env"])
-            try:
-                group_id = _vk_group_id(
-                    vk_user_token, state, group_key, config["screen_name"], group_state
-                )
-                if group_token:
-                    _poll_vk_messages(
-                        group_token,
-                        group_id,
-                        telegram_token,
-                        telegram_chat_id,
-                        state,
-                        group_key,
-                        config["label"],
-                        group_state,
-                    )
-                    if warning_key not in _warned:
-                        print(
-                            f"[Inbox VK] Личные сообщения подключены: {config['label']}.",
-                            flush=True,
-                        )
-                        _warned.add(warning_key)
-                elif warning_key not in _warned:
-                    print(
-                        f"[Inbox VK] {config['label']}: настройте .secrets/{config['token_file']} "
-                        "для чтения личных сообщений.",
-                        flush=True,
-                    )
-                    _warned.add(warning_key)
-                _poll_vk_suggestions(
-                    vk_user_token,
+    try:
+        vk_user_token = get_vk_inbox_token()
+        if not vk_user_token:
+            raise VKAuthError("Выполни вход администратора через tools/connect_vk_admin.py.")
+        vk_auth_failed = False
+    except VKAuthError as exc:
+        _warn_vk_auth_once(state, telegram_token, telegram_chat_id, str(exc))
+        vk_auth_failed = True
+    for group_key, config in VK_GROUPS.items():
+        group_state = _vk_group_state(state, group_key)
+        warning_key = f"vk:group-token:{group_key}"
+        group_token = _secret(config["token_file"], config["env"])
+        try:
+            group_id = group_state.get("group_id")
+            if not isinstance(group_id, int) or group_id <= 0:
+                if vk_auth_failed:
+                    if not group_token:
+                        continue
+                    group_id = _vk_group_id(group_token, state, group_key, config["screen_name"], group_state)
+                else:
+                    group_id = with_vk_inbox_token(lambda token: _vk_group_id(
+                        token, state, group_key, config["screen_name"], group_state
+                    ))
+            if group_token:
+                _poll_vk_messages(
+                    group_token,
                     group_id,
                     telegram_token,
                     telegram_chat_id,
@@ -758,11 +767,32 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
                     config["label"],
                     group_state,
                 )
-            except Exception as exc:
+                if warning_key not in _warned:
+                    print(
+                        f"[Inbox VK] Личные сообщения подключены: {config['label']}.",
+                        flush=True,
+                    )
+                    _warned.add(warning_key)
+            elif warning_key not in _warned:
                 print(
-                    f"[Inbox VK · {config['label']}] Не удалось получить новые обращения: {exc}",
+                    f"[Inbox VK] {config['label']}: настройте .secrets/{config['token_file']} "
+                    "для чтения личных сообщений.",
                     flush=True,
                 )
+                _warned.add(warning_key)
+            if not vk_auth_failed:
+                with_vk_inbox_token(lambda token: _poll_vk_suggestions(
+                    token, group_id, telegram_token, telegram_chat_id,
+                    state, group_key, config["label"], group_state,
+                ))
+                if state.pop("vk_auth_warning_sent", False):
+                    _save_state(state)
+                _warned.discard("vk:auth")
+        except VKAuthError as exc:
+            vk_auth_failed = True
+            _warn_vk_auth_once(state, telegram_token, telegram_chat_id, str(exc))
+        except Exception as exc:
+            print(f"[Inbox VK · {config['label']}] Не удалось получить новые обращения: {exc}", flush=True)
     for group_key, config in OK_GROUPS.items():
         warning_key = f"ok:{group_key}"
         ok_token = _secret(config["token_file"], config["env"])
@@ -817,15 +847,10 @@ def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
         return True
     try:
         if item.get("kind") == "suggestion" and str(item.get("platform") or "").startswith("ВК"):
-            vk_token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
-            if not vk_token:
-                raise RuntimeError("Не настроен токен администратора ВК.")
-            deleted = _vk_call(
-                vk_token,
-                "wall.delete",
-                owner_id=-int(item["group_id"]),
+            deleted = with_vk_inbox_token(lambda token: _vk_call(
+                token, "wall.delete", owner_id=-int(item["group_id"]),
                 post_id=int(item["post_id"]),
-            )
+            ))
             if deleted != 1:
                 raise RuntimeError("ВК не подтвердил удаление записи.")
             toast = "Удалено из предложки ВК."

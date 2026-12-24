@@ -14,6 +14,8 @@ from typing import Any
 
 import requests
 
+from vk_inbox_auth import VKAPIError, with_vk_inbox_token
+
 ROOT = Path(__file__).resolve().parents[1]
 SECRETS = ROOT / ".secrets"
 RUNTIME = ROOT / "runtime"
@@ -157,7 +159,8 @@ def _vk_call(token: str, method: str, **params: Any) -> Any:
     payload = response.json()
     if payload.get("error"):
         error = payload["error"]
-        raise RuntimeError(f"VK {method}: {error.get('error_msg') or 'ошибка API'}")
+        message = str(error.get("error_msg") or "ошибка API").replace(token, "[скрыто]") if token else "ошибка API"
+        raise VKAPIError(method, int(error.get("error_code") or 0), message)
     return payload.get("response")
 
 
@@ -666,16 +669,10 @@ def _delete_candidate(candidate: dict[str, Any]) -> None:
         screen_name = str(candidate.get("group_key") or "")
         if screen_name not in VK_TARGETS:
             raise RuntimeError("неизвестное VK-сообщество")
-        token = _secret("vk_inbox_user_token.txt", "VK_INBOX_USER_TOKEN")
-        if not token:
-            raise RuntimeError(
-                "для удаления VK-публикаций настройте "
-                ".secrets/vk_inbox_user_token.txt"
-            )
-        result = _vk_call(
+        result = with_vk_inbox_token(lambda token: _vk_call(
             token, "wall.delete", owner_id=int(candidate["owner_id"]),
             post_id=int(candidate["post_id"]),
-        )
+        ))
         if result != 1:
             raise RuntimeError(f"wall.delete вернул {result!r}")
         return
