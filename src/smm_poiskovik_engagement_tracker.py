@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 import requests
-from ml_model import train as train_engagement_model
+from ml_model import train as train_engagement_model, train_views as train_views_model
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -302,7 +302,11 @@ def main() -> None:
                 for audience_key in AUDIENCES:
                     target_update = train_engagement_model(horizon=horizon, audience=audience_key)
                     if target_update.get("trained"):
-                        log(f"ML-модель {AUDIENCES[audience_key]['name']} обновлена: {target_update['samples']} замеров, горизонт {horizon} ч.")
+                        log(f"ML-модель вовлечённости {AUDIENCES[audience_key]['name']} обновлена: {target_update['samples']} замеров, горизонт {horizon} ч.")
+            for audience_key, audience in AUDIENCES.items():
+                views_update = train_views_model(audience=audience_key)
+                if views_update.get("trained"):
+                    log(f"ML-модель прогнозирования просмотров {audience['name']} обновлена: {views_update['samples']} замеров, горизонт 3 ч.")
         except Exception as exc:
             log(f"ОШИБКА цикла трекера: {exc}")
         time.sleep(POLL_SECONDS)
