@@ -62,6 +62,9 @@ _STATE_LOCK = threading.RLock()
 _SCAN_LOCK = threading.Lock()
 _BULK_DELETE_LOCK = threading.Lock()
 _REVIEW_PAGE_LOCK = threading.Lock()
+_DEEP_REVIEW_LOCK = threading.Lock()
+DEEP_REVIEW_BATCH = 10
+DEEP_REVIEW_PER_RUN = 80
 _DEEP_STOP = threading.Event()
 _DEEP_ACTIVE_GROUP: str | None = None
 
@@ -1022,10 +1025,10 @@ def _is_weak_telegram_candidate(candidate: dict[str, Any]) -> bool:
     }
 
 
-def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
+def _send_review_page(token: str, chat_id: str, page_key: str) -> bool:
     if not _REVIEW_PAGE_LOCK.acquire(blocking=False):
         _bot_message(token, chat_id, "Карточки уже отправляются. Дождись окончания.")
-        return
+        return False
     try:
         sent_count = 0
         while sent_count < REVIEW_PAGE_SIZE:
@@ -1035,11 +1038,11 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
                 if (not isinstance(page, dict) or str(page.get("chat_id")) != str(chat_id)
                     or int(time.time()) - int(page.get("created_at") or 0) > REVIEW_PAGE_TTL):
                     _bot_message(token, chat_id, "Список устарел. Запусти /clean заново.")
-                    return
+                    return False
                 keys = page.get("keys") or []
                 offset = int(page.get("offset") or 0)
                 if offset >= len(keys):
-                    return
+                    return True
                 candidate = state["candidates"].get(keys[offset])
                 if (not isinstance(candidate, dict) or candidate.get("status") != "pending"
                     or _is_weak_telegram_candidate(candidate)):
@@ -1052,7 +1055,7 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
                 state = _load_state()
                 page = state.get("review_pages", {}).get(page_key)
                 if not isinstance(page, dict):
-                    return
+                    return False
                 page["offset"] = offset + 1
                 stored = state["candidates"].get(candidate["key"])
                 if isinstance(stored, dict):
@@ -1070,6 +1073,7 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> None:
             _bot_message(token, chat_id, f"Осталось карточек в списке: {remaining}.",
                          {"inline_keyboard": [[{"text": "➡️ Следующие карточки",
                          "callback_data": f"mc:n:{page_key}"}]]})
+        return True
     finally:
         _REVIEW_PAGE_LOCK.release()
 
@@ -1173,36 +1177,151 @@ def _enrich_profile_candidates(
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
 
 
+def _deep_review_cursor(group_key: str, signature: str) -> dict[str, Any]:
+    with _STATE_LOCK:
+        state = _load_state()
+        cursors = state.setdefault("deep_review", {})
+        if not isinstance(cursors, dict):
+            cursors = state["deep_review"] = {}
+        cursor = cursors.get(group_key)
+        if not isinstance(cursor, dict) or cursor.get("signature") != signature:
+            cursor = cursors[group_key] = {
+                "signature": signature, "offset": 0, "deleted_offered": False,
+            }
+            _save_state(state)
+        return dict(cursor)
+
+
+def _save_deep_review_cursor(group_key: str, cursor: dict[str, Any]) -> None:
+    with _STATE_LOCK:
+        state = _load_state()
+        state.setdefault("deep_review", {})[group_key] = dict(cursor)
+        _save_state(state)
+
+
+def _deep_review_progress(token: str, chat_id: str, message_id: int, text: str,
+                          rows: list[list[dict[str, str]]] | None = None,
+                          final: bool = False) -> None:
+    markup = {"inline_keyboard": rows or []}
+    try:
+        if not message_id:
+            raise RuntimeError("Нет ID сообщения")
+        _bot_call(token, "editMessageText", {
+            "chat_id": str(chat_id), "message_id": message_id,
+            "text": text[:3900], "disable_web_page_preview": True, "reply_markup": markup,
+        })
+    except Exception as exc:
+        # A failed progress edit must not interrupt profile checks.
+        print(f"[Member cleanup] Не удалось обновить прогресс: {type(exc).__name__}", flush=True)
+        if final:
+            _bot_message(token, chat_id, text, markup if rows else None)
+
+
 def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
     from deep_member_scan import get_candidates
 
-    found = get_candidates(group_key, TELEGRAM_TARGETS[group_key])
-    # Old snapshots must not reopen an already handled moderation decision.
-    with _STATE_LOCK:
-        state = _load_state()
-        found = [item for item in found if not isinstance(state["candidates"].get(
-            _candidate_key("Telegram", group_key, item["user_id"])), dict)
-            or state["candidates"][_candidate_key("Telegram", group_key, item["user_id"])].get("status")
-            in {"pending"}]
-    found, profile_stats = _enrich_profile_candidates(found)
-    found = [item for item in found if item.get("reason_code") in {"deleted", "profile_evidence"}]
-    _, pending = _store_candidates(found)
-    deleted = [item for item in pending if item.get("reason_code") == "deleted"]
-    review = [item for item in pending if item.get("reason_code") not in {"deleted", "nickname_review"}]
-    summary = f"🔍 {TELEGRAM_TARGETS[group_key]} · кандидатов из сохранённого поиска: {len(review)}.\nПрофили могли измениться после сбора."
-    if profile_stats.get("deferred"):
-        summary += f"\nПроверка профилей ожидает: {profile_stats['deferred']}."
-    batch_key = _create_deleted_batch(deleted, chat_id=chat_id, summary_text=summary) if deleted else None
-    rows = []
-    if batch_key:
-        rows.append([{"text": f"🚫 Забанить удалённые ({len(deleted)})", "callback_data": f"mc:ba:{batch_key}"}])
-    if profile_stats.get("deferred"):
-        rows.append([{"text": "▶️ Продолжить проверку профилей", "callback_data": f"mc:dv:{group_key}"}])
-    sent = _bot_message(token, chat_id, summary, {"inline_keyboard": rows} if rows else None)
-    if batch_key:
-        _bind_deleted_batch_message(batch_key, int(sent.get("message_id") or 0))
-    if review:
-        _send_review_page(token, chat_id, _create_review_page(chat_id, review))
+    if not _DEEP_REVIEW_LOCK.acquire(blocking=False):
+        _bot_message(token, chat_id, "Показ кандидатов уже выполняется. Дождись окончания.")
+        return
+    try:
+        label = TELEGRAM_TARGETS[group_key]
+        started = _bot_message(token, chat_id, f"🔎 {label} · загружаю сохранённые результаты.")
+        message_id = int(started.get("message_id") or 0)
+        found = get_candidates(group_key, label)
+        deleted = [item for item in found if item.get("reason_code") == "deleted"]
+        names = sorted(
+            (item for item in found
+             if item.get("reason_code") in {"nickname_review", "suspicious"}
+             and _target_nickname(str(item.get("display_name") or ""))),
+            key=lambda item: int(item["user_id"]),
+        )
+        # The saved result can grow when a paused search is resumed.
+        signature = hashlib.sha256(json.dumps(
+            [(item["user_id"], item.get("reason_code"), item.get("display_name")) for item in deleted + names],
+            ensure_ascii=False, sort_keys=True,
+        ).encode("utf-8")).hexdigest()
+        cursor = _deep_review_cursor(group_key, signature)
+        offset = min(max(0, int(cursor.get("offset") or 0)), len(names))
+        with _STATE_LOCK:
+            state = _load_state()
+            known = state["candidates"]
+
+        def still_pending(item: dict[str, Any], *, skip_notified: bool) -> bool:
+            key = _candidate_key("Telegram", group_key, item["user_id"])
+            previous = known.get(key)
+            return (not isinstance(previous, dict) or
+                    (previous.get("status") == "pending" and
+                     not previous.get("deep_deleted_offered") and
+                     (not skip_notified or not previous.get("notified_at"))))
+
+        if not cursor.get("deleted_offered"):
+            _, pending_deleted = _store_candidates(
+                [item for item in deleted if still_pending(item, skip_notified=False)]
+            )
+            if pending_deleted:
+                summary = f"🚫 {label} · удалённых аккаунтов: {len(pending_deleted)}."
+                batch_key = _create_deleted_batch(pending_deleted, chat_id=chat_id, summary_text=summary)
+                sent = _bot_message(token, chat_id, summary, {"inline_keyboard": [[{
+                    "text": f"🚫 Забанить удалённые ({len(pending_deleted)})",
+                    "callback_data": f"mc:ba:{batch_key}",
+                }]]})
+                _bind_deleted_batch_message(batch_key, int(sent.get("message_id") or 0))
+                with _STATE_LOCK:
+                    state = _load_state()
+                    for item in pending_deleted:
+                        stored = state["candidates"].get(item["key"])
+                        if isinstance(stored, dict):
+                            stored["deep_deleted_offered"] = True
+                    _save_state(state)
+            cursor["deleted_offered"] = True
+            _save_deep_review_cursor(group_key, cursor)
+
+        sent_count = 0
+        processed_this_run = 0
+        paused = False
+        _deep_review_progress(token, chat_id, message_id,
+                              f"🔎 {label} · обработано {offset} из {len(names)} записей по никам. Осталось {len(names) - offset}.")
+        while offset < len(names) and processed_this_run < DEEP_REVIEW_PER_RUN:
+            chunk = names[offset:offset + min(DEEP_REVIEW_BATCH, DEEP_REVIEW_PER_RUN - processed_this_run)]
+            eligible = [item for item in chunk if still_pending(item, skip_notified=True)]
+            enriched, stats = _enrich_profile_candidates(eligible)
+            matches = [item for item in enriched if item.get("reason_code") == "profile_evidence"]
+            _, pending = _store_candidates(matches)
+            cards = [item for item in pending if not item.get("notified_at")]
+            if cards:
+                page_key = _create_review_page(chat_id, cards)
+                if not _send_review_page(token, chat_id, page_key):
+                    paused = True
+                    break
+                sent_count += len(cards)
+            if stats.get("unavailable") or stats.get("deferred"):
+                # Retry this chunk later. Already sent cards are skipped on retry.
+                paused = True
+                break
+            offset += len(chunk)
+            processed_this_run += len(chunk)
+            cursor["offset"] = offset
+            _save_deep_review_cursor(group_key, cursor)
+            _deep_review_progress(token, chat_id, message_id,
+                                  f"🔎 {label} · обработано {offset} из {len(names)} записей по никам. "
+                                  f"Осталось {len(names) - offset}. Карточек отправлено: {sent_count}.")
+
+        remaining = len(names) - offset
+        text = (f"🔎 {label} · обработано {offset} из {len(names)} записей по никам.\n"
+                f"Карточек отправлено за этот запуск: {sent_count}.")
+        rows = []
+        if remaining:
+            text += f"\nОсталось: {remaining}."
+            if paused:
+                text += "\nПроверка приостановлена: часть данных недоступна или карточки заняты. Повтори позже."
+            rows.append([{"text": "▶️ Продолжить проверку кандидатов", "callback_data": f"mc:dv:{group_key}"}])
+        else:
+            text += "\nПроверка кандидатов завершена."
+            if not names and not deleted:
+                text += " Подходящих записей в сохранённом поиске нет."
+        _deep_review_progress(token, chat_id, message_id, text, rows, final=True)
+    finally:
+        _DEEP_REVIEW_LOCK.release()
 
 
 def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
@@ -1483,10 +1602,19 @@ def handle_member_cleanup_callback(
             if not _SCAN_LOCK.acquire(blocking=False):
                 _bot_message(token, chat_id, "Сначала останови текущую проверку.")
                 return True
+            if not _DEEP_REVIEW_LOCK.acquire(blocking=False):
+                _SCAN_LOCK.release()
+                _bot_message(token, chat_id, "Сначала дождись показа кандидатов.")
+                return True
             try:
                 from deep_member_scan import reset_scan
                 reset_scan(group_key)
+                with _STATE_LOCK:
+                    state = _load_state()
+                    state.get("deep_review", {}).pop(group_key, None)
+                    _save_state(state)
             finally:
+                _DEEP_REVIEW_LOCK.release()
                 _SCAN_LOCK.release()
             _deep_status_message(token, chat_id, group_key)
         return True
