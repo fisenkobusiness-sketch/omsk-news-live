@@ -62,5 +62,14 @@ class RemovalTests(unittest.TestCase):
             self.run_removal(ParticipantBanned(True))
 
 
+class CandidateButtonTests(unittest.TestCase):
+    def test_labels_and_callbacks(self):
+        with patch.object(cleanup, "_bot_message", return_value={"message_id": 1}) as send:
+            cleanup._candidate_message("token", "chat", {"button_key": "abc"})
+        buttons = send.call_args.args[3]["inline_keyboard"][0]
+        self.assertEqual(buttons[0], {"text": "🗑 Удалить", "callback_data": "mc:d:abc"})
+        self.assertEqual(buttons[1], {"text": "✅ Оставить", "callback_data": "mc:i:abc"})
+
+
 if __name__ == "__main__":
     unittest.main()

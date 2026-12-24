@@ -589,11 +589,11 @@ def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> i
     keyboard = {
         "inline_keyboard": [[
             {
-                "text": "Удалить",
+                "text": "🗑 Удалить",
                 "callback_data": f"mc:d:{candidate['button_key']}",
             },
             {
-                "text": "Исключить",
+                "text": "✅ Оставить",
                 "callback_data": f"mc:i:{candidate['button_key']}",
             },
         ]]
