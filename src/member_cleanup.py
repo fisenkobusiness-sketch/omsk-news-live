@@ -1298,6 +1298,10 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     text, _ = _deep_status_payload(group_key, stats, scan_phase)
     text = text.replace(f"🔍 {TELEGRAM_TARGETS[group_key]} · ",
                         f"🔍 {TELEGRAM_TARGETS[group_key]} · Сбор участников · ", 1)
+    mode_labels = {"active": "постранично", "complete": "постраничный сбор завершён",
+                   "partial": "поиск по именам"}
+    if stats.get("page_state") in mode_labels:
+        text += "\nСпособ сбора: " + mode_labels[stats["page_state"]]
     status = str(cursor.get("status") or "new")
     if _DEEP_REVIEW_GROUP == group_key:
         status = "stopping" if _DEEP_REVIEW_STOP.is_set() else "running"
@@ -1319,7 +1323,8 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     if scan_phase:
         if scan_phase != "stopping":
             rows.append([{"text": "⏸ Остановить сбор", "callback_data": f"mc:dp:{group_key}"}])
-    elif stats["status"] in {"new", "paused", "rate_limited", "running", "error"}:
+    elif (stats["status"] in {"new", "paused", "rate_limited", "running", "error", "limit"}
+          or (stats["status"] == "completed" and stats.get("page_state") == "new")):
         rows.append([{"text": "▶️ Запустить / продолжить сбор", "callback_data": f"mc:ds:{group_key}"}])
     if status == "running":
         rows.append([{"text": "⏸ Остановить проверку кандидатов", "callback_data": f"mc:dx:{group_key}"}])

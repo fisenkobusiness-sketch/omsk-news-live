@@ -17,7 +17,7 @@ RESULT_LIMIT = 200
 MAX_DEPTH = 7
 MAX_QUERIES = 10000
 REQUEST_GAP = 1.5
-REQUESTS_PER_SESSION = 5
+REQUESTS_PER_SESSION = 10
 
 
 def _connect() -> sqlite3.Connection:
@@ -27,14 +27,18 @@ def _connect() -> sqlite3.Connection:
     db.executescript("""
         CREATE TABLE IF NOT EXISTS jobs (
             group_key TEXT PRIMARY KEY, status TEXT NOT NULL,
-            next_allowed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, member_total INTEGER
+            next_allowed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, member_total INTEGER,
+            page_offset INTEGER NOT NULL DEFAULT 0, page_state TEXT NOT NULL DEFAULT 'new'
         );
         CREATE TABLE IF NOT EXISTS queries (
             id INTEGER PRIMARY KEY AUTOINCREMENT, group_key TEXT NOT NULL,
-            query TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending',
+            query TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', priority INTEGER NOT NULL DEFAULT 1,
             UNIQUE(group_key, query)
         );
         CREATE INDEX IF NOT EXISTS query_queue ON queries(group_key, state, id);
+        CREATE TABLE IF NOT EXISTS page_seen (
+            group_key TEXT NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(group_key, user_id)
+        );
         CREATE TABLE IF NOT EXISTS profiles (
             group_key TEXT NOT NULL, user_id INTEGER NOT NULL,
             display_name TEXT NOT NULL, username TEXT NOT NULL, access_hash TEXT,
@@ -42,21 +46,30 @@ def _connect() -> sqlite3.Connection:
             PRIMARY KEY(group_key, user_id)
         );
     """)
-    # Existing installations may already have the older jobs table.
-    if "member_total" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
-        try:
-            db.execute("ALTER TABLE jobs ADD COLUMN member_total INTEGER")
-            db.commit()
-        except sqlite3.OperationalError as exc:
-            if "duplicate column" not in str(exc).lower():
-                raise
+    # Migrate existing checkpoints without discarding profiles or pending queries.
+    for table, column, definition in (
+        ("jobs", "member_total", "INTEGER"),
+        ("jobs", "page_offset", "INTEGER NOT NULL DEFAULT 0"),
+        ("jobs", "page_state", "TEXT NOT NULL DEFAULT 'new'"),
+        ("queries", "priority", "INTEGER NOT NULL DEFAULT 1"),
+    ):
+        if column not in {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}:
+            try:
+                db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+                db.commit()
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc).lower():
+                    raise
+    db.execute("CREATE INDEX IF NOT EXISTS query_priority ON queries(group_key, state, priority, id)")
     return db
 
 
-def _enqueue(db: sqlite3.Connection, group_key: str, terms: list[str]) -> None:
+def _enqueue(db: sqlite3.Connection, group_key: str, terms: list[str], priority: int = 1) -> None:
     db.executemany(
-        "INSERT OR IGNORE INTO queries(group_key, query) VALUES (?, ?)",
-        ((group_key, term) for term in terms),
+        """INSERT INTO queries(group_key, query, priority) VALUES (?, ?, ?)
+           ON CONFLICT(group_key, query) DO UPDATE SET
+           priority=excluded.priority WHERE excluded.priority < queries.priority""",
+        ((group_key, term, priority) for term in terms),
     )
 
 
@@ -76,7 +89,7 @@ def _status(db: sqlite3.Connection, group_key: str, status: str, next_allowed: i
 
 
 def _stats(db: sqlite3.Connection, group_key: str) -> dict[str, Any]:
-    job = db.execute("SELECT status,next_allowed,member_total FROM jobs WHERE group_key=?", (group_key,)).fetchone()
+    job = db.execute("SELECT status,next_allowed,member_total,page_offset,page_state FROM jobs WHERE group_key=?", (group_key,)).fetchone()
     counts = dict(db.execute(
         "SELECT state, COUNT(*) FROM queries WHERE group_key=? GROUP BY state", (group_key,)
     ).fetchall())
@@ -84,7 +97,9 @@ def _stats(db: sqlite3.Connection, group_key: str) -> dict[str, Any]:
     return {"status": job["status"] if job else "new", "next_allowed": job["next_allowed"] if job else 0,
             "member_total": job["member_total"] if job else None,
             "profiles": profiles, "done": counts.get("done", 0) + counts.get("saturated", 0),
-            "pending": counts.get("pending", 0), "saturated": counts.get("saturated", 0)}
+            "pending": counts.get("pending", 0), "saturated": counts.get("saturated", 0),
+            "page_offset": job["page_offset"] if job else 0,
+            "page_state": job["page_state"] if job else "new"}
 
 
 def _participant_id(participant: Any) -> int | None:
@@ -94,8 +109,8 @@ def _participant_id(participant: Any) -> int | None:
     return int(value) if value is not None else None
 
 
-def _record_result(db: sqlite3.Connection, group_key: str, query_id: int, query: str,
-                   result: Any, classify: Callable[[Any], Any]) -> None:
+def _record_profiles(db: sqlite3.Connection, group_key: str, result: Any,
+                     classify: Callable[[Any], Any]) -> list[Any]:
     members = {_participant_id(p) for p in getattr(result, "participants", ())}
     users = [u for u in getattr(result, "users", ()) if getattr(u, "id", None) in members]
     now = int(time.time())
@@ -113,6 +128,12 @@ def _record_result(db: sqlite3.Connection, group_key: str, query_id: int, query:
             (group_key, user_id, name or str(user_id), username,
              str(access_hash) if access_hash is not None else None,
              reason[0] if reason else None, reason[1] if reason else None, now))
+    return users
+
+
+def _record_result(db: sqlite3.Connection, group_key: str, query_id: int, query: str,
+                   result: Any, classify: Callable[[Any], Any]) -> None:
+    users = _record_profiles(db, group_key, result, classify)
     saturated = len(getattr(result, "participants", ())) >= RESULT_LIMIT
     if saturated and len(query) < MAX_DEPTH:
         # Seed the next level with the common alphabet and observed Unicode continuations.
@@ -125,13 +146,61 @@ def _record_result(db: sqlite3.Connection, group_key: str, query_id: int, query:
                     if char.isalnum() or char == "_":
                         extra.add(char)
         if query:
+            # Try continuations already seen in the result first. Keep the
+            # complete alphabet queued so prioritization does not drop work.
             _enqueue(db, group_key, [query + char for char in sorted(set(SEARCH_CHARS) | extra)])
+            _enqueue(db, group_key, [query + char for char in sorted(extra)], priority=0)
         else:
-            _enqueue(db, group_key, sorted(extra))
+            _enqueue(db, group_key, sorted(extra), priority=0)
     # A saturated leaf remains visible in the report even at the depth limit.
     state = "saturated" if saturated and len(query) >= MAX_DEPTH else "done"
     db.execute("UPDATE queries SET state=? WHERE id=?", (state, query_id))
     db.commit()
+
+
+def _record_page(db: sqlite3.Connection, group_key: str, offset: int, result: Any,
+                 classify: Callable[[Any], Any]) -> str:
+    """Save a visible page and its checkpoint. Stop paging if Telegram repeats it."""
+    users = _record_profiles(db, group_key, result, classify)
+    before = db.total_changes
+    db.executemany("INSERT OR IGNORE INTO page_seen(group_key,user_id) VALUES (?,?)",
+                   ((group_key, int(user.id)) for user in users))
+    added = db.total_changes - before
+    participants = len(getattr(result, "participants", ()) or ())
+    total = db.execute("SELECT member_total FROM jobs WHERE group_key=?", (group_key,)).fetchone()[0]
+    seen = db.execute("SELECT COUNT(*) FROM page_seen WHERE group_key=?", (group_key,)).fetchone()[0]
+    if total is not None and ((total > 0 and seen >= total) or (total == 0 and not participants)):
+        state = "complete"
+    elif not participants or not added:
+        state = "partial"
+    else:
+        state = "active"
+    db.execute("UPDATE jobs SET page_offset=?, page_state=? WHERE group_key=?",
+               (offset + participants, state, group_key))
+    db.commit()
+    return state
+
+
+def _next_work(db: sqlite3.Connection, group_key: str) -> tuple[str, Any]:
+    job = db.execute("SELECT page_offset,page_state FROM jobs WHERE group_key=?", (group_key,)).fetchone()
+    if job["page_state"] in {"new", "active"}:
+        return "page", int(job["page_offset"])
+    if job["page_state"] == "complete":
+        return "done", None
+    row = db.execute("""SELECT id,query FROM queries WHERE group_key=? AND state='pending'
+                        ORDER BY priority,id LIMIT 1""", (group_key,)).fetchone()
+    return ("query", row) if row is not None else ("done", None)
+
+
+def _disable_paging(db: sqlite3.Connection, group_key: str) -> None:
+    db.execute("UPDATE jobs SET page_state='partial' WHERE group_key=?", (group_key,))
+    db.commit()
+
+
+def _paging_unavailable(exc: Exception) -> bool:
+    # Permission errors and FloodWait must stop the scan. These errors only
+    # indicate that this particular pagination request cannot be used.
+    return type(exc).__name__ in {"OffsetInvalidError", "FilterInvalidError", "LimitInvalidError"}
 
 
 def export_path(group_key: str) -> Path:
@@ -178,7 +247,7 @@ def scan_stats(group_key: str) -> dict[str, Any]:
 
 def reset_scan(group_key: str) -> None:
     with closing(_connect()) as db:
-        for table in ("queries", "profiles", "jobs"):
+        for table in ("queries", "profiles", "page_seen", "jobs"):
             db.execute("DELETE FROM " + table + " WHERE group_key=?", (group_key,))
         db.commit()
         export_path(group_key).unlink(missing_ok=True)
@@ -218,7 +287,7 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
         if stats["next_allowed"] > int(time.time()):
             return stats
         _status(db, group_key, "running")
-        done = stats["done"]
+        requests_this_run = 0
         total_refreshed = False
         last_notify: float | None = None
 
@@ -237,11 +306,13 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
 
         try:
             while not stop.is_set():
-                if done >= MAX_QUERIES:
-                    _status(db, group_key, "limit")
-                    break
-                if not db.execute("SELECT 1 FROM queries WHERE group_key=? AND state='pending' LIMIT 1", (group_key,)).fetchone():
+                mode, _ = _next_work(db, group_key)
+                if mode == "done":
                     _status(db, group_key, "completed")
+                    break
+                if requests_this_run >= MAX_QUERIES:
+                    # The limit applies to this run. The next run resumes here.
+                    _status(db, group_key, "limit")
                     break
                 with session_lock():
                     client = client_factory()
@@ -255,29 +326,39 @@ def run_scan(group_key: str, stop: Any, classify: Callable[[Any], Any],
                             _refresh_member_total(db, group_key, client, entity, functions)
                             total_refreshed = True
                             notify_progress(force=True)
-                        for _ in range(REQUESTS_PER_SESSION):
-                            if stop.is_set():
+                        for index in range(REQUESTS_PER_SESSION):
+                            mode, item = _next_work(db, group_key)
+                            if stop.is_set() or mode == "done" or requests_this_run >= MAX_QUERIES:
                                 break
-                            row = db.execute("""SELECT id,query FROM queries WHERE group_key=? AND state='pending'
-                                                 ORDER BY id LIMIT 1""", (group_key,)).fetchone()
-                            if row is None:
-                                break
-                            result = client(functions.channels.GetParticipantsRequest(
-                                channel=entity, filter=types.ChannelParticipantsSearch(q=row["query"]),
-                                offset=0, limit=RESULT_LIMIT, hash=0,
-                            ))
-                            _record_result(db, group_key, row["id"], row["query"], result, classify)
-                            done += 1
+                            requests_this_run += 1
+                            if mode == "page":
+                                try:
+                                    result = client(functions.channels.GetParticipantsRequest(
+                                        channel=entity, filter=types.ChannelParticipantsSearch(q=""),
+                                        offset=item, limit=RESULT_LIMIT, hash=0,
+                                    ))
+                                except Exception as exc:
+                                    if not _paging_unavailable(exc):
+                                        raise
+                                    _disable_paging(db, group_key)
+                                else:
+                                    _record_page(db, group_key, item, result, classify)
+                            else:
+                                result = client(functions.channels.GetParticipantsRequest(
+                                    channel=entity, filter=types.ChannelParticipantsSearch(q=item["query"]),
+                                    offset=0, limit=RESULT_LIMIT, hash=0,
+                                ))
+                                _record_result(db, group_key, item["id"], item["query"], result, classify)
                             notify_progress()
-                            if done >= MAX_QUERIES:
+                            if index + 1 < REQUESTS_PER_SESSION and stop.wait(REQUEST_GAP):
                                 break
-                            time.sleep(REQUEST_GAP)
                     finally:
                         if client.is_connected():
                             client.disconnect()
-                # Release the shared session between batches for other project processes.
-                if not stop.is_set():
-                    time.sleep(REQUEST_GAP)
+                # Release the shared session between batches for other tasks.
+                mode, _ = _next_work(db, group_key)
+                if mode != "done" and requests_this_run < MAX_QUERIES:
+                    stop.wait(REQUEST_GAP)
             if stop.is_set():
                 _status(db, group_key, "paused")
         except Exception as exc:
