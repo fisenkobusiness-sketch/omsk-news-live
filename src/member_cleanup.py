@@ -106,20 +106,58 @@ def _vk_call(token: str, method: str, **params: Any) -> Any:
     return payload["response"]
 
 
+class TelegramAPIError(RuntimeError):
+    def __init__(self, method: str, code: int | None, description: str,
+                 retry_after: int | None = None):
+        self.method = method
+        self.code = code
+        self.description = description
+        self.retry_after = retry_after
+        suffix = f" ({code})" if code else ""
+        retry = f" Повторить через {retry_after} с." if retry_after else ""
+        super().__init__(f"Telegram {method}{suffix}: {description}.{retry}".rstrip("."))
+
+    def invalid_button_url(self) -> bool:
+        description = self.description.lower()
+        return self.code == 400 and any(marker in description for marker in (
+            "button_url_invalid", "button url is invalid", "inline keyboard button url",
+            "wrong http url", "url host is empty",
+        ))
+
+
+def _safe_telegram_description(value: Any, token: str) -> str:
+    text = str(value or "ошибка API")
+    if token:
+        text = text.replace(token, "[скрыто]")
+    return re.sub(r"\b\d{6,}:[A-Za-z0-9_-]{20,}\b", "[скрыто]", text)[:500]
+
+
 def _bot_call(token: str, method: str, data: dict[str, Any]) -> Any:
-    response = requests.post(
-        f"https://api.telegram.org/bot{token}/{method}",
-        json=data,
-        timeout=HTTP_TIMEOUT,
-    )
-    response.raise_for_status()
-    result = response.json()
-    if not result.get("ok"):
-        raise RuntimeError(
-            f"Telegram {method}: {result.get('description') or 'ошибка API'}"
+    try:
+        response = requests.post(
+            f"https://api.telegram.org/bot{token}/{method}",
+            json=data,
+            timeout=HTTP_TIMEOUT,
+        )
+    except requests.exceptions.RequestException as exc:
+        # Request exceptions may include the URL and therefore the bot token.
+        raise TelegramAPIError(method, None, f"сетевая ошибка ({type(exc).__name__})") from None
+    try:
+        result = response.json()
+    except ValueError:
+        raise TelegramAPIError(method, response.status_code, "ответ API не в формате JSON") from None
+    if not isinstance(result, dict):
+        raise TelegramAPIError(method, response.status_code, "неожиданный ответ API")
+    if not result.get("ok") or response.status_code >= 400:
+        code = result.get("error_code") or response.status_code
+        parameters = result.get("parameters") or {}
+        retry_after = parameters.get("retry_after") if isinstance(parameters, dict) else None
+        raise TelegramAPIError(
+            method, int(code) if isinstance(code, int) else None,
+            _safe_telegram_description(result.get("description"), token),
+            int(retry_after) if isinstance(retry_after, int) and retry_after > 0 else None,
         )
     return result.get("result")
-
 
 def _load_state() -> dict[str, Any]:
     try:
@@ -723,7 +761,16 @@ def _candidate_message(token: str, chat_id: str, candidate: dict[str, Any]) -> i
             keyboard["inline_keyboard"].append([{"text": "👤 Профиль", "url": profile_url}])
     elif profile_url:
         text += f"\nПрофиль: {profile_url}"
-    sent = _bot_message(token, chat_id, text, keyboard)
+    try:
+        sent = _bot_message(token, chat_id, text, keyboard)
+    except TelegramAPIError as exc:
+        if not (platform == "Telegram" and len(keyboard["inline_keyboard"]) > 1
+                and exc.invalid_button_url()):
+            raise
+        # A rejected URL means Telegram did not send the message. Keep the
+        # moderation buttons and ID, then retry once without the profile link.
+        fallback = {"inline_keyboard": keyboard["inline_keyboard"][:1]}
+        sent = _bot_message(token, chat_id, text + "\nСсылка на профиль недоступна.", fallback)
     return int(sent.get("message_id") or 0)
 
 
@@ -1058,7 +1105,8 @@ def _process_deleted_batch(
         _edit_deleted_batch_summary(token, chat_id, message_id, result_text)
 
 
-def _create_review_page(chat_id: str, candidates: list[dict[str, Any]]) -> str:
+def _create_review_page(chat_id: str, candidates: list[dict[str, Any]], *,
+                        skip_notified: bool = False) -> str:
     """Snapshot pending candidate keys for a resumable, owner-only review."""
     page_key = uuid.uuid4().hex[:12]
     now = int(time.time())
@@ -1073,7 +1121,7 @@ def _create_review_page(chat_id: str, candidates: list[dict[str, Any]]) -> str:
                 pages.pop(key, None)
         pages[page_key] = {
             "chat_id": str(chat_id), "keys": [str(item["key"]) for item in candidates],
-            "offset": 0, "created_at": now,
+            "offset": 0, "sent": 0, "skip_notified": skip_notified, "created_at": now,
         }
         _save_state(state)
     return page_key
@@ -1106,7 +1154,8 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> bool:
                     return True
                 candidate = state["candidates"].get(keys[offset])
                 if (not isinstance(candidate, dict) or candidate.get("status") != "pending"
-                    or _is_weak_telegram_candidate(candidate)):
+                    or _is_weak_telegram_candidate(candidate)
+                    or (page.get("skip_notified") and candidate.get("notified_at"))):
                     page["offset"] = offset + 1
                     _save_state(state)
                     continue
@@ -1118,6 +1167,7 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> bool:
                 if not isinstance(page, dict):
                     return False
                 page["offset"] = offset + 1
+                page["sent"] = int(page.get("sent") or 0) + 1
                 stored = state["candidates"].get(candidate["key"])
                 if isinstance(stored, dict):
                     stored["notified_at"] = int(time.time())
@@ -1137,6 +1187,12 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> bool:
         return True
     finally:
         _REVIEW_PAGE_LOCK.release()
+
+
+def _review_page_sent_count(page_key: str) -> int:
+    with _STATE_LOCK:
+        page = (_load_state().get("review_pages") or {}).get(page_key) or {}
+        return int(page.get("sent") or 0)
 
 
 def _deep_menu() -> dict[str, Any]:
@@ -1247,6 +1303,8 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
         text += (f"\nПроверено записей: {offset:,} из {total:,}.".replace(",", " ")
                  + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
                  + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
+    if cursor.get("error") and status in {"error", "paused"}:
+        text += "\nПричина остановки: " + str(cursor["error"])[:550]
     rows = []
     if scan_phase:
         if scan_phase != "stopping":
@@ -1293,9 +1351,8 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
             except Exception as exc:
                 # A failed edit may simply mean the text has not changed.
                 print(f"[Deep scan] Не удалось обновить карточку: {type(exc).__name__}", flush=True)
-                response = getattr(exc, "response", None)
-                if not (response is not None and response.status_code == 400
-                        and "message to edit not found" in str(getattr(response, "text", "")).lower()):
+                if not (isinstance(exc, TelegramAPIError) and exc.code == 400
+                        and "message to edit not found" in exc.description.lower()):
                     if phase:
                         _DEEP_CARD = (str(chat_id), old_id)
                     return old_id
@@ -1484,6 +1541,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
         cursor = _deep_review_cursor(group_key, signature)
         offset = min(max(0, int(cursor.get("offset") or 0)), len(names))
         cursor.update(status="running", total=len(names), offset=offset)
+        cursor.pop("error", None)
         cursor.setdefault("sent", 0)
         cursor["source_profiles"] = source_profiles
         _save_deep_review_cursor(group_key, cursor)
@@ -1530,11 +1588,15 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             _, pending = _store_candidates(matches)
             cards = [item for item in pending if not item.get("notified_at")]
             if cards:
-                page_key = _create_review_page(chat_id, cards)
-                if not _send_review_page(token, chat_id, page_key):
+                page_key = _create_review_page(chat_id, cards, skip_notified=True)
+                try:
+                    page_done = _send_review_page(token, chat_id, page_key)
+                finally:
+                    cursor["sent"] = int(cursor.get("sent") or 0) + _review_page_sent_count(page_key)
+                    _save_deep_review_cursor(group_key, cursor)
+                if not page_done:
                     paused = True
                     break
-                cursor["sent"] = int(cursor.get("sent") or 0) + len(cards)
             if stats.get("unavailable") or stats.get("deferred"):
                 paused = True
                 break
@@ -1544,9 +1606,10 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             update_control()
         cursor["status"] = "paused" if paused or offset < len(names) or not cursor.get("deleted_offered") else "completed"
         _save_deep_review_cursor(group_key, cursor)
-    except Exception:
+    except Exception as exc:
         if cursor is not None:
             cursor["status"] = "error"
+            cursor["error"] = str(exc) if isinstance(exc, TelegramAPIError) else type(exc).__name__
             _save_deep_review_cursor(group_key, cursor)
         raise
     finally:
@@ -1842,7 +1905,8 @@ def handle_member_cleanup_callback(
                 try:
                     _show_deep_candidates(token, chat_id, group_key)
                 except Exception as exc:
-                    _bot_message(token, chat_id, f"Не удалось показать кандидатов: {type(exc).__name__}.")
+                    reason = str(exc) if isinstance(exc, TelegramAPIError) else type(exc).__name__
+                    _bot_message(token, chat_id, f"Не удалось показать кандидатов: {reason}")
             threading.Thread(target=show_deep, name="member-cleanup-deep-review", daemon=True).start()
         elif action == "dr":
             confirmation = _bot_message(token, chat_id, "Удалить локальный результат поиска и начать заново? Решения «Оставить» и история модерации сохранятся.",
