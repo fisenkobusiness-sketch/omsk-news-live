@@ -8,6 +8,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ VK_API_VERSION = "5.199"
 HTTP_TIMEOUT = 20
 PAGE_SIZE = 1000
 MAX_MESSAGES_PER_SCAN = 60
+MAX_NICKNAME_REVIEWS_PER_SCAN = 10
 
 # Keep these targets aligned with the existing selective promo-audit menu.
 from promo_audit import TELEGRAM_TARGETS, VK_TARGETS  # noqa: E402
@@ -45,6 +47,10 @@ FEMALE_NAME_SIGNAL = re.compile(
     re.IGNORECASE,
 )
 EMOJI_SIGNAL = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF]")
+SWEET_ALIAS = re.compile(r"\b(?:конфетк\w*|зефирк\w*|сахароч\w*|плюшк\w*|лапочк\w*)\b", re.I)
+HANDLE_SUFFIX = re.compile(r"(?:^|_)[a-z]{1,6}\d{2,}[a-z]{0,3}$", re.I)
+HOMOGLYPHS = str.maketrans("аеорсхуктмн", "aeopcxyktmh")
+
 
 _STATE_LOCK = threading.RLock()
 _SCAN_LOCK = threading.Lock()
@@ -190,13 +196,38 @@ def _upsert_candidate(
 
 
 def _profile_signal(value: str) -> str | None:
-    match = ADULT_SPAM_SIGNAL.search(value or "")
+    normalized = unicodedata.normalize("NFKC", value or "")
+    match = ADULT_SPAM_SIGNAL.search(normalized)
+    if not match:
+        # Check Latin spam words with visually similar Cyrillic characters.
+        match = ADULT_SPAM_SIGNAL.search(normalized.casefold().translate(HOMOGLYPHS))
     return match.group(0) if match else None
 
 
 def _female_name_with_emoji(value: str) -> bool:
     value = str(value or "")
     return bool(FEMALE_NAME_SIGNAL.search(value) and EMOJI_SIGNAL.search(value))
+
+
+def _nickname_review_signal(display_name: str, username: str = "") -> str | None:
+    """Weak style cues for manual review only. They do not establish spam."""
+    name = unicodedata.normalize("NFKC", str(display_name or "")).strip()
+    handle = unicodedata.normalize("NFKC", str(username or "")).lstrip("@").strip()
+    plain = EMOJI_SIGNAL.sub(" ", name)
+    words = re.findall(r"[a-zа-яё]{3,}", plain, re.I)
+    decorated = bool(EMOJI_SIGNAL.search(name))
+    sweet = bool(SWEET_ALIAS.search(name))
+    suffix = bool(HANDLE_SUFFIX.search(handle))
+    if decorated and (len(words) == 1 or _female_name_with_emoji(name)):
+        detail = "Имя с эмодзи"
+    elif sweet and len(words) >= 2:
+        detail = "Имя с ласковым прозвищем"
+    elif suffix and decorated:
+        detail = "Эмодзи и буквенно-цифровой суффикс username"
+    else:
+        return None
+    return (detail + " — слабый признак оформления ника. Сам по себе не доказывает "
+            "спам; проверьте профиль вручную.")
 
 
 def _telegram_reason(user: Any) -> tuple[str, str] | None:
@@ -221,8 +252,9 @@ def _telegram_reason(user: Any) -> tuple[str, str] | None:
     if signal:
         prefix = "бот" if bool(getattr(user, "bot", False)) else "профиль"
         return "suspicious", f"В имени или username {prefix} найден маркер «{signal}»."
-    if _female_name_with_emoji(display_name):
-        return "suspicious", "Женское имя с эмодзи — подозрительный признак спам-профиля."
+    nickname = _nickname_review_signal(display_name, getattr(user, "username", "") or "")
+    if nickname:
+        return "nickname_review", nickname
     return None
 
 
@@ -243,8 +275,9 @@ def _vk_reason(user: dict[str, Any]) -> tuple[str, str] | None:
     signal = _profile_signal(profile_text)
     if signal:
         return "suspicious", f"В публичных данных профиля есть маркер «{signal}»."
-    if _female_name_with_emoji(display_name):
-        return "suspicious", "Женское имя с эмодзи — подозрительный признак спам-профиля."
+    nickname = _nickname_review_signal(display_name, str(user.get("screen_name") or ""))
+    if nickname:
+        return "nickname_review", nickname
     return None
 
 
@@ -354,8 +387,9 @@ def _scan_telegram(
                 for user_id, user in recent.items():
                     if user_id in seen:
                         continue
-                    if _telegram_reason(user):
-                        # A user may have left since the logged action.
+                    classification = _telegram_reason(user)
+                    if classification and classification[0] != "nickname_review":
+                        # Verify stronger candidates before displaying them.
                         try:
                             result = client(functions.channels.GetParticipantRequest(
                                 channel=entity, participant=user,
@@ -477,8 +511,8 @@ def member_cleanup_menu() -> dict[str, Any]:
     return {
         "text": (
             "Выбери одно Telegram-сообщество. Проверю удалённые аккаунты, явные слова "
-            "adult-спама и сочетание женского имени с эмодзи. Это только повод "
-            "для ручной проверки; каждый аккаунт можно удалить или исключить."
+            "adult-спама и необычное оформление ников. Слабые признаки показываются "
+            "отдельно для ручной проверки и сами по себе не доказывают спам."
         ),
         "reply_markup": {"inline_keyboard": rows},
     }
@@ -768,6 +802,7 @@ def _process_deleted_batch(
         if platform == "Telegram":
             from external_sources import _new_telegram_client
             from telegram_session_lock import telegram_user_session_lock
+            from telethon import functions, types
             from telethon.tl.types import InputPeerUser
 
             with telegram_user_session_lock():
@@ -857,10 +892,13 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         found, scanned = _scan_group(platform, group_key, details)
         new_candidates, current_pending = _store_candidates(found)
         deleted = [candidate for candidate in current_pending if candidate.get("reason_code") == "deleted"]
-        suspicious = [candidate for candidate in current_pending if candidate.get("reason_code") != "deleted"]
+        nickname_reviews = [candidate for candidate in current_pending if candidate.get("reason_code") == "nickname_review"]
+        suspicious = [candidate for candidate in current_pending
+                      if candidate.get("reason_code") not in {"deleted", "nickname_review"}]
         summary_text = (
             f"Проверка «{group_name}» завершена. Просмотрено профилей: {scanned}.\n"
-            f"Удалённых аккаунтов: {len(deleted)}. Подозрительных или заблокированных: {len(suspicious)}."
+            f"Удалённых аккаунтов: {len(deleted)}. Подозрительных или заблокированных: {len(suspicious)}.\n"
+            f"Ники для ручной проверки (слабый признак): {len(nickname_reviews)}."
         )
         if platform == "Telegram":
             total = details.get("total")
@@ -892,7 +930,10 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         if batch_key:
             _bind_deleted_batch_message(batch_key, int(summary.get("message_id") or 0))
 
-        for candidate in new_candidates[:MAX_MESSAGES_PER_SCAN]:
+        strong = [item for item in new_candidates if item.get("reason_code") != "nickname_review"]
+        weak = [item for item in new_candidates if item.get("reason_code") == "nickname_review"]
+        shown = (strong + weak[:MAX_NICKNAME_REVIEWS_PER_SCAN])[:MAX_MESSAGES_PER_SCAN]
+        for candidate in shown:
             message_id = _candidate_message(token, chat_id, candidate)
             with _STATE_LOCK:
                 state = _load_state()
@@ -903,12 +944,12 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
                     stored["telegram_message_id"] = message_id
                     _save_state(state)
             time.sleep(0.08)
-        if len(new_candidates) > MAX_MESSAGES_PER_SCAN:
+        if len(new_candidates) > len(shown):
             _bot_message(
-                token,
-                chat_id,
-                f"За один запуск показал {MAX_MESSAGES_PER_SCAN} карточек подозрительных профилей. "
-                "Остальные появятся при следующем /clean для этого сообщества.",
+                token, chat_id,
+                f"Показано карточек: {len(shown)}. Ещё {len(new_candidates) - len(shown)} "
+                "ожидают следующего /clean. Ники со слабыми признаками показываются "
+                f"не более {MAX_NICKNAME_REVIEWS_PER_SCAN} за запуск.",
             )
     except Exception as exc:
         _bot_message(
@@ -986,6 +1027,18 @@ def _remove_candidate(candidate: dict[str, Any]) -> None:
                     if access_hash is None
                     else InputPeerUser(user_id=user_id, access_hash=int(access_hash))
                 )
+                try:
+                    current = client(functions.channels.GetParticipantRequest(
+                        channel=entity, participant=participant,
+                    )).participant
+                except Exception as exc:
+                    if type(exc).__name__ == "UserNotParticipantError":
+                        raise RuntimeError("Аккаунт уже не состоит в сообществе.") from exc
+                    raise
+                if isinstance(current, types.ChannelParticipantLeft) or (
+                    isinstance(current, types.ChannelParticipantBanned) and current.left
+                ):
+                    raise RuntimeError("Аккаунт уже не состоит в сообществе.")
                 # Telethon kick removes the participant without keeping a ban,
                 # so the account can rejoin later if the removal was mistaken.
                 client.kick_participant(entity, participant)
