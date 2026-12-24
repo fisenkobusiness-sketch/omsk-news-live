@@ -722,29 +722,6 @@ def _process_deleted_batch(
                         client.disconnect()
         elif platform == "VK":
             raise RuntimeError("Массовая очистка участников ВК отключена: нет рабочего API-доступа.")
-            token_value = _vk_member_token()
-            if not token_value:
-                raise RuntimeError(
-                    "Не найден пользовательский токен ВК. Настрой .secrets/vk_inbox_user_token.txt "
-                    "или .secrets/vk_member_cleanup_user_token.txt."
-                )
-            group_id = _vk_group_id(str(candidates[0]["group_key"]), token_value)
-            for index, candidate in enumerate(candidates):
-                try:
-                    response = _vk_call(
-                        token_value,
-                        "groups.removeUser",
-                        group_id=group_id,
-                        user_id=int(candidate["user_id"]),
-                    )
-                    if response != 1:
-                        raise RuntimeError("ВК не подтвердил удаление участника.")
-                    _set_candidate_cleanup_status(str(candidate["key"]), "removed")
-                    removed_now += 1
-                except Exception as exc:
-                    failed_index = index
-                    failure = str(exc)
-                    break
         else:
             raise RuntimeError("Неизвестная площадка для массового удаления.")
     except Exception as exc:
@@ -899,24 +876,6 @@ def _remove_candidate(candidate: dict[str, Any]) -> None:
     platform = str(candidate.get("platform") or "")
     if platform == "VK":
         raise RuntimeError("Удаление участников ВК отключено: нет рабочего API-доступа.")
-        token = _vk_member_token()
-        if not token:
-            raise RuntimeError(
-                "Не найден пользовательский токен ВК. Настрой .secrets/vk_inbox_user_token.txt "
-                "или .secrets/vk_member_cleanup_user_token.txt."
-            )
-        group_id = int(candidate.get("group_id") or 0)
-        if not group_id:
-            group_id = _vk_group_id(str(candidate["group_key"]), token)
-        result = _vk_call(
-            token,
-            "groups.removeUser",
-            group_id=group_id,
-            user_id=int(candidate["user_id"]),
-        )
-        if result != 1:
-            raise RuntimeError("ВК не подтвердил удаление участника.")
-        return
 
     if platform == "Telegram":
         try:
