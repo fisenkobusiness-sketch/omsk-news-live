@@ -315,6 +315,37 @@ def audience_model_score(topic: dict[str, Any]) -> float | None:
     return max(scores.values()) if scores else None
 
 
+def audience_views_rank_score(topic: dict[str, Any]) -> float | None:
+    """Return an activated views score for the audience selected by the engagement model."""
+    models = (topic.get("prediction") or {}).get("audience_model_predictions") or {}
+    label = audience_label(topic)
+    if label == "Голос Омска":
+        keys = ("golos",)
+    elif label == "Жесть Омска":
+        keys = ("zhest",)
+    else:
+        keys = ("golos", "zhest")
+
+    scores = []
+    for key in keys:
+        model = models.get(key)
+        if not isinstance(model, dict) or model.get("views_model_active") is not True:
+            continue
+        score = model.get("views_rank_score")
+        if isinstance(score, (int, float)):
+            scores.append(float(score))
+    return max(scores) if scores else None
+
+
+def candidate_rank_score(topic: dict[str, Any]) -> float:
+    """Blend the validated views forecast into ordering, leaving eligibility unchanged."""
+    editorial_score = editorial_quality(topic)["score"]
+    views_score = audience_views_rank_score(topic)
+    if views_score is None:
+        return editorial_score
+    return 0.8 * editorial_score + 0.2 * views_score
+
+
 def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
     prediction = topic.get("prediction") or {}
     signals = prediction.get("signals") or {}
@@ -411,7 +442,7 @@ def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
             topics.append(topic)
     topics.sort(
         key=lambda item: (
-            editorial_quality(item)["score"],
+            candidate_rank_score(item),
             audience_model_score(item) or 0.0,
             float(((item.get("prediction") or {}).get("signals") or {}).get("event_impact") or 0),
             float((item.get("prediction") or {}).get("priority_score") or 0),
