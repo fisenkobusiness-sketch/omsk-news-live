@@ -812,6 +812,11 @@ def _wait_dashboard_export_icon(page, group_id: int, timeout: float = 60):
 
 
 def export_icon(page, step: dict, group_id: int | None = None, shared: bool = False):
+    # VK rebuilds the toolbar and the recorded fingerprint can change between
+    # reports. On a confirmed dashboard use its labelled export control.
+    if (group_id in GROUP_NAMES and vk_url(page.url)
+            and urlparse(page.url).path.startswith("/groups/dashboard/")):
+        return _wait_dashboard_export_icon(page, group_id)
     if shared:
         # A recorded CSS path belongs to the original community. For another
         # community use only VK's labelled export control on its dashboard.
