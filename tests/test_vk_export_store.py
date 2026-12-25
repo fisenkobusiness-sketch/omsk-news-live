@@ -11,12 +11,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, metrics, post_id, read_csv
 from vk_export_automation import (
     _calendar_set_date, _choose_option, _dashboard_page, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
+    _wait_dashboard_export_icon,
     _wait_for_download,
     collection_flows, ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_dashboard_waits_for_export_button_after_title_loads(self):
+        page = MagicMock()
+        page.url = "https://vk.com/groups/dashboard/@example"
+        button = object()
+        with patch("vk_export_automation._visible", side_effect=[[True], [], [True], [button]]):
+            self.assertIs(_wait_dashboard_export_icon(page, 76091195), button)
+        page.wait_for_timeout.assert_called_once_with(250)
+
+    def test_vk_csv_stray_carriage_return_in_description(self):
+        data = ('Раздел;Дата;Описание;Охват;Лайки\n'
+                'Посты;25.12.2026;Первая\\rвторая строка;120;3\n'
+                'Посты;25.12.2026;"Текст; ""цитата""";80;1\n').replace("\\r", "\r").encode("utf-8-sig")
+        rows = read_csv(data)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["Описание"], "Первая вторая строка")
+        self.assertEqual(rows[0]["Охват"], "120")
+        self.assertEqual(rows[1]["Описание"], 'Текст; "цитата"')
+
+    def test_crlf_and_preamble_are_preserved(self):
+        data = "Статистика VK\r\nДата;Охват\r\n25.12.2026;42\r\n".encode("utf-8")
+        self.assertEqual(read_csv(data), [{"Дата": "25.12.2026", "Охват": "42"}])
+
     def test_dashboard_can_open_in_another_tab(self):
         page, dashboard = MagicMock(), MagicMock()
         page.url = "https://vk.com/club76091195"
