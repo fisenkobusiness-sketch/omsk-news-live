@@ -25,6 +25,11 @@ class MediaReviewTests(unittest.TestCase):
         self.assertTrue(editorial_quality(topic)["fast_media_override"])
         self.assertIn("Срочно проверить фото/видео", build_message(topic, 1)[0])
 
+    def test_recommendation_omits_group_explanation(self):
+        message, _ = build_message(self.topic(), 1)
+        self.assertIn("Источник:", message)
+        self.assertNotIn("Группа:", message)
+
     def test_old_nonlocal_or_text_only_posts_do_not_get_priority(self):
         for field in ("old", "nonlocal", "text_only", "other_source"):
             with self.subTest(field=field):
