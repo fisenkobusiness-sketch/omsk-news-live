@@ -253,16 +253,32 @@ def export_form(page):
     return button.locator("xpath=ancestor::*[.//*[normalize-space(text())='Дата начала']][1]")
 
 
+def ensure_csv(page, form) -> None:
+    csv = form.get_by_text("CSV (.csv)", exact=True)
+    if any(csv.nth(i).is_visible() for i in range(csv.count())):
+        return
+    print("[VK export] Переключаю формат на CSV (.csv).", flush=True)
+    labelled = form.get_by_label("Формат", exact=True)
+    if labelled.count() == 1 and labelled.evaluate("(el) => el.tagName") == "SELECT":
+        labelled.select_option(label="CSV (.csv)")
+    else:
+        current = form.get_by_text(re.compile(r"^(?:XLSX|XLS|Excel|JSON)(?:\s|\b)", re.I))
+        visible_one(current, "текущий формат").click()
+        # VK may render the dropdown outside the export dialog.
+        option = page.get_by_role("option", name="CSV (.csv)", exact=True)
+        if not option.count():
+            option = page.get_by_text("CSV (.csv)", exact=True)
+        visible_one(option, "CSV (.csv)").click()
+    form.get_by_text("CSV (.csv)", exact=True).first.wait_for(state="visible", timeout=10000)
+    visible_one(form.get_by_text("CSV (.csv)", exact=True), "выбранный CSV")
+    print("[VK export] Формат CSV подтверждён.", flush=True)
+
+
 def configure_export_form(page, kind: str) -> None:
     form = export_form(page)
     if form.count() != 1:
         raise ValueError("Окно экспорта не распознано.")
-    csv = form.get_by_text("CSV (.csv)", exact=True)
-    if not any(csv.nth(i).is_visible() for i in range(csv.count())):
-        current = form.get_by_text(re.compile(r"^(?:XLSX|XLS|Excel|JSON)(?:\s|\b)", re.I))
-        visible_one(current, "текущий формат").click()
-        visible_one(form.get_by_text("CSV (.csv)", exact=True), "CSV (.csv)").click()
-        visible_one(form.get_by_text("CSV (.csv)", exact=True), "CSV (.csv)")
+    ensure_csv(page, form)
     desired = "Посты" if kind == "posts" else "Сообщество"
     selected = form.get_by_text(desired, exact=True)
     if not any(selected.nth(i).is_visible() for i in range(selected.count())):
