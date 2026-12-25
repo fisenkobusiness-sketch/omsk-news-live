@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, post_id, read_csv
 from vk_export_automation import (
-    _calendar_set_date, _choose_option, _set_export_checkbox, _set_export_date,
+    _calendar_set_date, _choose_option, _open_date_calendar, _set_export_checkbox, _set_export_date,
     ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
@@ -141,6 +141,15 @@ class ExportStoreTests(unittest.TestCase):
             _choose_option(page, form, "Посты", "current", "Данные для экспорта")
         open_list.assert_called_once()
         click.assert_called_once_with([option])
+
+    def test_calendar_trigger_clicks_only_when_found(self):
+        page, field = MagicMock(), MagicMock()
+        field.evaluate.return_value = False
+        self.assertFalse(_open_date_calendar(page, field))
+        page.locator.assert_not_called()
+        field.evaluate.return_value = True
+        self.assertTrue(_open_date_calendar(page, field))
+        page.locator.return_value.click.assert_called_once_with(timeout=2500)
 
     def test_calendar_moves_to_month_and_selects_day(self):
         page, field = MagicMock(), MagicMock()
