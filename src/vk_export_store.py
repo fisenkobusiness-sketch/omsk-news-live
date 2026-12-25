@@ -25,11 +25,23 @@ def read_csv(data: bytes) -> list[dict[str, str]]:
             pass
     else:
         raise ValueError("Не удалось определить кодировку CSV")
+    # VK occasionally puts a bare carriage return inside an unquoted
+    # description. Keep real CRLF row endings and replace only those stray CRs.
+    if "\n" in text:
+        text = re.sub(r"\r(?!\n)", " ", text)
+    else:
+        text = text.replace("\r", "\n")
+    header = next((line for line in text.split("\n", 20)[:20]
+                   if any(delimiter in line for delimiter in ",;\t")
+                   and re.search(r"дата|публикац|пост|охват|date|post|reach|просмотр", line, re.I)), None)
+    if header is None:
+        raise ValueError("Не найдена строка заголовков статистики VK")
     try:
-        dialect = csv.Sniffer().sniff(text[:16384], delimiters=",;\t")
+        dialect = csv.Sniffer().sniff(header, delimiters=",;\t")
     except csv.Error:
         raise ValueError("Не удалось определить разделитель CSV") from None
-    rows = list(csv.reader(io.StringIO(text), dialect))
+    rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=dialect.delimiter,
+                           quotechar='"', doublequote=True))
     for index, row in enumerate(rows[:20]):
         keys = [_key(cell) for cell in row]
         if len(keys) >= 2 and any(
