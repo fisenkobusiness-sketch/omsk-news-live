@@ -8,10 +8,13 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import unquote, urlsplit
+import json
+
+from profile_links import extract_links, link_facts, repeated_signals
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_FILE = ROOT / "runtime" / "profile_evidence_v7.sqlite3"
-QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v4.sqlite3"
+QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v5.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
@@ -37,19 +40,7 @@ ADULT_LINK = re.compile(r"(?:^|[./_\-])(?:onlyfans|porn(?:hub)?|porno|эроти
 
 
 def _links(obj: Any) -> list[str]:
-    links = []
-    for field in ("entities", "media_areas"):
-        for item in getattr(obj, field, None) or ():
-            url = getattr(item, "url", None)
-            if isinstance(url, str) and URL.search(url):
-                links.append(url)
-    markup = getattr(obj, "reply_markup", None)
-    for row in getattr(markup, "rows", None) or ():
-        for button in getattr(row, "buttons", None) or ():
-            url = getattr(button, "url", None)
-            if isinstance(url, str) and URL.search(url):
-                links.append(url)
-    return links
+    return extract_links(obj)
 
 
 def _promotion(text: str, links: list[str] | None = None) -> bool:
@@ -125,8 +116,10 @@ def _cache_db(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=30)
     db.execute("""CREATE TABLE IF NOT EXISTS evidence (
-        user_id TEXT PRIMARY KEY, at INTEGER NOT NULL, status TEXT NOT NULL, signal TEXT
+        user_id TEXT PRIMARY KEY, at INTEGER NOT NULL, status TEXT NOT NULL, signal TEXT, facts_json TEXT
     )""")
+    if "facts_json" not in {row[1] for row in db.execute("PRAGMA table_info(evidence)")}:
+        db.execute("ALTER TABLE evidence ADD COLUMN facts_json TEXT")
     db.execute("CREATE INDEX IF NOT EXISTS evidence_age ON evidence(at)")
     db.execute("DELETE FROM evidence WHERE at < ?", (int(time.time()) - CACHE_TTL,))
     db.commit()
@@ -137,18 +130,24 @@ def _read_cache(path: Path, user_ids: list[int]) -> dict[str, Any]:
     with closing(_cache_db(path)) as db:
         result = {}
         for user_id in set(user_ids):
-            row = db.execute("SELECT at,status,signal FROM evidence WHERE user_id=?", (str(user_id),)).fetchone()
+            row = db.execute("SELECT at,status,signal,facts_json FROM evidence WHERE user_id=?", (str(user_id),)).fetchone()
             if row:
-                result[str(user_id)] = {"at": row[0], "status": row[1], "signal": row[2]}
+                try:
+                    facts = json.loads(row[3]) if row[3] else {}
+                except (ValueError, TypeError):
+                    facts = {}
+                result[str(user_id)] = {"at": row[0], "status": row[1], "signal": row[2], "facts": facts}
         return result
 
 
 def _write_cache(path: Path, cache: dict[str, Any]) -> None:
     with closing(_cache_db(path)) as db:
         with db:
-            db.executemany("""INSERT INTO evidence(user_id,at,status,signal) VALUES (?,?,?,?)
-                ON CONFLICT(user_id) DO UPDATE SET at=excluded.at,status=excluded.status,signal=excluded.signal""",
-                ((key, entry["at"], entry["status"], entry.get("signal")) for key, entry in cache.items()))
+            db.executemany("""INSERT INTO evidence(user_id,at,status,signal,facts_json) VALUES (?,?,?,?,?)
+                ON CONFLICT(user_id) DO UPDATE SET at=excluded.at,status=excluded.status,
+                signal=excluded.signal,facts_json=excluded.facts_json""",
+                ((key, entry["at"], entry["status"], entry.get("signal"),
+                  json.dumps(entry.get("facts") or {})) for key, entry in cache.items()))
 
 
 def invalidate_evidence(user_ids: list[int], *, quick_only: bool = False) -> None:
@@ -266,6 +265,7 @@ def enrich_candidates(
                         break
                     user_id = int(item["user_id"])
                     signal = None
+                    sources = []
                     status = "checked"
                     try:
                         access_hash = item.get("access_hash")
@@ -283,6 +283,8 @@ def enrich_candidates(
                             report()
                             continue
                         result = request(client, functions.users.GetFullUserRequest(id=peer))
+                        if quick:
+                            sources.append(getattr(result, "full_user", None))
                         visible = item.get("photo_visible")
                         user = next((u for u in getattr(result, "users", ()) or ()
                                      if getattr(u, "id", None) == user_id), None)
@@ -295,6 +297,8 @@ def enrich_candidates(
                             signal = profile_signal(result, photo_visible=True)
                             if not signal:
                                 message, limited = channel_message(client, result)
+                                if quick:
+                                    sources.append(message)
                                 if limited:
                                     status = "limited"
                                 signal = profile_signal(result, photo_visible=True, channel_message=message)
@@ -312,6 +316,8 @@ def enrich_candidates(
                                         else:
                                             raise
                                 signal = profile_signal(result, stories, photo_visible=True)
+                                if quick:
+                                    sources.extend(getattr(stories, "stories", None) or ())
                                 if quick and not signal:
                                     signal = quick_story_signal(stories)
                                 if not signal:
@@ -320,6 +326,8 @@ def enrich_candidates(
                                 try:
                                     pinned = request(client, functions.stories.GetPinnedStoriesRequest(
                                         peer=peer, offset_id=0, limit=10))
+                                    if quick:
+                                        sources.extend(getattr(pinned, "stories", None) or ())
                                     signal = linked_story_signal(pinned, target_nickname=True)
                                     if not signal:
                                         signal = profile_signal(result, pinned, photo_visible=True)
@@ -344,7 +352,8 @@ def enrich_candidates(
                             failed = True
                             halted = True
                             break
-                    cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": signal}
+                    cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": signal,
+                                           "facts": link_facts(sources) if quick else {}}
                     processed += 1
                     report()
             finally:
@@ -352,6 +361,9 @@ def enrich_candidates(
                     client.disconnect()
         _write_cache(cache_path, cache)
 
+    relevant_cache = {str(item["user_id"]): cache[str(item["user_id"])]
+                      for item in targets if str(item["user_id"]) in cache}
+    repeats = repeated_signals(relevant_cache) if quick else {}
     enriched = []
     stats = {"checked": 0, "unconfirmed": 0, "unavailable": 0, "deferred": 0, "limited": 0}
     if failed:
@@ -370,9 +382,10 @@ def enrich_candidates(
                     stats["checked"] += 1
                 else:
                     stats["limited"] += 1
-                if entry.get("signal"):
+                signal = entry.get("signal") or repeats.get(str(item["user_id"]))
+                if signal:
                     item["reason_code"] = "profile_evidence"
-                    item["reason"] = entry["signal"]
+                    item["reason"] = signal
                 else:
                     stats["unconfirmed"] += 1
         if item.get("reason_code") != "profile_probe":
