@@ -14,12 +14,38 @@ from vk_export_store import import_csv, metrics, post_id, read_csv
 from vk_export_automation import (
     _calendar_set_date, _choose_option, _dashboard_page, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
     _wait_dashboard_export_icon, _export_with_retries, DownloadFailed,
-    _wait_for_download, save_download,
+    _wait_for_download, _save_export_batch, save_download,
     collection_flows, ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_batch_keeps_one_file_and_preserves_distinct_sections(self):
+        first = "Дата;Охват\n25.12.2026;100\n".encode()
+        second = "Дата;Возраст\n25.12.2026;25\n".encode()
+
+        def save(data, group_id, kind, *, directory, **kwargs):
+            path = directory / f"{time.time_ns()}.csv"
+            path.write_bytes(data)
+            return path
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch("vk_export_automation.RUNTIME", Path(tmp)), \
+             patch("vk_export_automation.DB", Path(tmp) / "stats.sqlite3"), \
+             patch("vk_export_automation.save_download", side_effect=save):
+            flow = {"group_id": 123, "kind": "posts"}
+            _save_export_batch([first, first], flow, time.monotonic() + 5)
+            output = Path(tmp) / "123_posts.csv"
+            self.assertEqual(output.read_bytes(), first)
+            _save_export_batch([first, first, second], flow, time.monotonic() + 5)
+            self.assertEqual(list(Path(tmp).glob("*.csv")), [output])
+            rows = read_csv(output.read_bytes())
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0]["Охват"], "100")
+            self.assertEqual(rows[1]["Возраст"], "25")
+            with closing(sqlite3.connect(Path(tmp) / "stats.sqlite3")) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM vk_export_files").fetchone()[0], 2)
+
     def test_missing_or_empty_file_is_not_accepted(self):
         download = MagicMock()
         download.suggested_filename = "stats.csv"
@@ -76,7 +102,7 @@ class ExportStoreTests(unittest.TestCase):
              patch("vk_export_automation._reopen_export", return_value=page) as reopen, \
              patch("vk_export_automation._wait_for_download", side_effect=wait), \
              patch("vk_export_automation._settle_downloads"), \
-             patch("vk_export_automation.save_download", side_effect=[DownloadFailed("canceled"), None]) as save, \
+             patch("vk_export_automation._save_export_batch", side_effect=[DownloadFailed("canceled"), None]) as save, \
              patch("vk_export_automation.time.sleep"):
             self.assertIs(_export_with_retries(page, flow, downloads), page)
         replay_flow.assert_called_once()
@@ -88,7 +114,7 @@ class ExportStoreTests(unittest.TestCase):
         with patch("vk_export_automation.replay", return_value=page), \
              patch("vk_export_automation._wait_for_download"), \
              patch("vk_export_automation._settle_downloads"), \
-             patch("vk_export_automation.save_download", side_effect=ValueError("bad CSV")), \
+             patch("vk_export_automation._save_export_batch", side_effect=ValueError("bad CSV")), \
              patch("vk_export_automation._reopen_export") as reopen:
             with self.assertRaisesRegex(ValueError, "bad CSV"):
                 _export_with_retries(page, {"group_id": 1, "kind": "posts"}, ["csv"])
@@ -279,7 +305,8 @@ class ExportStoreTests(unittest.TestCase):
         flow = {"group_id": 123, "kind": "posts", "steps": [
             {"action": "open_export", "selector": "#export", "signature": "signature", "path": "/stats"},
             {"text": "Экспортировать"}]}
-        with patch("vk_export_automation.set_export_dates") as dates, \
+        with patch("vk_export_automation._dashboard_page", return_value=page), \
+             patch("vk_export_automation.set_export_dates") as dates, \
              patch("vk_export_automation.configure_export_form") as form:
             replay(page, flow)
         icon.click.assert_called_once()
@@ -289,8 +316,9 @@ class ExportStoreTests(unittest.TestCase):
         labelled = MagicMock()
         labelled.count.return_value = 0
         page.locator.side_effect = lambda selector: labelled if selector.startswith('[aria-label=') else icon
-        with self.assertRaises(ValueError):
-            replay(page, flow)
+        with patch("vk_export_automation._dashboard_page", return_value=page):
+            with self.assertRaises(ValueError):
+                replay(page, flow)
 
     def test_custom_data_dropdown_uses_visible_option(self):
         page, form, current, option = MagicMock(), MagicMock(), MagicMock(), MagicMock()
