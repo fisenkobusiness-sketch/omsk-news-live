@@ -305,6 +305,28 @@ def set_export_dates(page, days: int) -> None:
             raise ValueError(f"Не удалось установить «{label}». Экспорт остановлен.")
 
 
+def export_icon(page, step: dict):
+    selector = step.get("selector", "")
+    if (not vk_url(page.url) or urlparse(page.url).path != step.get("path")
+            or not selector or len(selector) > 1000):
+        raise ValueError("Страница экспорта изменилась. Запишите сценарий заново.")
+    button = page.locator(selector)
+    try:
+        button.first.wait_for(state="visible", timeout=10000)
+        if button.count() == 1 and button.evaluate(FINGERPRINT) == step.get("signature"):
+            return button
+    except Exception:
+        pass
+    # VK sometimes rebuilds the toolbar. Only use an explicitly labelled export
+    # control as a fallback, and still verify the dialog after clicking it.
+    labelled = page.locator('[aria-label="Экспорт статистики"], [title="Экспорт статистики"], '
+                            '[aria-label="Экспорт"], [title="Экспорт"]')
+    visible = [labelled.nth(i) for i in range(labelled.count()) if labelled.nth(i).is_visible()]
+    if len(visible) == 1:
+        return visible[0]
+    raise ValueError("Кнопка экспорта изменилась. Запишите сценарий заново.")
+
+
 def replay(page, flow: dict) -> None:
     group_id = int(flow["group_id"])
     if group_id <= 0 or flow["kind"] not in {"posts", "common"}:
@@ -315,13 +337,7 @@ def replay(page, flow: dict) -> None:
         raise ValueError("В сценарии нет завершающей кнопки «Экспортировать». Запишите его заново.")
     for index, step in enumerate(steps):
         if step.get("action") == "open_export":
-            selector = step.get("selector", "")
-            if (not vk_url(page.url) or urlparse(page.url).path != step.get("path")
-                    or not selector or len(selector) > 1000):
-                raise ValueError("Страница экспорта изменилась. Запишите сценарий заново.")
-            button = page.locator(selector)
-            if button.count() != 1 or button.evaluate(FINGERPRINT) != step.get("signature"):
-                raise ValueError("Кнопка экспорта изменилась. Запишите сценарий заново.")
+            button = export_icon(page, step)
             button.click(timeout=15000)
             page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
             continue
