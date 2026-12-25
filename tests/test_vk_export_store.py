@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, post_id, read_csv
 from vk_export_automation import (
-    _calendar_set_date, _choose_option, _set_export_checkbox,
+    _calendar_set_date, _choose_option, _set_export_checkbox, _set_export_date,
     ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
@@ -164,6 +164,29 @@ class ExportStoreTests(unittest.TestCase):
         with patch("vk_export_automation.visible_one", return_value=caption):
             _set_export_checkbox(page, form, "Общее", False)
         caption.click.assert_called_once()
+
+    def test_calendar_error_keeps_specific_reason(self):
+        field = MagicMock()
+        field.get_attribute.return_value = "text"
+        field.input_value.return_value = "19.12.2026"
+        field.is_editable.return_value = False
+        with patch("vk_export_automation._date_field", return_value=field), \
+             patch("vk_export_automation._calendar_set_date", side_effect=ValueError("Месяц не сменился")):
+            with self.assertRaisesRegex(ValueError, "Месяц не сменился"):
+                _set_export_date(MagicMock(), "Дата начала", date(2026, 11, 26))
+
+    def test_date_can_be_set_by_native_input(self):
+        field = MagicMock()
+        field.get_attribute.return_value = "text"
+        field.is_editable.return_value = True
+        field.fill.side_effect = TimeoutError()
+        field.press.side_effect = TimeoutError()
+        field.input_value.side_effect = ["19.12.2026", "26.11.2026"]
+        with patch("vk_export_automation._date_field", return_value=field), \
+             patch("vk_export_automation._calendar_set_date") as calendar:
+            _set_export_date(MagicMock(), "Дата начала", date(2026, 11, 26))
+        field.evaluate.assert_called_once()
+        calendar.assert_not_called()
 
 
 if __name__ == "__main__":
