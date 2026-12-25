@@ -63,6 +63,8 @@ METRIC_NAMES = {
     "likes": {"лайки", "likes"},
     "comments": {"комментарии", "comments"},
     "reposts": {"репосты", "поделились", "reposts"},
+    "bookmarks": {"закладки", "добавили в закладки", "bookmarks"},
+    "reach_viral": {"виральный охват", "viral reach"},
     "subscribed": {"подписались", "подписки"},
     "unsubscribed": {"отписались", "отписки"},
 }
@@ -70,10 +72,17 @@ METRIC_NAMES = {
 
 def metrics(row: dict[str, str]) -> dict[str, int | None]:
     result = dict.fromkeys(METRIC_NAMES)
-    for label, value in row.items():
+    pairs = list(row.items())
+    # VK also exports daily statistics as criterion/value pairs.
+    normalized = {_key(k): v for k, v in row.items()}
+    if "критерий" in normalized and "значение" in normalized:
+        pairs.append((normalized["критерий"], normalized["значение"]))
+    for label, value in pairs:
+        if not isinstance(value, str) or not isinstance(label, str):
+            continue
         key = _key(label)
         digits = re.sub(r"[\s\u00a0\u202f]", "", value)
-        if not digits.isdigit():
+        if not re.fullmatch(r"-?\d+", digits):
             continue
         for field, names in METRIC_NAMES.items():
             if key in names:
