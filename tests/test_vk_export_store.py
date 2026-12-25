@@ -112,6 +112,7 @@ class ExportStoreTests(unittest.TestCase):
         text = page.get_by_text.return_value
         text.count.return_value = 1
         text.nth.return_value.is_visible.return_value = True
+        page.get_by_role.return_value = text
         flow = {"group_id": 123, "kind": "posts", "steps": [
             {"action": "open_export", "selector": "#export", "signature": "signature", "path": "/stats"},
             {"text": "Экспортировать"}]}
