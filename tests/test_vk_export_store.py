@@ -9,7 +9,10 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, post_id, read_csv
-from vk_export_automation import ensure_csv, export_period, replay, safe_step, setup_steps, vk_url
+from vk_export_automation import (
+    _calendar_set_date, _choose_option, _set_export_checkbox,
+    ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
+)
 
 
 class ExportStoreTests(unittest.TestCase):
@@ -66,6 +69,8 @@ class ExportStoreTests(unittest.TestCase):
                 self.action()
             def locator(self, _):
                 return Locator(lambda: False)
+            def evaluate(self, _):
+                return True
             @property
             def first(self):
                 return self
@@ -122,6 +127,42 @@ class ExportStoreTests(unittest.TestCase):
         page.locator.side_effect = lambda selector: labelled if selector.startswith('[aria-label=') else icon
         with self.assertRaises(ValueError):
             replay(page, flow)
+
+    def test_custom_data_dropdown_uses_visible_option(self):
+        page, form, current, option = MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        form.locator.return_value.count.return_value = 0
+        form.get_by_text.return_value.first.wait_for.return_value = None
+        with patch("vk_export_automation._visible", return_value=[]), \
+             patch("vk_export_automation.visible_one", return_value=current), \
+             patch("vk_export_automation._open_format_list") as open_list, \
+             patch("vk_export_automation._dropdown_options", return_value=[option]), \
+             patch("vk_export_automation._click_dropdown_option") as click:
+            _choose_option(page, form, "Посты", "current", "Данные для экспорта")
+        open_list.assert_called_once()
+        click.assert_called_once_with([option])
+
+    def test_calendar_moves_to_month_and_selects_day(self):
+        page, field = MagicMock(), MagicMock()
+        state = {"year": 2026, "month": 12}
+        action = {}
+        def evaluate(_, args):
+            action.update(args)
+            return dict(state)
+        def click(**_):
+            if action["action"] == "prev":
+                state.update(year=2026, month=11)
+        page.evaluate.side_effect = evaluate
+        page.locator.return_value.click.side_effect = click
+        _calendar_set_date(page, field, date(2026, 11, 26), "Дата начала")
+        self.assertEqual(action, {"action": "day", "day": 26})
+        self.assertEqual(page.locator.return_value.click.call_count, 2)
+
+    def test_checkbox_changes_only_when_needed(self):
+        page, form, caption = MagicMock(), MagicMock(), MagicMock()
+        caption.evaluate.side_effect = [True, False]
+        with patch("vk_export_automation.visible_one", return_value=caption):
+            _set_export_checkbox(page, form, "Общее", False)
+        caption.click.assert_called_once()
 
 
 if __name__ == "__main__":
