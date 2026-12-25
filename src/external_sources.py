@@ -54,6 +54,7 @@ DEFAULT_TELEGRAM_CHANNELS = {
     'kdomsk': 'Камеры ДПС Омск',
     'forumomskcom': 'Омский форум',
     'mec_55': 'Экономика | 55',
+    'romansomskomphoto55': 'Фото Омска',
 }
 
 
@@ -180,8 +181,21 @@ def fetch_telegram_posts(
                         channel_id = None
                         entity = client.get_entity(channel_ref)
                         source_key = channel_ref
+                    seen_photo_albums = set()
                     for message in client.iter_messages(entity, limit=limit, wait_time=1):
                         text = (getattr(message, "message", None) or "").strip()
+                        media_type = _media_type(message)
+                        if channel_ref.casefold() == "romansomskomphoto55":
+                            if media_type not in ("photo", "image"):
+                                continue
+                            album = getattr(message, "grouped_id", None)
+                            if album is not None:
+                                if album in seen_photo_albums:
+                                    continue
+                                seen_photo_albums.add(album)
+                            if not text:
+                                stamp = datetime.fromtimestamp(message.date.timestamp(), OMSK_TZ)
+                                text = f"Фото Омска · {stamp:%d.%m.%Y %H:%M}"
                         # Media-only posts have no text for the current classifier.
                         # Keep captioned media and its type; downloading files/OCR is
                         # a separate optional enrichment stage.
@@ -202,7 +216,7 @@ def fetch_telegram_posts(
                                 if channel_id is not None
                                 else f"https://t.me/{channel_ref}/{int(message.id)}"
                             ),
-                            "media_type": _media_type(message),
+                            "media_type": media_type,
                             # External audience counters are not model inputs.
                             "views": None, "likes": None, "comments": None, "reposts": None,
                         })

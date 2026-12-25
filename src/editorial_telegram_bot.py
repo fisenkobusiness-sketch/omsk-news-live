@@ -41,7 +41,7 @@ from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality
 from editorial_audience import editorial_audience_for, local_life_evidence  # noqa: E402
 from medical_editorial_policy import medical_editorial_decision  # noqa: E402
-from media_review import fast_traffic_media_review, has_event_detail  # noqa: E402
+from media_review import city_photo_topic, fast_traffic_media_review, has_event_detail  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
 from telegram_bot_api import (  # noqa: E402
     POLL_TIMEOUT, answer_callback_query, send_message, telegram_call, truncate_telegram_text,
@@ -227,6 +227,11 @@ def is_actionable(topic: Any) -> bool:
     except (TypeError, ValueError):
         return False
 
+    if city_photo_topic(topic):
+        return (0 <= age_seconds <= 180 * 60 and has_source_link(topic)
+                and not is_promotional(topic) and not source_is_promotional(topic)
+                and not is_excluded_topic(topic) and medical_editorial_decision(topic) != "review")
+
     # Only locally relevant stories enter this regional feed. A named city
     # route is recognized by Predictor even when the source omits "Omsk".
     signals = prediction.get("signals") or {}
@@ -370,8 +375,11 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
         or early_signal_override
         or local_life_override
         or fast_media
+        or city_photo_topic(topic)
     )
-    if fast_media:
+    if city_photo_topic(topic):
+        assessment["reason"] = "фото Омска для ручного отбора"
+    elif fast_media:
         assessment["reason"] = "срочно проверить фото или видео дорожной обстановки"
     elif local_life_override:
         assessment["reason"] = "интересная местная история с конкретной необычной деталью"
@@ -633,6 +641,8 @@ def build_message(topic: dict[str, Any], rank: int) -> tuple[str, dict[str, Any]
     display_title = f"{audience_tag} {title}".strip()
 
     message = f"{display_title}\n\nИсточник: {source_url}" if display_title else f"Источник: {source_url}"
+    if city_photo_topic(topic):
+        message = "📷 Фото для «Голоса Омска» · проверь права на публикацию\n" + message
     if fast_traffic_media_review(topic):
         message = "⚡ Срочно проверить фото/видео\n" + message
 

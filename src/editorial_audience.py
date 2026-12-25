@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 from vk_history_rank import historical_hints
+from media_review import city_photo_topic
 
 AUDIENCE_POLICY_VERSION = "shared_v2"
 _TRAFFIC_LEAD = re.compile(
@@ -159,7 +160,10 @@ def classify_editorial_audience(
     else:
         audience = "unknown"
     primary = _primary_event_audience(title)
-    if primary:
+    if city_photo_topic(topic):
+        audience, reason = "golos", "Фотографии Омска для ручного отбора в «Голос Омска»."
+        golos = max(golos, 65.0)
+    elif primary:
         audience, reason = primary
     else:
         reason = "По совокупности тематических признаков и прогноза аудитории."

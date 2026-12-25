@@ -5,11 +5,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from analysis import similar
-from editorial_telegram_bot import build_message, editorial_quality, is_duplicate_story
-from media_review import fast_traffic_media_review
+from editorial_telegram_bot import audience_label, build_message, editorial_quality, is_actionable, is_duplicate_story
+from media_review import city_photo_topic, fast_traffic_media_review
 
 
 class MediaReviewTests(unittest.TestCase):
+    def test_omsk_photos_are_routed_to_golos_for_review(self):
+        topic = {
+            "text": "Вечерний город",
+            "primary_url": "https://t.me/romansomskomphoto55/10",
+            "newest_source_timestamp": time.time() - 10,
+            "members": [{"source": "tg_romansomskomphoto55", "media_type": "photo",
+                         "url": "https://t.me/romansomskomphoto55/10"}],
+        }
+        self.assertTrue(city_photo_topic(topic))
+        self.assertEqual(audience_label(topic), "Голос Омска")
+        self.assertTrue(is_actionable(topic))
+        self.assertIn("📷 Фото для", build_message(topic, 1)[0])
+        topic["newest_source_timestamp"] = time.time() - 4 * 3600
+        self.assertFalse(is_actionable(topic))
+        topic["members"][0]["media_type"] = "video"
+        self.assertFalse(city_photo_topic(topic))
+
     def topic(self):
         return {
             "text": "Предновогодний движ 😒\n\n—\nАварийный Омск ТГ @aomsk и MAX.ru/aomsk",

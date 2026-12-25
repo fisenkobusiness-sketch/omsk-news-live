@@ -10,6 +10,16 @@ _TRAFFIC_CAPTION = re.compile(r"\b(?:движ|движени\w*|пробк\w*|з
 _FOOTER = re.compile(r"\s+[—–]\s+(?=.{0,100}(?:@\w+|https?://|max\.ru/))", re.I | re.S)
 
 
+def city_photo_topic(topic: dict[str, Any]) -> bool:
+    """Identify standalone photos from the dedicated Omsk photography source."""
+    members = topic.get("members") or []
+    return bool(members) and all(
+        isinstance(post, dict) and post.get("source") == "tg_romansomskomphoto55"
+        and post.get("media_type") in ("photo", "image") and bool(post.get("url"))
+        for post in members
+    )
+
+
 def matching_text(value: Any) -> str:
     """Remove source signatures before comparing event descriptions."""
     text = str(value or "")
