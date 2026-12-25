@@ -9,7 +9,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
+import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SECRETS = ROOT / ".secrets"
 RUNTIME = ROOT / "runtime"
 STATE_FILE = RUNTIME / "community_inbox_state.json"
+PUBLISH_JOURNAL = RUNTIME / "vk_suggestion_publications.sqlite3"
 VK_API = "https://api.vk.com/method"
 OK_API = "https://api.ok.ru/graph"
 API_VERSION = "5.199"
@@ -244,6 +248,18 @@ def _telegram_text(title: str, body: str, platform: str) -> str:
     return value[:MAX_TELEGRAM_TEXT]
 
 
+def _suggestion_buttons(item_id: str, url: str, fallback_url: str = "", *, vk: bool = False):
+    keyboard = []
+    if url:
+        keyboard.append([{"text": "Открыть", "url": url}])
+    if fallback_url and fallback_url != url:
+        keyboard.append([{"text": "С телефона", "url": fallback_url}])
+    if vk:
+        keyboard.append([{"text": "✅ Опубликовать", "callback_data": f"ci:publish:{item_id}"}])
+    keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
+    return keyboard
+
+
 def _send_item(
     token: str,
     chat_id: str,
@@ -265,7 +281,7 @@ def _send_item(
     if fallback_url and fallback_url != url:
         keyboard.append([{"text": "С телефона", "url": fallback_url}])
     if kind == "suggestion":
-        keyboard.append([{"text": "Отклонить", "callback_data": f"ci:reject:{item_id}"}])
+        keyboard = _suggestion_buttons(item_id, url, fallback_url, vk=platform.startswith("ВК"))
     message = _telegram_text(title, body, platform)
     sent = _telegram_call(
         token,
@@ -286,6 +302,7 @@ def _send_item(
             "telegram_chat_id": str(chat_id),
             "telegram_message_id": int(sent["message_id"]),
             "title": title[:240],
+            "publish_button_version": 1 if kind == "suggestion" and platform.startswith("ВК") else 0,
         }
     )
     state["items"][item_id] = details
@@ -733,6 +750,7 @@ def _warn_vk_auth_once(state: dict[str, Any], telegram_token: str, chat_id: str,
 def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
     """Poll supported VK/OK inboxes once; errors never stop the editorial bot."""
     state = _load_state()
+    _upgrade_suggestion_buttons(telegram_token, state)
     try:
         vk_user_token = get_vk_inbox_token()
         if not vk_user_token:
@@ -829,11 +847,103 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
             )
 
 
+def _publication_record(group_id: int, post_id: int, action: str = "read",
+                        published_id: int = 0) -> tuple[str, int]:
+    PUBLISH_JOURNAL.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(PUBLISH_JOURNAL, timeout=30)) as db:
+        with db:
+            db.execute("""CREATE TABLE IF NOT EXISTS publications (
+                group_id INTEGER NOT NULL, suggested_id INTEGER NOT NULL,
+                status TEXT NOT NULL, published_id INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL, PRIMARY KEY (group_id, suggested_id))""")
+            if action == "release":
+                db.execute("DELETE FROM publications WHERE group_id=? AND suggested_id=?",
+                           (group_id, post_id))
+            elif action in {"published", "unknown"}:
+                db.execute("""UPDATE publications SET status=?, published_id=?, updated_at=?
+                    WHERE group_id=? AND suggested_id=?""",
+                           (action, published_id, int(time.time()), group_id, post_id))
+            row = db.execute("SELECT status, published_id FROM publications WHERE group_id=? AND suggested_id=?",
+                             (group_id, post_id)).fetchone()
+            return (str(row[0]), int(row[1])) if row else ("", 0)
+
+
+def _publish_vk_suggestion(item: dict[str, Any]) -> str:
+    if item.get("kind") != "suggestion" or not str(item.get("platform") or "").startswith("ВК"):
+        raise ValueError("Это не предложенная публикация ВК.")
+    group_id, post_id = int(item["group_id"]), int(item["post_id"])
+    if group_id <= 0 or post_id <= 0:
+        raise ValueError("Некорректный ID публикации.")
+    # Claim in one transaction so repeated clicks cannot publish twice.
+    PUBLISH_JOURNAL.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(PUBLISH_JOURNAL, timeout=30)) as db:
+        with db:
+            db.execute("""CREATE TABLE IF NOT EXISTS publications (
+                group_id INTEGER NOT NULL, suggested_id INTEGER NOT NULL,
+                status TEXT NOT NULL, published_id INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL, PRIMARY KEY (group_id, suggested_id))""")
+            claimed = db.execute("INSERT OR IGNORE INTO publications VALUES (?, ?, 'publishing', 0, ?)",
+                                 (group_id, post_id, int(time.time()))).rowcount
+    if not claimed:
+        status, published_id = _publication_record(group_id, post_id)
+        if status == "published" and published_id:
+            return f"https://vk.ru/wall-{group_id}_{published_id}"
+        raise RuntimeError("Результат предыдущей попытки неизвестен. Проверьте стену ВК перед повтором.")
+    try:
+        result = with_vk_inbox_token(lambda token: _vk_call(
+            token, "wall.post", owner_id=-group_id, post_id=post_id, from_group=1,
+        ))
+        published_id = int(result.get("post_id") or 0) if isinstance(result, dict) else 0
+        if published_id <= 0:
+            raise RuntimeError("ВК не вернул ID опубликованного поста.")
+    except (VKAuthError, VKAPIError) as exc:
+        if isinstance(exc, VKAuthError) or exc.vk_error_code in {5, 7, 15, 100, 200, 214, 220}:
+            _publication_record(group_id, post_id, "release")
+        else:
+            _publication_record(group_id, post_id, "unknown")
+        raise
+    except Exception:
+        _publication_record(group_id, post_id, "unknown")
+        raise
+    _publication_record(group_id, post_id, "published", published_id)
+    return f"https://vk.ru/wall-{group_id}_{published_id}"
+
+
+def _upgrade_suggestion_buttons(token: str, state: dict[str, Any]) -> None:
+    changed = False
+    attempts = 0
+    for item_id, item in state["items"].items():
+        if attempts >= 20:
+            break
+        if (not isinstance(item, dict) or item.get("kind") != "suggestion"
+                or not str(item.get("platform") or "").startswith("ВК")
+                or item.get("publish_button_version") or not item.get("telegram_message_id")
+                or not item.get("telegram_chat_id") or not item.get("group_id") or not item.get("post_id")):
+            continue
+        group_id, post_id = int(item["group_id"]), int(item["post_id"])
+        if _publication_record(group_id, post_id)[0]:
+            continue
+        attempts += 1
+        try:
+            _telegram_call(token, "editMessageReplyMarkup", {
+                "chat_id": item["telegram_chat_id"], "message_id": item["telegram_message_id"],
+                "reply_markup": {"inline_keyboard": _suggestion_buttons(
+                    item_id, f"https://vk.ru/wall-{group_id}_{post_id}", vk=True)},
+            })
+        except Exception as exc:
+            if "message is not modified" not in str(exc).lower():
+                continue
+        item["publish_button_version"] = 1
+        changed = True
+    if changed:
+        _save_state(state)
+
+
 def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
     """Handle only community inbox callbacks. Return False for unrelated callbacks."""
     callback = update.get("callback_query") or {}
     data = str(callback.get("data") or "")
-    if not data.startswith("ci:reject:"):
+    if not data.startswith(("ci:reject:", "ci:publish:")):
         return False
     item_id = data.rsplit(":", 1)[-1]
     state = _load_state()
@@ -845,8 +955,38 @@ def handle_callback(update: dict[str, Any], telegram_token: str) -> bool:
             {"callback_query_id": callback.get("id"), "text": "Уже обработано."},
         )
         return True
+    if data.startswith("ci:publish:"):
+        try:
+            _telegram_call(telegram_token, "answerCallbackQuery", {
+                "callback_query_id": callback.get("id"), "text": "Проверяю публикацию…",
+            })
+        except Exception:
+            pass
+        message = callback.get("message") or {}
+        chat_id = (message.get("chat") or {}).get("id")
+        try:
+            url = _publish_vk_suggestion(item)
+        except Exception as exc:
+            if chat_id:
+                _telegram_call(telegram_token, "sendMessage", {
+                    "chat_id": chat_id, "text": f"Не удалось подтвердить публикацию: {str(exc)[:500]}",
+                })
+            return True
+        if chat_id and message.get("message_id"):
+            try:
+                _telegram_call(telegram_token, "editMessageReplyMarkup", {
+                    "chat_id": chat_id, "message_id": message["message_id"],
+                    "reply_markup": {"inline_keyboard": [[{"text": "✅ Открыть публикацию", "url": url}]]},
+                })
+            except Exception:
+                _telegram_call(telegram_token, "sendMessage", {
+                    "chat_id": chat_id, "text": f"✅ Опубликовано: {url}",
+                })
+        return True
     try:
         if item.get("kind") == "suggestion" and str(item.get("platform") or "").startswith("ВК"):
+            if _publication_record(int(item["group_id"]), int(item["post_id"]))[0]:
+                raise RuntimeError("Для этой записи уже была попытка публикации. Проверьте стену ВК.")
             deleted = with_vk_inbox_token(lambda token: _vk_call(
                 token, "wall.delete", owner_id=-int(item["group_id"]),
                 post_id=int(item["post_id"]),
