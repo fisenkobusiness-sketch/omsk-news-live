@@ -59,6 +59,36 @@ class ModerationTotalsTests(unittest.TestCase):
         self.assertIn("🚫 Заблокировано: 1 234", text)
         self.assertIn("🕊 Амнистировано: 56", text)
 
+    def test_quick_and_deep_cards_refresh_together(self):
+        cleanup._LIVE_MODERATION_CARDS.clear()
+        self.addCleanup(cleanup._LIVE_MODERATION_CARDS.clear)
+        markup = {"inline_keyboard": [[{"text": "Стоп", "callback_data": "stop"}]]}
+        with patch.object(cleanup, "_bot_call") as call, \
+                patch.object(cleanup, "_bot_message", return_value={"message_id": 11}):
+            _, quick = cleanup._quick_status_message("token", "chat", "one", 0, "Быстрая")
+            cleanup._remember_moderation_card("deep", "chat", "one", 12, "Глубокая\n" + cleanup._moderation_lines({}), markup)
+            cleanup._remember_moderation_card("deep", "chat", "two", 13, "Другая\n" + cleanup._moderation_lines({}))
+            self.assertIn("🚫 Заблокировано: 0", quick)
+            state = cleanup._load_state()
+            candidate = {"platform": "Telegram", "group_key": "one", "status": "pending"}
+            cleanup._transition_candidate(state, candidate, "excluded")
+            cleanup._save_state(state)
+            cleanup._refresh_moderation_cards("token", "one")
+            edits = [item.args[2] for item in call.call_args_list]
+        self.assertEqual({edit["message_id"] for edit in edits}, {11, 12})
+        self.assertTrue(all("🕊 Амнистировано: 1" in edit["text"] for edit in edits))
+        self.assertEqual(next(edit for edit in edits if edit["message_id"] == 12)["reply_markup"], markup)
+
+    def test_deep_candidate_count_tracks_remaining(self):
+        with patch.dict(cleanup.TELEGRAM_TARGETS, {"one": "Канал"}):
+            for remaining in (76, 86, 66, 0):
+                stats = {"status": "paused", "profiles": 100, "member_total": 200,
+                         "review_total": 100, "review_checked": 100 - remaining,
+                         "review_remaining": remaining}
+                text, _ = cleanup._deep_control_payload("one", stats, None, {})
+                self.assertIn(f"📋 Кандидатов на проверку: {remaining}.", text)
+                self.assertIn(f"Осталось: {remaining}.", text)
+
 
 if __name__ == "__main__":
     unittest.main()

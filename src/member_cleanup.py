@@ -73,6 +73,7 @@ _DEEP_ACTIVE_GROUP: str | None = None
 _DEEP_PHASE: str | None = None
 _DEEP_CARD: tuple[str, int] | None = None
 _CONTROL_LOCK = threading.RLock()
+_LIVE_MODERATION_CARDS: dict[tuple[str, str, str], tuple[int, str, dict[str, Any]]] = {}
 _DEEP_REVIEW_STOP = threading.Event()
 _DEEP_REVIEW_GROUP: str | None = None
 
@@ -234,6 +235,59 @@ def _moderation_totals(group_key: str) -> dict[str, int]:
             _save_state(state)
         group = totals["groups"].get(group_key) or {}
         return {"blocked": int(group.get("blocked") or 0), "amnestied": int(group.get("amnestied") or 0)}
+
+
+def _moderation_lines(totals: dict[str, Any]) -> str:
+    blocked = f"{int(totals.get('blocked') or 0):,}".replace(",", " ")
+    amnestied = f"{int(totals.get('amnestied') or 0):,}".replace(",", " ")
+    return f"🚫 Заблокировано: {blocked}\n🕊 Амнистировано: {amnestied}"
+
+
+def _remember_moderation_card(mode: str, chat_id: str, group_key: str, message_id: int,
+                              text: str, markup: dict[str, Any] | None = None) -> None:
+    if message_id:
+        with _CONTROL_LOCK:
+            _LIVE_MODERATION_CARDS[(mode, str(chat_id), group_key)] = (
+                message_id, text, markup or {"inline_keyboard": []}
+            )
+
+
+def _refresh_moderation_cards(token: str, group_key: str) -> None:
+    """Refresh the latest quick and deep cards without changing their buttons."""
+    with _CONTROL_LOCK:
+        lines = _moderation_lines(_moderation_totals(group_key))
+        for key, (message_id, text, markup) in list(_LIVE_MODERATION_CARDS.items()):
+            if key[2] != group_key:
+                continue
+            updated = re.sub(r"🚫 Заблокировано: [\d ]+\n🕊 Амнистировано: [\d ]+",
+                             lambda _: lines, text, count=1)
+            if updated == text:
+                continue
+            try:
+                _bot_call(token, "editMessageText", {
+                    "chat_id": key[1], "message_id": message_id, "text": updated,
+                    "disable_web_page_preview": True, "reply_markup": markup,
+                })
+                _LIVE_MODERATION_CARDS[key] = (message_id, updated, markup)
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось обновить счётчики: {type(exc).__name__}", flush=True)
+
+
+def _quick_status_message(token: str, chat_id: str, group_key: str, message_id: int,
+                          text: str, markup: dict[str, Any] | None = None) -> tuple[int, str]:
+    with _CONTROL_LOCK:
+        lines = _moderation_lines(_moderation_totals(group_key))
+        pattern = r"🚫 Заблокировано: [\d ]+\n🕊 Амнистировано: [\d ]+"
+        text = re.sub(pattern, lambda _: lines, text, count=1) if re.search(pattern, text) else text + "\n" + lines
+        if message_id:
+            _bot_call(token, "editMessageText", {
+                "chat_id": str(chat_id), "message_id": message_id, "text": text,
+                "disable_web_page_preview": True, "reply_markup": markup or {"inline_keyboard": []},
+            })
+        else:
+            message_id = int(_bot_message(token, chat_id, text, markup).get("message_id") or 0)
+        _remember_moderation_card("quick", chat_id, group_key, message_id, text, markup)
+        return message_id, text
 
 
 def _record_coverage(group_key: str, details: dict[str, Any]) -> None:
@@ -1172,20 +1226,28 @@ def _process_deleted_batch(
             f"Заблокировано: {removed_total} из {total}. Не удалось обработать оставшиеся: "
             f"{len(remaining)}. Причина: {failure[:450]}"
         )
-        _edit_deleted_batch_summary(
-            token,
-            chat_id,
-            message_id,
-            result_text,
-            batch_key=batch_key,
-            remaining=len(remaining),
-        )
     else:
         result_text = (
             f"{batch.get('summary_text') or 'Проверка завершена.'}\n\n"
             f"🚫 Заблокировано аккаунтов: {removed_total}. Уже отсутствовали: {absent_total}."
         )
-        _edit_deleted_batch_summary(token, chat_id, message_id, result_text)
+    if candidates and candidates[0].get("platform") == "Telegram":
+        group_key = str(candidates[0]["group_key"])
+        # The batch summary replaces the quick card, so keep its snapshot in sync.
+        with _CONTROL_LOCK:
+            result_text += "\n" + _moderation_lines(_moderation_totals(group_key))
+            keyboard = ({"inline_keyboard": [[{"text": f"🚫 Повторить бан для оставшихся ({len(remaining)})",
+                         "callback_data": f"mc:ba:{batch_key}"}]]} if remaining else {"inline_keyboard": []})
+            try:
+                _edit_deleted_batch_summary(token, chat_id, message_id, result_text[:3900],
+                                            batch_key, len(remaining))
+                if message_id:
+                    _remember_moderation_card("quick", chat_id, group_key, message_id, result_text[:3900], keyboard)
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось обновить итоги: {type(exc).__name__}", flush=True)
+            _refresh_moderation_cards(token, group_key)
+    else:
+        _edit_deleted_batch_summary(token, chat_id, message_id, result_text, batch_key, len(remaining))
 
 
 def _create_review_page(chat_id: str, candidates: list[dict[str, Any]], *,
@@ -1327,10 +1389,7 @@ def _deep_status_payload(group_key: str, stats: dict[str, Any],
         title = names.get(status, "⚠️ Неизвестное состояние")
     text = (f"🔍 {TELEGRAM_TARGETS[group_key]} · {title}\n"
             + _format_deep_progress(stats["profiles"], stats.get("member_total")))
-    totals = stats.get("moderation_totals") or {}
-    blocked = f'{int(totals.get("blocked") or 0):,}'.replace(",", " ")
-    amnestied = f'{int(totals.get("amnestied") or 0):,}'.replace(",", " ")
-    text += f"\n🚫 Заблокировано: {blocked}\n🕊 Амнистировано: {amnestied}"
+    text += "\n" + _moderation_lines(stats.get("moderation_totals") or {})
     if stats.get("saturated"):
         text += "\nЧасть поисковых совпадений ограничена Telegram."
     if stats.get("next_allowed", 0) > int(time.time()):
@@ -1373,6 +1432,10 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     text, _ = _deep_status_payload(group_key, stats, scan_phase)
     text = text.replace(f"🔍 {TELEGRAM_TARGETS[group_key]} · ",
                         f"🔍 {TELEGRAM_TARGETS[group_key]} · Сбор участников · ", 1)
+    remaining = max(0, int(stats.get("review_remaining") or 0))
+    text = text.replace("\n🚫 Заблокировано:",
+                        f"\n📋 Кандидатов на проверку: {remaining:,}.".replace(",", " ")
+                        + "\n🚫 Заблокировано:", 1)
     mode_labels = {"active": "постранично", "complete": "постраничный сбор завершён",
                    "partial": "поиск по именам"}
     if stats.get("page_state") in mode_labels:
@@ -1453,10 +1516,16 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
                     "chat_id": str(chat_id), "message_id": old_id, "text": text,
                     "disable_web_page_preview": True, "reply_markup": markup,
                 })
+                _remember_moderation_card("deep", chat_id, group_key, old_id, text, markup)
                 if phase:
                     _DEEP_CARD = (str(chat_id), old_id)
                 return old_id
             except Exception as exc:
+                if isinstance(exc, TelegramAPIError) and exc.code == 400 and "message is not modified" in exc.description.lower():
+                    _remember_moderation_card("deep", chat_id, group_key, old_id, text, markup)
+                    if phase:
+                        _DEEP_CARD = (str(chat_id), old_id)
+                    return old_id
                 # A failed edit may simply mean the text has not changed.
                 print(f"[Deep scan] Не удалось обновить карточку: {type(exc).__name__}", flush=True)
                 if not (isinstance(exc, TelegramAPIError) and exc.code == 400
@@ -1468,6 +1537,7 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
         message_id = int(sent.get("message_id") or 0)
         if message_id:
             _save_control_message_id(chat_id, group_key, message_id)
+            _remember_moderation_card("deep", chat_id, group_key, message_id, text, markup)
             if old_id and old_id != message_id:
                 try:
                     _bot_call(token, "editMessageReplyMarkup", {
@@ -1779,13 +1849,16 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
             title = "🟢 Проверка профилей"
         text = f"🔍 {group_name} · {title}\n{detail}"
         try:
-            if message_id:
-                _bot_call(token, "editMessageText", {
-                    "chat_id": str(chat_id), "message_id": message_id, "text": text,
-                    "disable_web_page_preview": True,
-                })
+            if platform == "Telegram":
+                message_id, _ = _quick_status_message(token, chat_id, group_key, message_id, text)
             else:
-                message_id = int(_bot_message(token, chat_id, text).get("message_id") or 0)
+                if message_id:
+                    _bot_call(token, "editMessageText", {
+                        "chat_id": str(chat_id), "message_id": message_id, "text": text,
+                        "disable_web_page_preview": True,
+                    })
+                else:
+                    message_id = int(_bot_message(token, chat_id, text).get("message_id") or 0)
         except Exception as exc:
             print(f"[Member cleanup] Не удалось обновить статус: {type(exc).__name__}", flush=True)
 
@@ -1860,7 +1933,16 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
             rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:qr:{group_key}"}])
         markup = {"inline_keyboard": rows} if rows else {"inline_keyboard": []}
         summary = None
-        if message_id:
+        if platform == "Telegram":
+            final_text = ("⏸ " if result_status == "на паузе" else "✅ ") + summary_text
+            try:
+                message_id, _ = _quick_status_message(token, chat_id, group_key, message_id, final_text, markup)
+                summary = {"message_id": message_id}
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось завершить карточку: {type(exc).__name__}", flush=True)
+                message_id, _ = _quick_status_message(token, chat_id, group_key, 0, final_text, markup)
+                summary = {"message_id": message_id}
+        if message_id and summary is None:
             try:
                 _bot_call(token, "editMessageText", {
                     "chat_id": str(chat_id), "message_id": message_id,
@@ -2031,6 +2113,8 @@ def _finish_action(
         if isinstance(current, dict):
             _transition_candidate(state, current, "removed" if action == "delete" else "excluded")
             _save_state(state)
+    if candidate.get("platform") == "Telegram":
+        _refresh_moderation_cards(token, str(candidate["group_key"]))
     if chat_id and message_id:
         result_label = (
             "🚫 Участник заблокирован в сообществе."
@@ -2266,6 +2350,8 @@ def handle_member_cleanup_callback(
                 _transition_candidate(state, state["candidates"][candidate["key"]], "excluded")
             _save_state(state)
         if action == "exclude":
+            if candidate.get("platform") == "Telegram":
+                _refresh_moderation_cards(token, str(candidate["group_key"]))
             try:
                 result_text = f"{message.get('text') or ''}\n\n⏭ Исключён из следующих проверок.".strip()
                 _bot_call(
