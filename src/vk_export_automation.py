@@ -454,7 +454,7 @@ CALENDAR_CONTROL = r"""({action, day}) => {
         return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
     };
     const text = el => (el.textContent || '').trim().toLowerCase();
-    const leaves = el => [...el.querySelectorAll('span,button,div,[role=button]')]
+    const leaves = el => [...el.querySelectorAll('span,button,div,td,li,a,[role=button],[role=gridcell]')]
         .filter(n => visible(n) && ![...n.children].some(c => text(c) === text(n)));
     let found = null;
     for (const month of leaves(document).filter(n => months.includes(text(n)))) {
@@ -498,9 +498,35 @@ CALENDAR_CONTROL = r"""({action, day}) => {
 }"""
 
 
-def _calendar_set_date(page, field, value: date, label: str) -> None:
-    field.click(timeout=10000)
+def _calendar_click(page, action: str, day: int | None = None) -> None:
+    args = {"action": action, "day": day}
+    before = page.evaluate(CALENDAR_CONTROL, args)
+    if not before or before.get("error"):
+        raise ValueError(f"Элемент календаря «{action}» не найден.")
     target = page.locator('[data-vk-export-calendar-target="1"]')
+    try:
+        target.click(timeout=1500)
+    except Exception:
+        # A calendar can rerender between locating and clicking an arrow.
+        current = page.evaluate(CALENDAR_CONTROL, {"action": "inspect"})
+        if not current or (current["year"], current["month"]) != (before["year"], before["month"]):
+            return
+        marked = page.evaluate(CALENDAR_CONTROL, args)
+        if not marked or marked.get("error"):
+            raise ValueError(f"Элемент календаря «{action}» изменился.")
+        page.evaluate("""() => {
+            const el = document.querySelector('[data-vk-export-calendar-target="1"]');
+            if (!el) throw new Error('Calendar target missing');
+            const control = el.closest('button,[role=button],[tabindex]') || el;
+            control.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, view:window}));
+        }""")
+
+
+def _calendar_set_date(page, field, value: date, label: str) -> None:
+    try:
+        field.click(timeout=3000)
+    except Exception:
+        field.evaluate("el => { el.focus(); el.click(); }")
     deadline = time.monotonic() + 10
     state = None
     while time.monotonic() < deadline:
@@ -516,10 +542,7 @@ def _calendar_set_date(page, field, value: date, label: str) -> None:
         if current == desired:
             break
         action = "prev" if current > desired else "next"
-        result = page.evaluate(CALENDAR_CONTROL, {"action": action})
-        if not result or result.get("error"):
-            raise ValueError(f"Не удалось сменить месяц в поле «{label}».")
-        target.click(timeout=3000)
+        _calendar_click(page, action)
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
             state = page.evaluate(CALENDAR_CONTROL, {"action": "inspect"})
@@ -530,36 +553,67 @@ def _calendar_set_date(page, field, value: date, label: str) -> None:
             raise ValueError(f"Календарь «{label}» не сменил месяц.")
     else:
         raise ValueError(f"Слишком большой период для календаря «{label}».")
-    result = page.evaluate(CALENDAR_CONTROL, {"action": "day", "day": value.day})
-    if not result or result.get("error"):
-        raise ValueError(f"Не удалось найти дату «{label}» в календаре.")
-    target.click(timeout=3000)
+    _calendar_click(page, "day", value.day)
+
+
+def _date_field(page, label: str):
+    form = export_form(page)
+    matches = form.get_by_label(label, exact=True)
+    if not matches.count():
+        caption = visible_one(form.get_by_text(label, exact=True), label)
+        matches = caption.locator("xpath=ancestor::*[.//input][1]").locator("input")
+    return visible_one(matches, label)
+
+
+def _set_export_date(page, label: str, value: date) -> None:
+    field = _date_field(page, label)
+    formatted = value.isoformat() if field.get_attribute("type") == "date" else value.strftime("%d.%m.%Y")
+    if field.input_value() == formatted:
+        return
+    print(f"[VK export] Выставляю «{label}»: {formatted}.", flush=True)
+    if field.is_editable():
+        try:
+            field.fill(formatted, timeout=3000)
+            field.press("Tab", timeout=3000)
+            if _date_field(page, label).input_value() == formatted:
+                return
+        except Exception:
+            pass
+        # Masked date inputs sometimes accept keystrokes only.
+        try:
+            field = _date_field(page, label)
+            field.press("Control+A", timeout=3000)
+            field.press_sequentially(formatted, delay=50, timeout=5000)
+            field.press("Tab", timeout=3000)
+            if _date_field(page, label).input_value() == formatted:
+                return
+        except Exception:
+            pass
+    try:
+        _calendar_set_date(page, _date_field(page, label), value, label)
+    except Exception as exc:
+        raise ValueError(f"Не удалось выбрать «{label}» через календарь ({type(exc).__name__}). "
+                         "Экспорт остановлен.") from exc
+    if _date_field(page, label).input_value() != formatted:
+        raise ValueError(f"Календарь не подтвердил «{label}». Экспорт остановлен.")
 
 
 def set_export_dates(page, days: int) -> None:
     start, end = export_period(days)
+    for label, value in (("Дата конца", end), ("Дата начала", start)):
+        try:
+            _set_export_date(page, label, value)
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise ValueError(f"Не удалось обработать «{label}» ({type(exc).__name__}). "
+                             "Экспорт остановлен.") from exc
+    # Changing one date can reset the other in the VK form.
     for label, value in (("Дата начала", start), ("Дата конца", end)):
-        matches = page.get_by_label(label, exact=True)
-        if not matches.count():
-            caption = visible_one(page.get_by_text(label, exact=True), label)
-            matches = caption.locator("xpath=ancestor::*[.//input][1]").locator("input")
-        field = visible_one(matches, label)
-        if field.get_attribute("type") == "date":
-            formatted = value.isoformat()
-        else:
-            formatted = value.strftime("%d.%m.%Y")
-        filled = False
-        if field.is_editable():
-            try:
-                field.fill(formatted, timeout=3000)
-                field.press("Tab")
-                filled = field.input_value() == formatted
-            except Exception:
-                pass
-        if not filled and field.input_value() != formatted:
-            _calendar_set_date(page, field, value, label)
-        if field.input_value() != formatted:
-            raise ValueError(f"Не удалось установить «{label}». Экспорт остановлен.")
+        field = _date_field(page, label)
+        expected = value.isoformat() if field.get_attribute("type") == "date" else value.strftime("%d.%m.%Y")
+        if field.input_value() != expected:
+            raise ValueError(f"После выбора периода «{label}» сбросилась. Экспорт остановлен.")
     print(f"[VK export] Период выставлен: {start:%d.%m.%Y} — {end:%d.%m.%Y}.", flush=True)
 
 
@@ -585,19 +639,37 @@ def export_icon(page, step: dict):
     raise ValueError("Кнопка экспорта изменилась. Запишите сценарий заново.")
 
 
+def _wait_export_button(page):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        buttons = _visible(page.get_by_role("button", name="Экспортировать", exact=True))
+        if not buttons:
+            buttons = _visible(page.get_by_text("Экспортировать", exact=True))
+        if len(buttons) == 1:
+            return buttons[0]
+        page.wait_for_timeout(200)
+    raise ValueError("Кнопка «Экспортировать» не найдена однозначно. Экспорт остановлен.")
+
+
 def replay(page, flow: dict) -> None:
     group_id = int(flow["group_id"])
     if group_id <= 0 or flow["kind"] not in {"posts", "common"}:
         raise ValueError("Некорректный сценарий")
-    page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
+    try:
+        page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
+    except Exception as exc:
+        raise ValueError(f"Не удалось открыть группу ({type(exc).__name__}).") from exc
     steps = flow["steps"]
     if not steps or not steps[-1].get("text", "").casefold().startswith("экспортировать"):
         raise ValueError("В сценарии нет завершающей кнопки «Экспортировать». Запишите его заново.")
     for index, step in enumerate(steps):
         if step.get("action") == "open_export":
-            button = export_icon(page, step)
-            button.click(timeout=15000)
-            page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
+            try:
+                button = export_icon(page, step)
+                button.click(timeout=15000)
+                page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
+            except Exception as exc:
+                raise ValueError(f"Не удалось открыть окно экспорта ({type(exc).__name__}).") from exc
             continue
         text = step["text"]
         if not vk_url(page.url) or not safe_step(text):
@@ -605,6 +677,13 @@ def replay(page, flow: dict) -> None:
         if index == len(steps) - 1:
             configure_export_form(page, flow["kind"])
             set_export_dates(page, int(flow.get("days", 30)))
+            button = _wait_export_button(page)
+            print("[VK export] Нажимаю «Экспортировать».", flush=True)
+            try:
+                button.click(timeout=10000)
+            except Exception as exc:
+                raise ValueError(f"Не удалось нажать «Экспортировать» ({type(exc).__name__}).") from exc
+            continue
         matches = page.get_by_text(text, exact=True)
         matches.first.wait_for(state="visible", timeout=20000)
         visible = [matches.nth(i) for i in range(matches.count()) if matches.nth(i).is_visible()]
