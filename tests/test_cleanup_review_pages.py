@@ -8,6 +8,28 @@ import member_cleanup as cleanup
 
 
 class ReviewPageTests(unittest.TestCase):
+    def test_quick_scan_updates_one_status_card(self):
+        def scan(platform, group, details):
+            details["_progress"]("collecting", {"found": 50, "total": 100})
+            details["_profile_pool"] = [{"user_id": 1}]
+            return [], 50
+
+        def enrich(found, probes, *, quick, progress):
+            progress({"processed": 0, "total": 1})
+            return [], {"checked": 1}
+
+        with patch.object(cleanup, "_scan_group", side_effect=scan), \
+             patch.object(cleanup, "_enrich_profile_candidates", side_effect=enrich), \
+             patch.object(cleanup, "_store_candidates", return_value=([], [])), \
+             patch.object(cleanup, "_record_coverage"), \
+             patch.object(cleanup, "_bot_message", return_value={"message_id": 42}) as send, \
+             patch.object(cleanup, "_bot_call") as edit:
+            cleanup._scan_and_report("token", "123", "Telegram", next(iter(cleanup.TELEGRAM_TARGETS)))
+        send.assert_called_once()
+        texts = [call.args[2]["text"] for call in edit.call_args_list]
+        self.assertTrue(any("Проверено профилей: 0 из 1" in text for text in texts))
+        self.assertIn("Проверено профилей: 1", texts[-1])
+
     def test_pending_cards_can_be_sent_again_and_paged(self):
         candidates = [
             {"key": str(i), "status": "pending", "notified_at": 123}
@@ -35,6 +57,7 @@ class ReviewPageTests(unittest.TestCase):
         with patch.object(cleanup, "_scan_group", return_value=([], 1)), \
              patch.object(cleanup, "_store_candidates", return_value=([], [candidate])), \
              patch.object(cleanup, "_record_coverage"), \
+             patch.object(cleanup, "_bot_call"), \
              patch.object(cleanup, "_bot_message"), \
              patch.object(cleanup, "_create_review_page", return_value="page") as create, \
              patch.object(cleanup, "_send_review_page") as send:
@@ -50,6 +73,7 @@ class ReviewPageTests(unittest.TestCase):
              patch.object(cleanup, "_enrich_profile_candidates", return_value=([weak, strong], {"checked": 1})), \
              patch.object(cleanup, "_store_candidates", return_value=([], [strong])) as store, \
              patch.object(cleanup, "_record_coverage"), \
+             patch.object(cleanup, "_bot_call"), \
              patch.object(cleanup, "_bot_message") as message, \
              patch.object(cleanup, "_create_review_page", return_value="page"), \
              patch.object(cleanup, "_send_review_page") as send:
