@@ -3,8 +3,9 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from vk_history_rank import historical_hints
 
-AUDIENCE_POLICY_VERSION = "shared_v1"
+AUDIENCE_POLICY_VERSION = "shared_v2"
 _TRAFFIC_LEAD = re.compile(
     r"\b(?:пробк\w*|затор\w*|перекры(?:ли|т\w*|вают)\s+(?:движени\w*|мост\w*|дорог\w*|улиц\w*)|"
     r"(?:движени\w*|мост\w*|дорог\w*)\s+(?:перекры\w*|огранич\w*))\b", re.I
@@ -118,6 +119,10 @@ def classify_editorial_audience(
     ):
         zhest -= 8
 
+    history = historical_hints(title + " " + body)
+    golos += float((history.get("golos") or {}).get("adjustment") or 0)
+    zhest += float((history.get("zhest") or {}).get("adjustment") or 0)
+
     models = models or {}
 
     def model_score(name: str) -> float | None:
@@ -165,6 +170,7 @@ def classify_editorial_audience(
         "fit_scores": {"golos": round(golos, 1), "zhest": round(zhest, 1)},
         "signals": {"golos": golos_signals, "zhest": zhest_signals},
         "ml_adjustment": round(adjustment, 1),
+        "historical_hints": history,
     }
 
 

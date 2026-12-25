@@ -314,10 +314,10 @@ def secondary_metric_rank_score(topic: dict[str, Any]) -> float | None:
 
 def candidate_rank_score(topic: dict[str, Any]) -> float:
     """Blend validated forecasts and editorial fit, with existing fallback scores."""
+    prediction = topic.get("prediction") or {}
     editorial_score = editorial_quality(topic)["score"]
     views_score = audience_views_rank_score(topic)
     base = editorial_score if views_score is None else 0.8 * editorial_score + 0.2 * views_score
-    prediction = topic.get("prediction") or {}
     profile = editorial_audience_for(topic)
     audience = profile.get("audience")
     fit_scores = profile.get("fit_scores") or {}
@@ -330,7 +330,8 @@ def candidate_rank_score(topic: dict[str, Any]) -> float:
     if isinstance(fit, (int, float)):
         base = 0.9 * base + 0.1 * fit
     secondary = secondary_metric_rank_score(topic)
-    return base if secondary is None else 0.85 * base + 0.15 * secondary
+    score = base if secondary is None else 0.85 * base + 0.15 * secondary
+    return max(0.0, min(100.0, score + float(prediction.get("historical_score_adjustment") or 0)))
 
 
 def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
@@ -1190,3 +1191,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

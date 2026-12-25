@@ -34,6 +34,7 @@ from editorial_rules import is_excluded_topic, is_pet_adoption_request, is_promo
 from analysis import similar as content_similar
 from editorial_quality import calculate_editorial_quality
 from editorial_audience import classify_editorial_audience
+from vk_history_rank import ranking_adjustment
 from medical_editorial_policy import medical_editorial_decision
 
 def clamp(x, a=0, b=100):
@@ -317,6 +318,15 @@ def predict(t):
 
     editorial_audience = classify_editorial_audience(t, audience_predictions)
     selected_audience = editorial_audience["audience"]
+    history_adjustment = ranking_adjustment(
+        editorial_audience.get("historical_hints") or {}, selected_audience
+    )
+    score = round(clamp(score + history_adjustment), 1)
+    # Historical performance cannot bypass existing editorial caps.
+    if is_sports_interview:
+        score = min(score, 40.0)
+    elif is_event_announcement or lifestyle_signal:
+        score = min(score, 42.0)
     if selected_audience in ("golos", "zhest"):
         audience_quality_score = audience_predictions[selected_audience]["priority_score"]
     else:
@@ -356,6 +366,7 @@ def predict(t):
         "predicted_engagement_3h": round(predicted_engagement_3h, 6) if predicted_engagement_3h is not None else None,
         "audience_model_predictions": audience_predictions,
         "editorial_audience": editorial_audience,
+        "historical_score_adjustment": history_adjustment,
         "views_forecast_mode": (
             "ranking"
             if any(model.get("views_model_active") for model in audience_predictions.values())
@@ -506,7 +517,7 @@ def console_ml_candidates(topics):
             item[2] >= CONSOLE_SPREAD_MIN_SOURCES,
             item[2],
             int((item[0].get("prediction") or {}).get("cross_source_count") or 0),
-            item[1]["score"],
+            item[1]["score"] + float((item[0].get("prediction") or {}).get("historical_score_adjustment") or 0),
             float((item[0].get("prediction") or {}).get("priority_score") or 0),
         ),
         reverse=True,
