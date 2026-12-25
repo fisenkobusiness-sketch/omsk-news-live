@@ -7,6 +7,14 @@ from editorial_rules import clean_legacy_metadata, is_excluded_topic, is_promoti
 
 
 class EditorialRulesTests(unittest.TestCase):
+    def test_active_giveaway_without_standard_prize_words(self):
+        self.assertTrue(is_promotional({
+            "text": "Дарим 4 ящика мандаринов. Разыгрываем сочные мандарины. "
+                    "Подпишись на 12 канал. Подпишись на Жесть Омска. "
+                    "Нажми кнопку «Участвовать». Итоги подведём 30 декабря."
+        }))
+        self.assertFalse(is_promotional({"text": "Помните, как в детстве пахло Новым годом? Мандаринами!"}))
+
     def test_drone_and_air_alert_topics_are_excluded(self):
         self.assertTrue(is_excluded_topic({"text": "В Омской области объявили беспилотную опасность"}))
         self.assertTrue(is_excluded_topic({"text": "В городе объявили воздушную тревогу"}))
