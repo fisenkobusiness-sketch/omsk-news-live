@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, post_id, read_csv
-from vk_export_automation import export_period, replay, safe_step, vk_url
+from vk_export_automation import ensure_csv, export_period, replay, safe_step, vk_url
 
 
 class ExportStoreTests(unittest.TestCase):
@@ -42,6 +42,49 @@ class ExportStoreTests(unittest.TestCase):
         self.assertTrue(safe_step("Экспортировать"))
         with self.assertRaises(ValueError):
             export_period(0)
+
+    def test_csv_switches_from_excel_in_portal_and_is_idempotent(self):
+        state = {"format": "excel", "menu": False, "clicks": 0}
+
+        class Locator:
+            def __init__(self, visible, click=lambda: None):
+                self.visible, self.action = visible, click
+            def count(self):
+                return int(self.visible())
+            def nth(self, _):
+                return self
+            def is_visible(self):
+                return self.visible()
+            def click(self):
+                self.action()
+            @property
+            def first(self):
+                return self
+            def wait_for(self, **_):
+                self.assert_visible()
+            def assert_visible(self):
+                if not self.visible():
+                    raise AssertionError("not visible")
+
+        def open_menu():
+            state["menu"] = True
+            state["clicks"] += 1
+
+        def choose_csv():
+            state.update(format="csv", menu=False)
+            state["clicks"] += 1
+
+        form, page = MagicMock(), MagicMock()
+        def form_text(text, **_):
+            if text == "CSV (.csv)":
+                return Locator(lambda: state["format"] == "csv")
+            return Locator(lambda: state["format"] == "excel", open_menu)
+        form.get_by_text.side_effect = form_text
+        form.get_by_label.return_value.count.return_value = 0
+        page.get_by_role.return_value = Locator(lambda: state["menu"], choose_csv)
+        ensure_csv(page, form)
+        ensure_csv(page, form)
+        self.assertEqual(state, {"format": "csv", "menu": False, "clicks": 2})
 
     def test_replay_checks_export_icon_before_setting_dates(self):
         page = MagicMock()
