@@ -133,6 +133,25 @@ def load_flows() -> list[dict]:
     return data
 
 
+def collection_flows(saved: list[dict]) -> list[dict]:
+    """Reuse a recorded export opener for both reports and target communities."""
+    flows = {(int(f["group_id"]), f["kind"]): dict(f) for f in saved}
+    if not flows:
+        return []
+    template = next(iter(flows.values()))
+    for group_id in GROUP_NAMES:
+        group_template = next((f for (gid, _), f in flows.items() if gid == group_id), None)
+        for kind in ("posts", "common"):
+            if (group_id, kind) in flows:
+                continue
+            source = group_template or template
+            flows[group_id, kind] = {
+                **source, "group_id": group_id, "kind": kind,
+                "shared_navigation": group_template is None,
+            }
+    return list(flows.values())
+
+
 def save_flow(flow: dict) -> None:
     flows = [f for f in load_flows() if (f["group_id"], f["kind"]) != (flow["group_id"], flow["kind"])]
     flows.append(flow)
@@ -711,7 +730,19 @@ def set_export_dates(page, days: int) -> None:
     print(f"[VK export] Период выставлен: {start:%d.%m.%Y} — {end:%d.%m.%Y}.", flush=True)
 
 
-def export_icon(page, step: dict):
+def export_icon(page, step: dict, group_id: int | None = None, shared: bool = False):
+    if shared:
+        # A recorded CSS path belongs to the original community. For another
+        # community use only VK's labelled export control on its dashboard.
+        if not vk_url(page.url) or not urlparse(page.url).path.startswith("/groups/dashboard/"):
+            raise ValueError("Не открылась панель статистики сообщества.")
+        name = GROUP_NAMES.get(group_id)
+        if not name or not _visible(page.get_by_text(name, exact=True)):
+            raise ValueError("Не удалось подтвердить выбранное сообщество в статистике.")
+        buttons = _visible(page.locator('[aria-label="sboard_authors_cabinet_export_stats"]'))
+        if len(buttons) != 1:
+            raise ValueError("Не удалось однозначно найти кнопку экспорта статистики.")
+        return buttons[0]
     selector = step.get("selector", "")
     if (not vk_url(page.url) or urlparse(page.url).path != step.get("path")
             or not selector or len(selector) > 1000):
@@ -759,7 +790,7 @@ def replay(page, flow: dict) -> None:
     for index, step in enumerate(steps):
         if step.get("action") == "open_export":
             try:
-                button = export_icon(page, step)
+                button = export_icon(page, step, group_id, bool(flow.get("shared_navigation")))
                 button.click(timeout=15000)
                 page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
             except Exception as exc:
@@ -823,9 +854,19 @@ def _wait_for_download(page, downloads: list, seconds: int = DOWNLOAD_WAIT_SECON
         raise TimeoutError(f"VK не передал файл в течение {seconds} секунд")
 
 
+def _settle_downloads(page, downloads: list, quiet_seconds: float = 3) -> None:
+    # VK may deliver content and audience as separate CSV downloads.
+    deadline = time.monotonic() + quiet_seconds
+    while time.monotonic() < deadline:
+        count = len(downloads)
+        page.wait_for_timeout(250)
+        if len(downloads) != count:
+            deadline = time.monotonic() + quiet_seconds
+
+
 def collect_once() -> bool:
     from playwright.sync_api import sync_playwright
-    flows = load_flows()
+    flows = collection_flows(load_flows())
     if not flows:
         print("[VK export] Нет сохранённых настроек. Запустите --record.", flush=True)
         return False
@@ -848,8 +889,10 @@ def collect_once() -> bool:
                     print("[VK export] Экспорт запрошен. Ожидаю CSV.", flush=True)
                     stage = "ожидание CSV"
                     _wait_for_download(page, downloads)
+                    _settle_downloads(page, downloads)
                     stage = "сохранение и импорт CSV"
-                    save_download(downloads[0], int(flow["group_id"]), flow["kind"])
+                    for download in downloads:
+                        save_download(download, int(flow["group_id"]), flow["kind"])
                 except Exception as exc:
                     success = False
                     detail = _error_detail(exc)
