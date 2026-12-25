@@ -4,6 +4,29 @@ from __future__ import annotations
 import re
 from typing import Any
 
+AUDIENCE_POLICY_VERSION = "shared_v1"
+_TRAFFIC_LEAD = re.compile(
+    r"\b(?:пробк\w*|затор\w*|перекры(?:ли|т\w*|вают)\s+(?:движени\w*|мост\w*|дорог\w*|улиц\w*)|"
+    r"(?:движени\w*|мост\w*|дорог\w*)\s+(?:перекры\w*|огранич\w*))\b", re.I
+)
+_INCIDENT_LEAD = re.compile(
+    r"\b(?:дтп|авари(?:я|и|ю|ей|й)|столкнул\w*|наехал\w*|пожар\w*|взрыв\w*)\b", re.I
+)
+_SERIOUS_HARM = re.compile(r"\b(?:погиб\w*|пострадал\w*|погибш\w*|госпитализ\w*)\b", re.I)
+
+
+def _primary_event_audience(title: str) -> tuple[str, str] | None:
+    """Route by the lead event when traffic impact and an incident overlap."""
+    lead = re.sub(r"^\s*(?:г/ж|г|ж)\s*:\s*", "", title, flags=re.I)[:180]
+    traffic, incident = _TRAFFIC_LEAD.search(lead), _INCIDENT_LEAD.search(lead)
+    if incident and _SERIOUS_HARM.search(lead):
+        return "zhest", "Главное событие — происшествие с пострадавшими."
+    if not traffic:
+        return None
+    if incident and incident.start() < traffic.start():
+        return "zhest", "Главное событие — происшествие, дорожные последствия вторичны."
+    return "golos", "Главное для читателя — пробки или ограничения движения."
+
 # Local life stories need a concrete detail that makes the activity notable.
 _LOCAL_LIFE_PLACE = re.compile(r"\b(?:омск\w*|омич\w*|калачинск\w*|черлак\w*|исилькуль\w*)\b", re.I)
 _LOCAL_LIFE_ACTIVITY = re.compile(
@@ -130,9 +153,25 @@ def classify_editorial_audience(
         audience = "zhest"
     else:
         audience = "unknown"
+    primary = _primary_event_audience(title)
+    if primary:
+        audience, reason = primary
+    else:
+        reason = "По совокупности тематических признаков и прогноза аудитории."
     return {
         "audience": audience,
+        "reason": reason,
+        "policy_version": AUDIENCE_POLICY_VERSION,
         "fit_scores": {"golos": round(golos, 1), "zhest": round(zhest, 1)},
         "signals": {"golos": golos_signals, "zhest": zhest_signals},
         "ml_adjustment": round(adjustment, 1),
     }
+
+
+def editorial_audience_for(topic: dict[str, Any]) -> dict[str, Any]:
+    """Reuse the predictor's decision for every consumer of the published queue."""
+    prediction = topic.get("prediction") or {}
+    cached = prediction.get("editorial_audience")
+    if isinstance(cached, dict) and cached.get("policy_version") == AUDIENCE_POLICY_VERSION:
+        return cached
+    return classify_editorial_audience(topic, prediction.get("audience_model_predictions") or {})
