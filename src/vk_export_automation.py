@@ -576,11 +576,23 @@ def _date_field(page, label: str):
 
 def _set_export_date(page, label: str, value: date) -> None:
     field = _date_field(page, label)
-    formatted = value.isoformat() if field.get_attribute("type") == "date" else value.strftime("%d.%m.%Y")
+    native_date = field.get_attribute("type") == "date"
+    formatted = value.isoformat() if native_date else value.strftime("%d.%m.%Y")
     if field.input_value() == formatted:
         return
     print(f"[VK export] Выставляю «{label}»: {formatted}.", flush=True)
     if field.is_editable():
+        if not native_date:
+            try:
+                # Date masks often insert the dots themselves as digits are typed.
+                field.press("Control+A", timeout=3000)
+                field.press_sequentially(value.strftime("%d%m%Y"), delay=100, timeout=6000)
+                field.press("Tab", timeout=3000)
+                page.wait_for_timeout(250)
+                if _date_field(page, label).input_value() == formatted:
+                    return
+            except Exception:
+                pass
         try:
             field.fill(formatted, timeout=3000)
             field.press("Tab", timeout=3000)
