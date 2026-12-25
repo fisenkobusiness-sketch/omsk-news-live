@@ -462,7 +462,7 @@ CALENDAR_CONTROL = r"""({action, day}) => {
         for (let i = 0; root && i < 10; i++, root = root.parentElement) {
             const content = root.innerText || '', r = root.getBoundingClientRect();
             if (r.width > 900 || r.height > 900) break;
-            if (/(?:^|\s)Пн(?:\s|$)/i.test(content) && /(?:^|\s)Вс(?:\s|$)/i.test(content) &&
+            if (content.toLowerCase().includes('пн') && content.toLowerCase().includes('вс') &&
                 /\b[12]\d{3}\b/.test(content)) {
                 if (!found || r.width * r.height < found.area)
                     found = {root, month, area: r.width * r.height};
@@ -478,8 +478,15 @@ CALENDAR_CONTROL = r"""({action, day}) => {
     if (action === 'inspect') return result;
     let target;
     if (action === 'day') {
-        const matches = leaves(root).filter(n => text(n) === String(day) &&
-            !n.closest('[disabled],[aria-disabled=true],[class*=disabled],[class*=outside],[class*=otherMonth]'));
+        const matches = leaves(root).filter(n => {
+            if (text(n) !== String(day)) return false;
+            for (let p = n; p && p !== root; p = p.parentElement) {
+                if (p.matches('[disabled],[aria-disabled=true]') ||
+                    /disabled|outside|other.?month|adjacent|muted/i.test(p.className?.baseVal || p.className || ''))
+                    return false;
+            }
+            return true;
+        });
         if (matches.length !== 1) return {...result, error: 'day'};
         target = matches[0];
     } else {
@@ -523,10 +530,12 @@ def _calendar_click(page, action: str, day: int | None = None) -> None:
 
 
 def _calendar_set_date(page, field, value: date, label: str) -> None:
-    try:
-        field.click(timeout=3000)
-    except Exception:
-        field.evaluate("el => { el.focus(); el.click(); }")
+    # The input may already have opened its calendar during typing.
+    if not page.evaluate(CALENDAR_CONTROL, {"action": "inspect"}):
+        try:
+            field.click(timeout=3000)
+        except Exception:
+            field.evaluate("el => { el.focus(); el.click(); }")
     deadline = time.monotonic() + 10
     state = None
     while time.monotonic() < deadline:
@@ -579,6 +588,24 @@ def _set_export_date(page, label: str, value: date) -> None:
                 return
         except Exception:
             pass
+        # React date inputs can ignore a Playwright fill when their mask is active.
+        # Use the native setter so React receives a genuine value change.
+        try:
+            field = _date_field(page, label)
+            field.evaluate("""(el, value) => {
+                if (!(el instanceof HTMLInputElement) || el.readOnly || el.disabled)
+                    throw new Error('Date field is not editable');
+                el.focus();
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+                setter.call(el, value);
+                el.dispatchEvent(new Event('input', {bubbles:true}));
+                el.dispatchEvent(new Event('change', {bubbles:true}));
+                el.blur();
+            }""", formatted)
+            if _date_field(page, label).input_value() == formatted:
+                return
+        except Exception:
+            pass
         # Masked date inputs sometimes accept keystrokes only.
         try:
             field = _date_field(page, label)
@@ -591,6 +618,8 @@ def _set_export_date(page, label: str, value: date) -> None:
             pass
     try:
         _calendar_set_date(page, _date_field(page, label), value, label)
+    except ValueError as exc:
+        raise ValueError(f"«{label}»: {exc} Экспорт остановлен.") from exc
     except Exception as exc:
         raise ValueError(f"Не удалось выбрать «{label}» через календарь ({type(exc).__name__}). "
                          "Экспорт остановлен.") from exc
