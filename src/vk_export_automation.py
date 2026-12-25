@@ -167,7 +167,10 @@ def save_download(download, group_id: int, kind: str) -> None:
     RUNTIME.mkdir(parents=True, exist_ok=True)
     stamp = time.time_ns()
     path = RUNTIME / f"{group_id}_{kind}_{stamp}.csv"
-    download.save_as(str(path))
+    try:
+        download.save_as(str(path))
+    except Exception as exc:
+        raise RuntimeError(f"Edge не завершил скачивание CSV. {_error_detail(exc)}") from exc
     added, count = import_csv(path, DB, group_id, kind)
     print(f"[VK export] {group_id} {kind}: строк {count}, {'импортировано' if added else 'уже было'}.", flush=True)
 
@@ -175,7 +178,9 @@ def save_download(download, group_id: int, kind: str) -> None:
 def browser_context(playwright):
     PROFILE.mkdir(parents=True, exist_ok=True)
     return playwright.chromium.launch_persistent_context(
-        str(PROFILE), channel="msedge", headless=False, accept_downloads=True
+        str(PROFILE), channel="msedge", headless=False, accept_downloads=True,
+        args=["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+              "--disable-backgrounding-occluded-windows"],
     )
 
 
@@ -730,7 +735,7 @@ def set_export_dates(page, days: int) -> None:
     print(f"[VK export] Период выставлен: {start:%d.%m.%Y} — {end:%d.%m.%Y}.", flush=True)
 
 
-def _dashboard_page(page, group_id: int, timeout: float = 20):
+def _dashboard_page(page, group_id: int, timeout: float = 60):
     """VK may open statistics in a new tab or navigate after the click."""
     name = GROUP_NAMES.get(group_id)
     if not name:
@@ -752,19 +757,29 @@ def _dashboard_page(page, group_id: int, timeout: float = 20):
     raise ValueError("Панель статистики не открылась после перехода.")
 
 
+def _wait_dashboard_export_icon(page, group_id: int, timeout: float = 60):
+    selector = '[aria-label="sboard_authors_cabinet_export_stats"]'
+    deadline = time.monotonic() + timeout
+    print("[VK export] Жду загрузки кнопки экспорта статистики.", flush=True)
+    while time.monotonic() < deadline:
+        name = GROUP_NAMES.get(group_id)
+        if (vk_url(page.url) and urlparse(page.url).path.startswith("/groups/dashboard/")
+                and name and _visible(page.get_by_text(name, exact=True))):
+            buttons = _visible(page.locator(selector))
+            if len(buttons) == 1:
+                return buttons[0]
+        page.wait_for_timeout(250)
+    raise ValueError("Кнопка экспорта статистики не появилась однозначно за "
+                     f"{int(timeout)} сек. Проверьте доступ к статистике сообщества.")
+
+
 def export_icon(page, step: dict, group_id: int | None = None, shared: bool = False):
     if shared:
         # A recorded CSS path belongs to the original community. For another
         # community use only VK's labelled export control on its dashboard.
         if not vk_url(page.url) or not urlparse(page.url).path.startswith("/groups/dashboard/"):
             raise ValueError("Не открылась панель статистики сообщества.")
-        name = GROUP_NAMES.get(group_id)
-        if not name or not _visible(page.get_by_text(name, exact=True)):
-            raise ValueError("Не удалось подтвердить выбранное сообщество в статистике.")
-        buttons = _visible(page.locator('[aria-label="sboard_authors_cabinet_export_stats"]'))
-        if len(buttons) != 1:
-            raise ValueError("Не удалось однозначно найти кнопку экспорта статистики.")
-        return buttons[0]
+        return _wait_dashboard_export_icon(page, group_id)
     selector = step.get("selector", "")
     if (not vk_url(page.url) or urlparse(page.url).path != step.get("path")
             or not selector or len(selector) > 1000):
