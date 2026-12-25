@@ -1835,6 +1835,15 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
             if scanned < QUICK_RECENT_MEMBERS and not details.get("list_warning"):
                 summary_text += "\nTelegram вернул меньше 200 участников."
             summary_text += f"\nПроверено профилей: {int(profile_stats.get('checked') or 0)}."
+            if "stories" in profile_stats:
+                summary_text += (f"\nСторис получено: {profile_stats['stories']}, "
+                                 f"со ссылками: {profile_stats['linked_stories']}."
+                                 f"\nТекст с фото распознан: {profile_stats['ocr_read']}.")
+                missed = sum(profile_stats.get(key, 0) for key in
+                             ("ocr_unavailable", "ocr_failed", "download_failed", "media_skipped"))
+                if missed:
+                    summary_text += (f"\nФото без распознавания: {missed} "
+                                     f"(видео, лимит или недоступность).")
             if profile_stats.get("deferred"):
                 summary_text += f"\n⏸ Осталось проверить: {int(profile_stats['deferred'])}."
             if profile_stats.get("unavailable"):

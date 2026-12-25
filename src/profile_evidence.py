@@ -11,10 +11,11 @@ from urllib.parse import unquote, urlsplit
 import json
 
 from profile_links import extract_links, link_facts, repeated_signals
+from story_ocr import StoryOCR, MAX_PHOTO_BYTES, MAX_STORY_PHOTOS, photo_thumbnail
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_FILE = ROOT / "runtime" / "profile_evidence_v7.sqlite3"
-QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v5.sqlite3"
+QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v6.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
@@ -101,6 +102,26 @@ def quick_story_signal(stories: Any) -> str | None:
     return None
 
 
+def single_story_signal(story: Any, image_text: str = "") -> str | None:
+    """Require a clickable destination and independent evidence of adult promotion."""
+    links = extract_links(story)
+    if not links:
+        return None
+    text = str(getattr(story, "caption", "") or "") + " " + image_text
+    adult_destination = False
+    for link in links:
+        try:
+            parsed = urlsplit(link if "://" in link else "https://" + link)
+            adult_destination |= bool(ADULT_LINK.search(unquote((parsed.hostname or "") + parsed.path)))
+        except ValueError:
+            continue
+    if ((ADULT.search(text) and (STORY_ACTION.search(text) or INVITATION.search(text) or PHOTO_BAIT.search(text)))
+            or SEXUAL_BAIT.search(text)
+            or (adult_destination and STORY_ACTION.search(text))):
+        return "В сторис есть ссылка и признаки взрослой рекламной приманки. Проверьте вручную."
+    return None
+
+
 def linked_story_signal(stories: Any, *, target_nickname: bool) -> str | None:
     """A linked call to action is a review signal only with the agreed nickname."""
     if not target_nickname:
@@ -177,6 +198,17 @@ def enrich_candidates(
     stop_event: Any = None, quick: bool = False,
     progress: Callable[[dict[str, int]], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    with StoryOCR() as ocr:
+        return _enrich_candidates(candidates, client_factory, session_lock, cache_path,
+                                  stop_event=stop_event, quick=quick, progress=progress, ocr=ocr)
+
+
+def _enrich_candidates(
+    candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
+    session_lock: Callable[[], Any], cache_path: Path | None = None, *,
+    stop_event: Any = None, quick: bool = False,
+    progress: Callable[[dict[str, int]], None] | None = None, ocr: StoryOCR,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Inspect accessible sources in bounded sessions. Never ban or fetch external URLs."""
     from telethon import functions, types
 
@@ -224,6 +256,58 @@ def enrich_candidates(
             else:
                 stop_event.wait(REQUEST_GAP)
 
+    def inspect_story_media(client: Any, stories: Any, diagnostics: dict[str, int]) -> str | None:
+        photos = 0
+        for story in getattr(stories, "stories", None) or ():
+            if stopping():
+                raise _Interrupted()
+            diagnostics["stories"] += 1
+            if extract_links(story):
+                diagnostics["linked_stories"] += 1
+            signal = single_story_signal(story)
+            if signal:
+                return signal
+            thumb = photo_thumbnail(story)
+            if not thumb or photos >= MAX_STORY_PHOTOS:
+                diagnostics["media_skipped"] += 1
+                continue
+            photos += 1
+            if not ocr.available():
+                diagnostics["ocr_unavailable"] += 1
+                continue
+            def bounded(current, total):
+                if stopping():
+                    raise _Interrupted()
+                if current > MAX_PHOTO_BYTES or (total and total > MAX_PHOTO_BYTES):
+                    raise ValueError("photo exceeds OCR size limit")
+            try:
+                data = client.download_media(getattr(story, "media", None), file=bytes,
+                                             thumb=thumb, progress_callback=bounded)
+            except (_Interrupted,):
+                raise
+            except Exception as exc:
+                if type(exc).__name__ == "FloodWaitError":
+                    raise
+                diagnostics["download_failed"] += 1
+                continue
+            finally:
+                if stop_event is None:
+                    time.sleep(REQUEST_GAP)
+                else:
+                    stop_event.wait(REQUEST_GAP)
+            if not isinstance(data, bytes) or len(data) > MAX_PHOTO_BYTES:
+                diagnostics["download_failed"] += 1
+                continue
+            text = ocr.recognize(data)
+            if text is None:
+                diagnostics["ocr_failed"] += 1
+                continue
+            diagnostics["ocr_read"] += 1
+            signal = single_story_signal(story, text)
+            if signal:
+                return signal
+        return None
+
     def channel_message(client: Any, full_result: Any) -> tuple[Any, bool]:
         full = full_result.full_user
         channel_id = getattr(full, "personal_channel_id", None)
@@ -266,6 +350,8 @@ def enrich_candidates(
                     user_id = int(item["user_id"])
                     signal = None
                     sources = []
+                    diagnostics = dict.fromkeys(("stories", "linked_stories", "ocr_read", "ocr_unavailable",
+                                                 "ocr_failed", "download_failed", "media_skipped"), 0)
                     status = "checked"
                     try:
                         access_hash = item.get("access_hash")
@@ -318,6 +404,8 @@ def enrich_candidates(
                                 signal = profile_signal(result, stories, photo_visible=True)
                                 if quick:
                                     sources.extend(getattr(stories, "stories", None) or ())
+                                    if not signal:
+                                        signal = inspect_story_media(client, stories, diagnostics)
                                 if quick and not signal:
                                     signal = quick_story_signal(stories)
                                 if not signal:
@@ -352,8 +440,11 @@ def enrich_candidates(
                             failed = True
                             halted = True
                             break
+                    facts = link_facts(sources) if quick else {}
+                    if quick:
+                        facts["diagnostics"] = diagnostics
                     cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": signal,
-                                           "facts": link_facts(sources) if quick else {}}
+                                           "facts": facts}
                     processed += 1
                     report()
             finally:
@@ -366,6 +457,11 @@ def enrich_candidates(
     repeats = repeated_signals(relevant_cache) if quick else {}
     enriched = []
     stats = {"checked": 0, "unconfirmed": 0, "unavailable": 0, "deferred": 0, "limited": 0}
+    if quick:
+        for key in ("stories", "linked_stories", "ocr_read", "ocr_unavailable", "ocr_failed",
+                    "download_failed", "media_skipped"):
+            stats[key] = sum(int(((entry.get("facts") or {}).get("diagnostics") or {}).get(key) or 0)
+                             for entry in relevant_cache.values())
     if failed:
         stats["unavailable"] = 1
     if retry_after:
