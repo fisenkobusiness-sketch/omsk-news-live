@@ -767,6 +767,16 @@ def set_export_dates(page, days: int) -> None:
     print(f"[VK export] Период выставлен: {start:%d.%m.%Y} — {end:%d.%m.%Y}.", flush=True)
 
 
+def _close_tab(page) -> None:
+    """Do not let Edge's tab shutdown block the next export."""
+    if page.is_closed():
+        return
+    try:
+        page._sync(asyncio.wait_for(page._impl_obj.close(run_before_unload=False), 5))
+    except Exception as exc:
+        print(f"[VK export] Не удалось закрыть старую вкладку. {_error_detail(exc)}", flush=True)
+
+
 def _dashboard_page(page, group_id: int, timeout: float = 60):
     """VK may open statistics in a new tab or navigate after the click."""
     name = GROUP_NAMES.get(group_id)
@@ -778,14 +788,14 @@ def _dashboard_page(page, group_id: int, timeout: float = 60):
     print("[VK export] Перехожу на вкладку статистики.", flush=True)
     while time.monotonic() < deadline:
         pages = [candidate for candidate in context.pages if not candidate.is_closed()]
-        for candidate in reversed(pages):
+        ordered = ([page] if page in pages else []) + [p for p in reversed(pages) if p != page]
+        for candidate in ordered:
             if candidate.is_closed() or not vk_url(candidate.url):
                 continue
             if not urlparse(candidate.url).path.startswith("/groups/dashboard/"):
                 continue
             saw_dashboard = True
             if _visible(candidate.get_by_text(name, exact=True)):
-                candidate.bring_to_front()
                 return candidate
         if not pages:
             raise ValueError("Все вкладки Edge закрыты.")
@@ -871,20 +881,37 @@ def replay(page, flow: dict):
     group_id = int(flow["group_id"])
     if group_id <= 0 or flow["kind"] not in {"posts", "common"}:
         raise ValueError("Некорректный сценарий")
-    try:
-        page.bring_to_front()
-        page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
-    except Exception as exc:
-        raise ValueError(f"Не удалось открыть группу ({type(exc).__name__}).") from exc
     steps = flow["steps"]
     if not steps or not steps[-1].get("text", "").casefold().startswith("экспортировать"):
         raise ValueError("В сценарии нет завершающей кнопки «Экспортировать». Запишите его заново.")
-    for index, step in enumerate(steps):
+    opener = next((i for i, step in enumerate(steps) if step.get("action") == "open_export"), None)
+    name = GROUP_NAMES.get(group_id)
+    reuse = (opener is not None and name and vk_url(page.url)
+             and urlparse(page.url).path.startswith("/groups/dashboard/")
+             and bool(_visible(page.get_by_text(name, exact=True))))
+    if reuse:
+        title = page.get_by_text("Экспорт статистики", exact=True)
+        if title.count() and title.first.is_visible() and opener == len(steps) - 2:
+            _submit_export(page, flow)
+            return page
+        start = opener
+        print("[VK export] Использую открытую панель статистики.", flush=True)
+    else:
+        start = 0
+        try:
+            page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded", timeout=20000)
+        except Exception as exc:
+            raise ValueError(f"Не удалось открыть группу ({type(exc).__name__}).") from exc
+    for index in range(start, len(steps)):
+        step = steps[index]
         if step.get("action") == "open_export":
             try:
                 # The statistics link can open a different tab even for the
                 # original community. Always follow that tab before clicking.
+                previous = page
                 page = _dashboard_page(page, group_id)
+                if page != previous:
+                    _close_tab(previous)
                 button = export_icon(page, step, group_id, bool(flow.get("shared_navigation")))
                 button.click(timeout=15000)
                 page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
@@ -1061,7 +1088,6 @@ def collect_once() -> bool:
     with sync_playwright() as pw:
         context = browser_context(pw)
         try:
-            initial_pages = list(context.pages)
             downloads = []
             seen_pages, seen_downloads = set(), set()
 
@@ -1081,9 +1107,20 @@ def collect_once() -> bool:
                     tab.on("download", on_download)
 
             context.on("page", watch)
-            page = context.new_page()
+            existing = list(context.pages)
+            page = next((p for p in existing if p.url == "about:blank"), None) or context.new_page()
             watch(page)
-            for flow in flows:
+            for other in existing:
+                if other != page:
+                    _close_tab(other)
+            for index, flow in enumerate(flows, 1):
+                if index > 1:
+                    # Create the replacement first so Edge keeps its window.
+                    previous = page
+                    page = context.new_page()
+                    watch(page)
+                    _close_tab(previous)
+                print(f"[VK export] Шаг {index} из {len(flows)}.", flush=True)
                 export_instructions(int(flow["group_id"]), flow["kind"], int(flow.get("days", 30)))
                 downloads.clear()
                 seen_downloads.clear()
@@ -1099,13 +1136,6 @@ def collect_once() -> bool:
                           f"сбой на этапе «{stage}» — {detail}.", flush=True)
                     # Do not move to the next export if this step failed.
                     break
-                # Keep the active dashboard for the next navigation. Closing
-                # every tab here leaves Edge on an empty background tab.
-                for opened in list(context.pages):
-                    if (opened not in initial_pages and identity(opened) != identity(page)
-                            and not opened.is_closed()):
-                        opened.close()
-                page.bring_to_front()
         finally:
             context.close()
     return success
