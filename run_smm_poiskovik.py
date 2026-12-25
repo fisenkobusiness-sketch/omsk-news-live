@@ -2,6 +2,7 @@
 """Один запуск: основной монитор + независимый трекер вовлечённости."""
 from __future__ import annotations
 import subprocess, sys, time
+import importlib.util
 from pathlib import Path
 from src.maintenance_config import load_maintenance_config
 
@@ -19,6 +20,11 @@ def main() -> int:
         scripts.append(ROOT / "src" / "maintenance_telegram_bot.py")
     else:
         print("Бот проверок отключён до настройки отдельного токена и чата.", flush=True)
+    if (ROOT / "runtime" / "vk_exports" / "flows.json").exists():
+        if importlib.util.find_spec("playwright") is not None:
+            scripts.append(ROOT / "src" / "vk_export_automation.py")
+        else:
+            print("Выгрузка VK не запущена. Установите requirements-vk-export.txt.", flush=True)
     for path in scripts:
         if not path.exists():
             raise SystemExit(f"Не найден файл: {path}")
