@@ -112,6 +112,9 @@ class ExportStoreTests(unittest.TestCase):
         dates.assert_called_once()
         form.assert_called_once_with(page, "posts")
         icon.evaluate.return_value = "changed"
+        labelled = MagicMock()
+        labelled.count.return_value = 0
+        page.locator.side_effect = lambda selector: labelled if selector.startswith('[aria-label=') else icon
         with self.assertRaises(ValueError):
             replay(page, flow)
 
