@@ -786,6 +786,43 @@ def replay(page, flow: dict) -> None:
         visible[0].click(timeout=15000)
 
 
+def _error_detail(exc: Exception) -> str:
+    """Keep the useful first line without exposing URLs or access tokens."""
+    lines = [line.strip() for line in str(exc).splitlines() if line.strip()]
+    detail = lines[0] if lines else type(exc).__name__
+    detail = re.sub(r"https?://[^\s]+", "[адрес скрыт]", detail, flags=re.I)
+    detail = re.sub(r"(?i)(access_token|token|key|secret)\s*[:=]\s*[^\s&,]+",
+                    r"\1=[скрыто]", detail)
+    detail = re.sub(r"\b[A-Za-z0-9_-]{32,}\b", "[скрыто]", detail)
+    return f"{type(exc).__name__}: {detail[:300]}"
+
+
+def _wait_for_download(page, downloads: list, seconds: int = DOWNLOAD_WAIT_SECONDS) -> None:
+    started = time.monotonic()
+    deadline = started + seconds
+    next_notice = started + 30
+    failures = 0
+    while not downloads and time.monotonic() < deadline:
+        try:
+            page.wait_for_timeout(500)
+            failures = 0
+        except Exception as exc:
+            if page.is_closed():
+                raise RuntimeError(f"Страница Edge закрыта. {_error_detail(exc)}") from exc
+            failures += 1
+            if failures >= 3:
+                raise
+            print(f"[VK export] Сбой ожидания, повтор {failures}/3. {_error_detail(exc)}", flush=True)
+            time.sleep(1)
+            continue
+        now = time.monotonic()
+        if not downloads and now >= next_notice:
+            print(f"[VK export] VK готовит CSV, ждём {int(now - started)} из {seconds} сек.", flush=True)
+            next_notice = now + 30
+    if not downloads:
+        raise TimeoutError(f"VK не передал файл в течение {seconds} секунд")
+
+
 def collect_once() -> bool:
     from playwright.sync_api import sync_playwright
     flows = load_flows()
@@ -804,31 +841,24 @@ def collect_once() -> bool:
                     tab.on("download", lambda download: downloads.append(download))
                 watch(page)
                 context.on("page", watch)
+                stage = "настройка экспорта"
                 try:
                     print("[VK export] Открываю статистику и выставляю параметры.", flush=True)
                     replay(page, flow)
                     print("[VK export] Экспорт запрошен. Ожидаю CSV.", flush=True)
-                    started = time.monotonic()
-                    deadline = started + DOWNLOAD_WAIT_SECONDS
-                    next_notice = started + 30
-                    while not downloads and time.monotonic() < deadline:
-                        page.wait_for_timeout(500)
-                        now = time.monotonic()
-                        if not downloads and now >= next_notice:
-                            print(f"[VK export] VK готовит CSV, ждём {int(now - started)} из "
-                                  f"{DOWNLOAD_WAIT_SECONDS} сек.", flush=True)
-                            next_notice = now + 30
-                    if not downloads:
-                        raise TimeoutError(f"VK не передал файл в течение {DOWNLOAD_WAIT_SECONDS} секунд")
+                    stage = "ожидание CSV"
+                    _wait_for_download(page, downloads)
+                    stage = "сохранение и импорт CSV"
                     save_download(downloads[0], int(flow["group_id"]), flow["kind"])
                 except Exception as exc:
                     success = False
-                    detail = str(exc) if isinstance(exc, (ValueError, TimeoutError)) else type(exc).__name__
+                    detail = _error_detail(exc)
                     print(f"[VK export] {flow.get('group_id')} {flow.get('kind')}: "
-                          f"не удалось ({detail}).", flush=True)
+                          f"сбой на этапе «{stage}» — {detail}.", flush=True)
                 finally:
                     context.remove_listener("page", watch)
-                    page.close()
+                    if not page.is_closed():
+                        page.close()
         finally:
             context.close()
     return success
