@@ -1368,7 +1368,7 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     elif status != "stopping" and stats.get("profiles") and status != "completed":
         rows.append([{"text": "▶️ Проверить кандидатов", "callback_data": f"mc:dv:{group_key}"}])
     if not scan_phase and status not in {"running", "stopping"} and stats["status"] != "new":
-        rows.append([{"text": "🔄 Сбросить накопленный поиск", "callback_data": f"mc:dr:{group_key}"}])
+        rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:dr:{group_key}"}])
     return text, {"inline_keyboard": rows}
 
 
@@ -1706,7 +1706,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
         finally:
             _DEEP_REVIEW_LOCK.release()
 
-def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) -> None:
+def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *, fresh: bool = False) -> None:
     group_name = (
         TELEGRAM_TARGETS[group_key]
         if platform == "Telegram"
@@ -1758,6 +1758,9 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         profile_stats = {"checked": 0, "unavailable": 0, "deferred": 0}
         if platform == "Telegram":
             probes = details.pop("_profile_pool", [])
+            if fresh:
+                from profile_evidence import invalidate_evidence
+                invalidate_evidence([int(item["user_id"]) for item in found + probes], quick_only=True)
             if probes or any(item.get("reason_code") == "nickname_review" for item in found):
                 found, profile_stats = _enrich_profile_candidates(
                     found, probes, quick=True,
@@ -1798,6 +1801,8 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
                           "callback_data": f"mc:ba:{batch_key}"}])
         if platform == "Telegram" and profile_stats.get("deferred"):
             rows.append([{"text": "▶️ Продолжить проверку профилей", "callback_data": f"mc:s:tg:{group_key}"}])
+        if platform == "Telegram":
+            rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:qr:{group_key}"}])
         markup = {"inline_keyboard": rows} if rows else {"inline_keyboard": []}
         summary = None
         if message_id:
@@ -1830,7 +1835,7 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         _bot_message(token, chat_id, error_text)
 
 
-def start_member_cleanup_scan(token: str, chat_id: str, platform: str, group_key: str) -> bool:
+def start_member_cleanup_scan(token: str, chat_id: str, platform: str, group_key: str, *, fresh: bool = False) -> bool:
     if platform != "Telegram":
         _bot_message(token, chat_id, "Очистка участников ВК отключена: нет рабочего API-доступа.")
         return False
@@ -1840,7 +1845,7 @@ def start_member_cleanup_scan(token: str, chat_id: str, platform: str, group_key
 
     def worker() -> None:
         try:
-            _scan_and_report(token, chat_id, platform, group_key)
+            _scan_and_report(token, chat_id, platform, group_key, fresh=fresh)
         finally:
             _SCAN_LOCK.release()
 
@@ -2019,6 +2024,44 @@ def handle_member_cleanup_callback(
         _answer_callback(token, callback_id, "Выбери канал.")
         menu = _deep_menu()
         _bot_message(token, chat_id, menu["text"], menu["reply_markup"])
+        return True
+
+    if len(parts) == 3 and parts[1] in {"qr", "qc"}:
+        action, group_key = parts[1], parts[2]
+        if group_key not in TELEGRAM_TARGETS:
+            _answer_callback(token, callback_id, "Неизвестный канал.", True)
+            return True
+        _answer_callback(token, callback_id, "Открываю новую проверку.")
+        control_key = _control_key(chat_id, group_key)
+        if action == "qr":
+            confirmation = _bot_message(
+                token, chat_id, "Начать новую проверку? Результаты анализа профилей обновятся. "
+                "Решения «Оставить» и история блокировок сохранятся.",
+                {"inline_keyboard": [[{"text": "🔄 Подтвердить", "callback_data": f"mc:qc:{group_key}"}]]},
+            )
+            with _STATE_LOCK:
+                state = _load_state()
+                state.setdefault("quick_reset_confirmations", {})[control_key] = int(confirmation.get("message_id") or 0)
+                _save_state(state)
+            return True
+        with _STATE_LOCK:
+            state = _load_state()
+            expected = int((state.get("quick_reset_confirmations") or {}).get(control_key) or 0)
+            if not expected or int(message.get("message_id") or 0) != expected:
+                _bot_message(token, chat_id, "Подтверждение устарело. Открой новую проверку.")
+                return True
+        if start_member_cleanup_scan(token, chat_id, "Telegram", group_key, fresh=True):
+            with _STATE_LOCK:
+                state = _load_state()
+                state.get("quick_reset_confirmations", {}).pop(control_key, None)
+                _save_state(state)
+            try:
+                _bot_call(token, "editMessageReplyMarkup", {
+                    "chat_id": chat_id, "message_id": expected,
+                    "reply_markup": {"inline_keyboard": []},
+                })
+            except Exception:
+                pass
         return True
 
     if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "dv", "dx", "dr", "dc"}:
