@@ -62,7 +62,7 @@ class ExportStoreTests(unittest.TestCase):
                 return self
             def is_visible(self):
                 return self.visible()
-            def click(self):
+            def click(self, **_):
                 self.action()
             @property
             def first(self):
@@ -82,6 +82,7 @@ class ExportStoreTests(unittest.TestCase):
             state["clicks"] += 1
 
         form, page = MagicMock(), MagicMock()
+        form.locator.return_value.count.return_value = 0
         def form_text(text, **_):
             if text == "CSV (.csv)":
                 return Locator(lambda: state["format"] == "csv")
