@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -18,9 +19,34 @@ DB = ROOT / "runtime" / "smm_poiskovik_engagement.sqlite3"
 FORBIDDEN = re.compile(r"удал|опубликов|отправ|заблок|выйти|вступ|покин|сохранить пароль|войти|разрешить|delete|publish|send|log out|sign in", re.I)
 ALLOWED_STEP = re.compile(
     r"^(?:управление|статистика|публикации|посты|контент|общее|аудитория|"
+    r"формат|данные для экспорта|сообщество|типы данных|экспортировать|"
     r"экспорт|выгрузить|выгрузка|скачать|csv|период|за (?:день|неделю|месяц|\d+ дней)|"
     r"последние \d+ дней|сегодня|вчера)(?:$|\s|[.…])", re.I
 )
+GROUP_NAMES = {133335843: "Голос Омска", 76091195: "Новости Омска | Жесть"}
+OMSK_TZ = timezone(timedelta(hours=6))
+
+
+def export_period(days: int = 30, today: date | None = None) -> tuple[date, date]:
+    if not 1 <= days <= 3660:
+        raise ValueError("Период должен быть от 1 до 3660 дней")
+    end = today or datetime.now(OMSK_TZ).date()
+    return end - timedelta(days=days - 1), end
+
+
+def export_instructions(group_id: int, kind: str, days: int = 30) -> None:
+    start, end = export_period(days)
+    name = GROUP_NAMES.get(group_id, f"Сообщество {group_id}")
+    print(f"[VK export] Группа: {name}", flush=True)
+    print("[VK export] Формат: CSV (.csv).", flush=True)
+    if kind == "posts":
+        print("[VK export] Данные для экспорта: Посты. Типы данных: Контент и Аудитория.", flush=True)
+    else:
+        print("[VK export] Данные для экспорта: Сообщество. Выберите доступные показатели "
+              "охвата, просмотров и подписок.", flush=True)
+    print(f"[VK export] Дата начала: {start:%d.%m.%Y}. Дата конца: {end:%d.%m.%Y} "
+          f"(последние {days} дн., включая сегодня).", flush=True)
+    print("[VK export] Нажмите «Экспортировать».", flush=True)
 
 
 def safe_step(text: str) -> bool:
@@ -82,41 +108,80 @@ def browser_context(playwright):
     )
 
 
-def record(group_id: int, kind: str) -> None:
+def record(group_id: int, kind: str, days: int = 30) -> None:
     from playwright.sync_api import sync_playwright
     steps = []
+    export_instructions(group_id, kind, days)
     with sync_playwright() as pw:
         context = browser_context(pw)
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
             print("Войдите в VK в открытом окне и вернитесь на страницу нужной группы.", flush=True)
-            input("Когда группа открыта, нажмите Enter здесь. Затем откройте статистику и скачайте CSV: ")
+            input("Когда группа открыта, нажмите Enter здесь. Затем выставьте указанные даты и экспортируйте CSV: ")
             if not vk_url(page.url):
                 raise ValueError("Открыта страница вне VK")
 
             unsafe = []
+            downloads = []
 
             def receive(source, step):
-                if source["page"] == page and vk_url(page.url):
+                if vk_url(source["page"].url):
                     if isinstance(step, dict) and isinstance(step.get("text"), str):
                         if not safe_step(step["text"]):
                             unsafe.append(True)
+                            print("[VK export] Неподдерживаемое нажатие. Сценарий потребует повторной записи.", flush=True)
                         else:
                             steps.append({"text": step["text"], "tag": step.get("tag", "")})
+                            print(f"[VK export] Записано шагов: {len(steps)}.", flush=True)
 
-            page.expose_binding("__vkExportStep", receive)
-            page.add_init_script(f"({RECORDER})()")
-            page.evaluate(RECORDER)
-            download = page.wait_for_event("download", timeout=600_000)
-            page.wait_for_timeout(500)
-            if not steps or unsafe:
-                raise ValueError("Сценарий пуст или содержит действие, которое нельзя повторять")
+            def watch_downloads(tab):
+                tab.on("download", lambda download: downloads.append(download))
+
+            for tab in context.pages:
+                watch_downloads(tab)
+            context.on("page", watch_downloads)
+            context.expose_binding("__vkExportStep", receive)
+            context.add_init_script(f"({RECORDER})()")
+            for tab in context.pages:
+                if vk_url(tab.url):
+                    tab.evaluate(RECORDER)
+            print("[VK export] Запись идёт. Откройте статистику в этом Edge и следуйте датам выше.", flush=True)
+            deadline = time.monotonic() + 600
+            while not downloads and time.monotonic() < deadline:
+                active = next((tab for tab in context.pages if not tab.is_closed()), None)
+                if active is None:
+                    raise ValueError("Окно Edge закрыто")
+                active.wait_for_timeout(500)
+            if not downloads:
+                raise TimeoutError("Скачивание CSV не обнаружено")
+            download = downloads[0]
             save_download(download, group_id, kind)
-            save_flow({"group_id": group_id, "kind": kind, "steps": steps})
-            print("[VK export] Сценарий сохранён. Используйте относительный период в интерфейсе.", flush=True)
+            if not steps or unsafe:
+                print("[VK export] CSV импортирован, но сценарий не сохранён. "
+                      "Повторите запись только для действий со статистикой.", flush=True)
+                return
+            save_flow({"group_id": group_id, "kind": kind, "days": days, "steps": steps})
+            print("[VK export] Сценарий сохранён.", flush=True)
         finally:
             context.close()
+
+
+def set_export_dates(page, days: int) -> None:
+    start, end = export_period(days)
+    for label, value in (("Дата начала", start), ("Дата конца", end)):
+        matches = page.get_by_label(label, exact=True)
+        visible = [matches.nth(i) for i in range(matches.count()) if matches.nth(i).is_visible()]
+        if len(visible) != 1:
+            raise ValueError(f"Не найдено однозначное поле «{label}». Экспорт остановлен.")
+        field = visible[0]
+        if field.get_attribute("type") == "date":
+            formatted = value.isoformat()
+        else:
+            formatted = value.strftime("%d.%m.%Y")
+        field.fill(formatted, timeout=10000)
+        if field.input_value() != formatted:
+            raise ValueError(f"Не удалось установить «{label}». Экспорт остановлен.")
 
 
 def replay(page, flow: dict) -> None:
@@ -124,7 +189,10 @@ def replay(page, flow: dict) -> None:
     if group_id <= 0 or flow["kind"] not in {"posts", "common"}:
         raise ValueError("Некорректный сценарий")
     page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
-    for step in flow["steps"]:
+    steps = flow["steps"]
+    if not steps or not steps[-1]["text"].casefold().startswith("экспортировать"):
+        raise ValueError("В сценарии нет завершающей кнопки «Экспортировать». Запишите его заново.")
+    for index, step in enumerate(steps):
         text = step["text"]
         if not vk_url(page.url) or not safe_step(text):
             raise ValueError("Небезопасный шаг сценария")
@@ -133,6 +201,8 @@ def replay(page, flow: dict) -> None:
         visible = [matches.nth(i) for i in range(matches.count()) if matches.nth(i).is_visible()]
         if len(visible) != 1:
             raise ValueError("Элемент изменился или неоднозначен. Запишите сценарий заново")
+        if index == len(steps) - 1:
+            set_export_dates(page, int(flow.get("days", 30)))
         visible[0].click(timeout=15000)
 
 
@@ -145,6 +215,7 @@ def collect_once() -> None:
         context = browser_context(pw)
         try:
             for flow in flows:
+                export_instructions(int(flow["group_id"]), flow["kind"], int(flow.get("days", 30)))
                 page = context.new_page()
                 try:
                     with page.expect_download(timeout=90000) as event:
@@ -165,9 +236,16 @@ def main() -> int:
     parser.add_argument("--group-id", type=int)
     parser.add_argument("--kind", choices=("posts", "common"))
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--days", type=int, default=30, help="Длина скользящего периода в днях")
+    parser.add_argument("--import-file", type=Path, help="Импорт уже скачанного CSV")
     args = parser.parse_args()
     try:
-        if args.record:
+        if args.import_file:
+            if not args.group_id or not args.kind:
+                parser.error("Для импорта нужны --group-id и --kind")
+            added, count = import_csv(args.import_file, DB, args.group_id, args.kind)
+            print(f"[VK export] Строк: {count}. {'Импортировано' if added else 'Уже было в базе'}.", flush=True)
+        elif args.record:
             group_id, kind = args.group_id, args.kind
             if group_id is None:
                 print("1 — Голос Омска, 2 — Новости Омска | Жесть")
@@ -177,7 +255,7 @@ def main() -> int:
                 kind = {"1": "posts", "2": "common"}.get(input("Выгрузка: ").strip())
             if not group_id or group_id <= 0 or kind not in {"posts", "common"}:
                 parser.error("Некорректная группа или тип выгрузки")
-            record(group_id, kind)
+            record(group_id, kind, args.days)
         elif args.once:
             collect_once()
         else:
