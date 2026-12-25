@@ -41,6 +41,28 @@ def candidate(i, **kwargs):
 
 
 class ProfileEvidenceTests(unittest.TestCase):
+    def test_quick_uses_successfully_loaded_linked_post_without_bio_link(self):
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        channel = SimpleNamespace(id=42, access_hash=123, title="ГОЛАЯ. БЕЗ ОДЕЖДЫ 🔥")
+        def request(req):
+            if req[0] == "full":
+                return full(about="Делюсь практическими кейсами", channel_id=42,
+                            message_id=7, chats=[channel])
+            if req[0] == "channel":
+                return SimpleNamespace(messages=[SimpleNamespace(id=7, message="БЕСПЛАТНЫЕ ГЕНЕРАЦИИ НА СТАРТЕ")])
+            self.fail("Stories should not be requested after a match")
+        client.side_effect = request
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            result, stats = evidence.enrich_candidates(
+                [candidate(1, target_nickname=False)], lambda: client, nullcontext,
+                Path(temp) / "quick.db", quick=True)
+            self.assertEqual(stats["checked"], 1)
+            self.assertEqual(result[0]["reason_code"], "profile_evidence")
+            self.assertIn("связанного канала", result[0]["reason"])
+
     def test_quick_checks_ordinary_names_and_linked_channel_text(self):
         client = Mock()
         client.is_user_authorized.return_value = True
