@@ -47,7 +47,7 @@ def export_instructions(group_id: int, kind: str, days: int = 30) -> None:
               "охвата, просмотров и подписок.", flush=True)
     print(f"[VK export] Дата начала: {start:%d.%m.%Y}. Дата конца: {end:%d.%m.%Y} "
           f"(последние {days} дн., включая сегодня).", flush=True)
-    print("[VK export] Нажмите «Экспортировать».", flush=True)
+    print("[VK export] Параметры и выгрузку выполняет скрипт автоматически.", flush=True)
 
 
 def safe_step(text: str) -> bool:
@@ -207,8 +207,10 @@ def record(group_id: int, kind: str, days: int = 30) -> None:
                     # Let the icon's delayed callback finish before saving.
                     page.wait_for_timeout(800)
                     flow_steps = setup_steps(steps)
+                    configure_export_form(page, kind)
+                    set_export_dates(page, days)
                     save_flow({"group_id": group_id, "kind": kind, "days": days, "steps": flow_steps})
-                    print("[VK export] Настройка сохранена. Проверьте выгрузку командой "
+                    print("[VK export] Параметры выставлены, сценарий сохранён. Проверьте выгрузку командой "
                           "python src/vk_export_automation.py --once", flush=True)
                     return
             raise TimeoutError("Окно экспорта не открыто за 5 минут")
@@ -232,24 +234,53 @@ def export_form(page):
     return button.locator("xpath=ancestor::*[.//*[normalize-space(text())='Дата начала']][1]")
 
 
+def _visible(locator):
+    return [locator.nth(i) for i in range(locator.count()) if locator.nth(i).is_visible()]
+
+
+def _choose_option(page, form, desired: str, current_pattern, label: str) -> None:
+    # VK uses both native selects and custom dropdowns rendered outside the dialog.
+    selects = form.locator("select")
+    native = []
+    for i in range(selects.count()):
+        select = selects.nth(i)
+        options = select.evaluate("el => Array.from(el.options, o => ({label: o.label, selected: o.selected}))")
+        if any(o["label"].strip() == desired for o in options):
+            native.append((select, options))
+    if len(native) == 1:
+        select, options = native[0]
+        if not any(o["label"].strip() == desired and o["selected"] for o in options):
+            select.select_option(label=desired, timeout=10000)
+        return
+    if native:
+        raise ValueError(f"Не удалось однозначно определить «{label}».")
+    if len(_visible(form.get_by_text(desired, exact=True))) == 1:
+        return
+    current = visible_one(form.get_by_text(current_pattern), label)
+    try:
+        current.click(timeout=10000)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            options = _visible(page.get_by_role("option", name=desired, exact=True))
+            if not options:
+                options = _visible(page.get_by_text(desired, exact=True))
+            if len(options) == 1:
+                options[0].click(timeout=10000)
+                break
+            page.wait_for_timeout(200)
+        else:
+            raise ValueError(f"В списке «{label}» не найден вариант «{desired}».")
+        form.get_by_text(desired, exact=True).first.wait_for(state="visible", timeout=10000)
+        visible_one(form.get_by_text(desired, exact=True), f"выбранный {desired}")
+    except Exception as exc:
+        raise ValueError(f"Не удалось выбрать «{desired}» в поле «{label}». Экспорт остановлен.") from exc
+
+
 def ensure_csv(page, form) -> None:
-    csv = form.get_by_text("CSV (.csv)", exact=True)
-    if any(csv.nth(i).is_visible() for i in range(csv.count())):
+    if _visible(form.get_by_text("CSV (.csv)", exact=True)):
         return
     print("[VK export] Переключаю формат на CSV (.csv).", flush=True)
-    labelled = form.get_by_label("Формат", exact=True)
-    if labelled.count() == 1 and labelled.evaluate("(el) => el.tagName") == "SELECT":
-        labelled.select_option(label="CSV (.csv)")
-    else:
-        current = form.get_by_text(re.compile(r"^(?:XLSX|XLS|Excel|JSON)(?:\s|\b)", re.I))
-        visible_one(current, "текущий формат").click()
-        # VK may render the dropdown outside the export dialog.
-        option = page.get_by_role("option", name="CSV (.csv)", exact=True)
-        if not option.count():
-            option = page.get_by_text("CSV (.csv)", exact=True)
-        visible_one(option, "CSV (.csv)").click()
-    form.get_by_text("CSV (.csv)", exact=True).first.wait_for(state="visible", timeout=10000)
-    visible_one(form.get_by_text("CSV (.csv)", exact=True), "выбранный CSV")
+    _choose_option(page, form, "CSV (.csv)", re.compile(r"^(?:XLSX|XLS|Excel|JSON)(?:\s|\b)", re.I), "Формат")
     print("[VK export] Формат CSV подтверждён.", flush=True)
 
 
@@ -259,15 +290,8 @@ def configure_export_form(page, kind: str) -> None:
         raise ValueError("Окно экспорта не распознано.")
     ensure_csv(page, form)
     desired = "Посты" if kind == "posts" else "Сообщество"
-    selected = form.get_by_text(desired, exact=True)
-    if not any(selected.nth(i).is_visible() for i in range(selected.count())):
-        current = "Сообщество" if kind == "posts" else "Посты"
-        visible_one(form.get_by_text(current, exact=True), current).click()
-        option = page.get_by_role("option", name=desired, exact=True)
-        if not option.count():
-            option = page.get_by_text(desired, exact=True)
-        visible_one(option, desired).click()
-        form.get_by_text(desired, exact=True).first.wait_for(state="visible", timeout=10000)
+    _choose_option(page, form, desired, re.compile(r"^(?:Сообщество|Посты)$"), "Данные для экспорта")
+    print(f"[VK export] Данные для экспорта: {desired}.", flush=True)
     required = {"Общее": kind == "common", "Контент": True, "Аудитория": True}
     for label, checked in required.items():
         checkbox = form.get_by_role("checkbox", name=label, exact=True)
@@ -301,8 +325,10 @@ def set_export_dates(page, days: int) -> None:
         else:
             formatted = value.strftime("%d.%m.%Y")
         field.fill(formatted, timeout=10000)
+        field.press("Tab")
         if field.input_value() != formatted:
             raise ValueError(f"Не удалось установить «{label}». Экспорт остановлен.")
+    print(f"[VK export] Период выставлен: {start:%d.%m.%Y} — {end:%d.%m.%Y}.", flush=True)
 
 
 def export_icon(page, step: dict):
@@ -344,14 +370,14 @@ def replay(page, flow: dict) -> None:
         text = step["text"]
         if not vk_url(page.url) or not safe_step(text):
             raise ValueError("Небезопасный шаг сценария")
+        if index == len(steps) - 1:
+            configure_export_form(page, flow["kind"])
+            set_export_dates(page, int(flow.get("days", 30)))
         matches = page.get_by_text(text, exact=True)
         matches.first.wait_for(state="visible", timeout=20000)
         visible = [matches.nth(i) for i in range(matches.count()) if matches.nth(i).is_visible()]
         if len(visible) != 1:
             raise ValueError("Элемент изменился или неоднозначен. Запишите сценарий заново")
-        if index == len(steps) - 1:
-            configure_export_form(page, flow["kind"])
-            set_export_dates(page, int(flow.get("days", 30)))
         visible[0].click(timeout=15000)
 
 
