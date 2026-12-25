@@ -1,6 +1,8 @@
+import asyncio
 import sqlite3
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import closing
 from datetime import date
@@ -11,13 +13,75 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, metrics, post_id, read_csv
 from vk_export_automation import (
     _calendar_set_date, _choose_option, _dashboard_page, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
-    _wait_dashboard_export_icon,
-    _wait_for_download,
+    _wait_dashboard_export_icon, _export_with_retries, DownloadFailed,
+    _wait_for_download, save_download,
     collection_flows, ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_download_deadline_cancels_stalled_save(self):
+        download = MagicMock()
+        download.suggested_filename = "stats.csv"
+        download._sync.side_effect = asyncio.run
+
+        async def stalled_save(**kwargs):
+            await asyncio.sleep(10)
+
+        download._impl_obj = type("Artifact", (), {"save_as": staticmethod(stalled_save)})()
+        with tempfile.TemporaryDirectory() as tmp, patch("vk_export_automation.RUNTIME", Path(tmp)):
+            with self.assertRaises(DownloadFailed):
+                save_download(download, 123, "posts", deadline=time.monotonic() + 0.02)
+            self.assertEqual(list(Path(tmp).glob("*.csv")), [])
+        download.cancel.assert_called_once()
+
+    def test_download_with_deadline_is_imported(self):
+        download = MagicMock()
+        download.suggested_filename = "stats.csv"
+        download._sync.side_effect = asyncio.run
+
+        async def save_as(path):
+            Path(path).write_text("Дата;Охват\n25.12.2026;100\n", encoding="utf-8")
+
+        download._impl_obj = type("Artifact", (), {"save_as": staticmethod(save_as)})()
+        with tempfile.TemporaryDirectory() as tmp, patch("vk_export_automation.RUNTIME", Path(tmp)), \
+             patch("vk_export_automation.import_csv", return_value=(True, 1)) as imported:
+            save_download(download, 123, "posts", deadline=time.monotonic() + 5)
+            self.assertEqual(len(list(Path(tmp).glob("*.csv"))), 1)
+            imported.assert_called_once()
+        download.cancel.assert_not_called()
+
+    def test_missing_and_canceled_downloads_retry_until_saved(self):
+        page = MagicMock()
+        downloads = []
+        flow = {"group_id": 133335843, "kind": "posts"}
+        waits = iter([False, True, True])
+        def wait(*args):
+            if not next(waits):
+                raise TimeoutError("no CSV")
+            downloads.append("csv")
+        with patch("vk_export_automation.replay", return_value=page) as replay_flow, \
+             patch("vk_export_automation._reopen_export", return_value=page) as reopen, \
+             patch("vk_export_automation._wait_for_download", side_effect=wait), \
+             patch("vk_export_automation._settle_downloads"), \
+             patch("vk_export_automation.save_download", side_effect=[DownloadFailed("canceled"), None]) as save, \
+             patch("vk_export_automation.time.sleep"):
+            self.assertIs(_export_with_retries(page, flow, downloads), page)
+        replay_flow.assert_called_once()
+        self.assertEqual(reopen.call_count, 2)
+        self.assertEqual(save.call_count, 2)
+
+    def test_import_error_does_not_repeat_export(self):
+        page = MagicMock()
+        with patch("vk_export_automation.replay", return_value=page), \
+             patch("vk_export_automation._wait_for_download"), \
+             patch("vk_export_automation._settle_downloads"), \
+             patch("vk_export_automation.save_download", side_effect=ValueError("bad CSV")), \
+             patch("vk_export_automation._reopen_export") as reopen:
+            with self.assertRaisesRegex(ValueError, "bad CSV"):
+                _export_with_retries(page, {"group_id": 1, "kind": "posts"}, ["csv"])
+        reopen.assert_not_called()
+
     def test_dashboard_waits_for_export_button_after_title_loads(self):
         page = MagicMock()
         page.url = "https://vk.com/groups/dashboard/@example"
