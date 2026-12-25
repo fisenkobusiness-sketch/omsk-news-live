@@ -24,7 +24,8 @@ def fake_telethon():
     module = ModuleType("telethon")
     module.functions = SimpleNamespace(
         users=SimpleNamespace(GetFullUserRequest=lambda id: ("full", id.user_id)),
-        stories=SimpleNamespace(GetPeerStoriesRequest=lambda peer: ("story", peer.user_id)),
+        stories=SimpleNamespace(GetPeerStoriesRequest=lambda peer: ("story", peer.user_id),
+                                GetPinnedStoriesRequest=lambda peer, **kw: ("pinned", peer.user_id)),
         channels=SimpleNamespace(GetMessagesRequest=lambda channel, id: ("channel", id[0].id)),
     )
     module.types = SimpleNamespace(
@@ -41,6 +42,45 @@ def candidate(i, **kwargs):
 
 
 class ProfileEvidenceTests(unittest.TestCase):
+    def test_reset_forgets_only_selected_profile_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            deep, quick = Path(temp) / "deep.db", Path(temp) / "quick.db"
+            entries = {str(i): {"at": int(evidence.time.time()), "status": "checked", "signal": None}
+                       for i in (1, 2)}
+            for path in (deep, quick):
+                evidence._write_cache(path, entries)
+            with patch.object(evidence, "CACHE_FILE", deep), patch.object(evidence, "QUICK_CACHE_FILE", quick):
+                evidence.invalidate_evidence([1])
+            for path in (deep, quick):
+                self.assertEqual(set(evidence._read_cache(path, [1, 2])), {"2"})
+
+    def test_characteristic_nickname_and_linked_story_are_reviewed(self):
+        story = SimpleNamespace(caption="КЛИК ⬇️", media_areas=[SimpleNamespace(url="https://example.org/go")])
+        stories = SimpleNamespace(stories=[story])
+        self.assertTrue(cleanup._target_nickname("стася 🎠"))
+        self.assertIsNotNone(evidence.linked_story_signal(stories, target_nickname=True))
+        self.assertIsNone(evidence.linked_story_signal(stories, target_nickname=False))
+        self.assertIsNone(evidence.linked_story_signal(
+            SimpleNamespace(stories=[SimpleNamespace(caption="КЛИК")]), target_nickname=True))
+
+    def test_pinned_publication_is_checked_after_active_stories(self):
+        client = Mock()
+        client.is_user_authorized.return_value = client.is_connected.return_value = True
+        story = SimpleNamespace(caption="КЛИК ⬇️", media_areas=[SimpleNamespace(url="https://example.org/go")])
+        def request(req):
+            if req[0] == "full":
+                return full(stories=SimpleNamespace(stories=[]))
+            if req[0] == "pinned":
+                return SimpleNamespace(stories=[story])
+            self.fail("Unexpected request")
+        client.side_effect = request
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            result, _ = evidence.enrich_candidates(
+                [candidate(1)], lambda: client, nullcontext, Path(temp) / "deep.db")
+        self.assertEqual(result[0]["reason_code"], "profile_evidence")
+        self.assertIn("публикации", result[0]["reason"])
+
     def test_progress_reports_each_processed_profile(self):
         client = Mock()
         client.is_user_authorized.return_value = True
@@ -286,7 +326,8 @@ class ProfileEvidenceTests(unittest.TestCase):
                 [candidate(100), candidate(101)], lambda: client, lock,
                 Path(temp) / "other.sqlite3", stop_event=stop)
             self.assertEqual(stats["deferred"], 2)
-            self.assertEqual(client.call_count, 22)
+            # Each characteristic nickname also checks pinned publications.
+            self.assertEqual(client.call_count, 43)
 
 
 if __name__ == "__main__":
