@@ -730,6 +730,28 @@ def set_export_dates(page, days: int) -> None:
     print(f"[VK export] Период выставлен: {start:%d.%m.%Y} — {end:%d.%m.%Y}.", flush=True)
 
 
+def _dashboard_page(page, group_id: int, timeout: float = 20):
+    """VK may open statistics in a new tab or navigate after the click."""
+    name = GROUP_NAMES.get(group_id)
+    if not name:
+        raise ValueError("Неизвестное сообщество для общей настройки экспорта.")
+    deadline = time.monotonic() + timeout
+    saw_dashboard = False
+    while time.monotonic() < deadline:
+        for candidate in page.context.pages:
+            if candidate.is_closed() or not vk_url(candidate.url):
+                continue
+            if not urlparse(candidate.url).path.startswith("/groups/dashboard/"):
+                continue
+            saw_dashboard = True
+            if _visible(candidate.get_by_text(name, exact=True)):
+                return candidate
+        page.wait_for_timeout(250)
+    if saw_dashboard:
+        raise ValueError(f"Панель открылась, но название «{name}» не подтверждено.")
+    raise ValueError("Панель статистики не открылась после перехода.")
+
+
 def export_icon(page, step: dict, group_id: int | None = None, shared: bool = False):
     if shared:
         # A recorded CSS path belongs to the original community. For another
@@ -776,7 +798,7 @@ def _wait_export_button(page):
     raise ValueError("Кнопка «Экспортировать» не найдена однозначно. Экспорт остановлен.")
 
 
-def replay(page, flow: dict) -> None:
+def replay(page, flow: dict):
     group_id = int(flow["group_id"])
     if group_id <= 0 or flow["kind"] not in {"posts", "common"}:
         raise ValueError("Некорректный сценарий")
@@ -790,11 +812,15 @@ def replay(page, flow: dict) -> None:
     for index, step in enumerate(steps):
         if step.get("action") == "open_export":
             try:
+                if flow.get("shared_navigation"):
+                    page = _dashboard_page(page, group_id)
                 button = export_icon(page, step, group_id, bool(flow.get("shared_navigation")))
                 button.click(timeout=15000)
                 page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
+            except ValueError:
+                raise
             except Exception as exc:
-                raise ValueError(f"Не удалось открыть окно экспорта ({type(exc).__name__}).") from exc
+                raise ValueError(f"Не удалось открыть окно экспорта. {_error_detail(exc)}") from exc
             continue
         text = step["text"]
         if not vk_url(page.url) or not safe_step(text):
@@ -815,6 +841,7 @@ def replay(page, flow: dict) -> None:
         if len(visible) != 1:
             raise ValueError("Элемент изменился или неоднозначен. Запишите сценарий заново")
         visible[0].click(timeout=15000)
+    return page
 
 
 def _error_detail(exc: Exception) -> str:
@@ -876,6 +903,7 @@ def collect_once() -> bool:
         try:
             for flow in flows:
                 export_instructions(int(flow["group_id"]), flow["kind"], int(flow.get("days", 30)))
+                existing_pages = list(context.pages)
                 page = context.new_page()
                 downloads = []
                 def watch(tab):
@@ -885,7 +913,7 @@ def collect_once() -> bool:
                 stage = "настройка экспорта"
                 try:
                     print("[VK export] Открываю статистику и выставляю параметры.", flush=True)
-                    replay(page, flow)
+                    page = replay(page, flow)
                     print("[VK export] Экспорт запрошен. Ожидаю CSV.", flush=True)
                     stage = "ожидание CSV"
                     _wait_for_download(page, downloads)
@@ -900,8 +928,9 @@ def collect_once() -> bool:
                           f"сбой на этапе «{stage}» — {detail}.", flush=True)
                 finally:
                     context.remove_listener("page", watch)
-                    if not page.is_closed():
-                        page.close()
+                    for opened in list(context.pages):
+                        if opened not in existing_pages and not opened.is_closed():
+                            opened.close()
         finally:
             context.close()
     return success
