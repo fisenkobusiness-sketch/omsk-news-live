@@ -11,7 +11,7 @@ import time
 import unicodedata
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import requests
 
@@ -568,6 +568,10 @@ def _scan_telegram(
                         seen.add(user_id)
                         details["list_count"] += 1
                         inspect_user(user)
+                        if details["list_count"] % 50 == 0:
+                            report = details.get("_progress")
+                            if report:
+                                report("collecting", {"found": len(seen), "total": details.get("total")})
             except Exception as exc:
                 details["list_warning"] = (
                     f"Чтение списка прервано ({type(exc).__name__}); сохранены доступные результаты."
@@ -1479,6 +1483,7 @@ def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
 def _enrich_profile_candidates(
     found: list[dict[str, Any]], probes: list[dict[str, Any]] | None = None, *,
     stop_event: Any = None, quick: bool = False,
+    progress: Callable[[dict[str, int]], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     found = [dict(item) for item in found]
     probes = [dict(item) for item in (probes or [])]
@@ -1499,7 +1504,7 @@ def _enrich_profile_candidates(
         from profile_evidence import enrich_candidates
 
         return enrich_candidates(found + probes, _new_telegram_client, telegram_user_session_lock,
-                                 stop_event=stop_event, quick=quick)
+                                 stop_event=stop_event, quick=quick, progress=progress)
     except Exception as exc:
         print(f"[Member cleanup] Проверка профилей недоступна: {type(exc).__name__}", flush=True)
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
@@ -1668,28 +1673,74 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
         if platform == "Telegram"
         else VK_TARGETS[group_key][0]
     )
+    message_id = 0
+    last_update = 0.0
+    last_phase = ""
+
+    def update_status(phase: str, data: dict[str, Any], *, force: bool = False) -> None:
+        nonlocal message_id, last_update, last_phase
+        now = time.monotonic()
+        if not force and phase == last_phase and now - last_update < 10:
+            return
+        last_update, last_phase = now, phase
+        if phase == "collecting":
+            found, total = int(data.get("found") or 0), data.get("total")
+            count = f"{found:,}".replace(",", " ")
+            if total:
+                count += f" из {int(total):,} ({min(100, found / int(total) * 100):.1f}%)".replace(",", " ")
+            detail = f"👥 Найдено: {count}."
+            title = "🟢 Сбор участников"
+        else:
+            processed, total = int(data.get("processed") or 0), int(data.get("total") or 0)
+            percent = min(100, processed / total * 100) if total else 0
+            detail = (f"Проверено профилей: {processed:,} из {total:,} ({percent:.1f}%).\n"
+                      f"Осталось: {max(0, total - processed):,}.").replace(",", " ")
+            title = "🟢 Проверка профилей"
+        text = f"🔍 {group_name} · {title}\n{detail}"
+        try:
+            if message_id:
+                _bot_call(token, "editMessageText", {
+                    "chat_id": str(chat_id), "message_id": message_id, "text": text,
+                    "disable_web_page_preview": True,
+                })
+            else:
+                message_id = int(_bot_message(token, chat_id, text).get("message_id") or 0)
+        except Exception as exc:
+            print(f"[Member cleanup] Не удалось обновить статус: {type(exc).__name__}", flush=True)
+
+    if platform == "Telegram":
+        update_status("collecting", {}, force=True)
     try:
         details: dict[str, Any] = {}
+        if platform == "Telegram":
+            details["_progress"] = update_status
         found, scanned = _scan_group(platform, group_key, details)
+        details.pop("_progress", None)
         profile_stats = {"checked": 0, "unavailable": 0, "deferred": 0}
         if platform == "Telegram":
             probes = details.pop("_profile_pool", [])
             if probes or any(item.get("reason_code") == "nickname_review" for item in found):
-                _bot_message(token, chat_id, "🔎 Проверяю доступные био, связанные каналы и активные сторис. Это может занять несколько минут.")
-                found, profile_stats = _enrich_profile_candidates(found, probes, quick=True)
+                found, profile_stats = _enrich_profile_candidates(
+                    found, probes, quick=True,
+                    progress=lambda data: update_status("checking", data),
+                )
         if platform == "Telegram":
             found = [item for item in found if item.get("reason_code") in {"deleted", "profile_evidence"}]
         _, current_pending = _store_candidates(found)
         deleted = [candidate for candidate in current_pending if candidate.get("reason_code") == "deleted"]
         suspicious = [candidate for candidate in current_pending
                       if candidate.get("reason_code") not in {"deleted", "nickname_review"}]
+        result_status = "на паузе" if profile_stats.get("deferred") or profile_stats.get("unavailable") else "завершена"
         summary_text = (
-            f"Проверка «{group_name}» завершена.\n"
+            f"Проверка «{group_name}» {result_status}.\n"
             f"Найдено профилей: {scanned}.\n"
             f"Удалённых аккаунтов: {len(deleted)}.\n"
             f"Кандидатов на проверку: {len(suspicious)}."
         )
         if platform == "Telegram":
+            summary_text += f"\nПроверено профилей: {int(profile_stats.get('checked') or 0)}."
+            if profile_stats.get("deferred"):
+                summary_text += f"\n⏸ Осталось проверить: {int(profile_stats['deferred'])}."
             if profile_stats.get("unavailable"):
                 summary_text += f"\nЧасть профилей недоступна для проверки: {profile_stats['unavailable']}."
             if profile_stats.get("deferred"):
@@ -1708,14 +1759,36 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
                           "callback_data": f"mc:ba:{batch_key}"}])
         if platform == "Telegram" and profile_stats.get("deferred"):
             rows.append([{"text": "▶️ Продолжить проверку профилей", "callback_data": f"mc:s:tg:{group_key}"}])
-        summary = _bot_message(token, chat_id, summary_text, {"inline_keyboard": rows} if rows else None)
+        markup = {"inline_keyboard": rows} if rows else {"inline_keyboard": []}
+        summary = None
+        if message_id:
+            try:
+                _bot_call(token, "editMessageText", {
+                    "chat_id": str(chat_id), "message_id": message_id,
+                    "text": ("⏸ " if result_status == "на паузе" else "✅ ") + summary_text, "reply_markup": markup,
+                    "disable_web_page_preview": True,
+                })
+                summary = {"message_id": message_id}
+            except Exception as exc:
+                print(f"[Member cleanup] Не удалось завершить карточку: {type(exc).__name__}", flush=True)
+        if summary is None:
+            summary = _bot_message(token, chat_id, summary_text, markup if rows else None)
         if batch_key:
             _bind_deleted_batch_message(batch_key, int(summary.get("message_id") or 0))
         review = suspicious
         if review:
             _send_review_page(token, chat_id, _create_review_page(chat_id, review))
     except Exception as exc:
-        _bot_message(token, chat_id, f"Проверка «{group_name}» не завершилась: {str(exc)[:700]}")
+        error_text = f"⚠️ Проверка «{group_name}» не завершилась: {str(exc)[:700]}"
+        if message_id:
+            try:
+                _bot_call(token, "editMessageText", {
+                    "chat_id": str(chat_id), "message_id": message_id, "text": error_text,
+                })
+                return
+            except Exception:
+                pass
+        _bot_message(token, chat_id, error_text)
 
 
 def start_member_cleanup_scan(token: str, chat_id: str, platform: str, group_key: str) -> bool:
