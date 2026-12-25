@@ -39,6 +39,7 @@ def export_instructions(group_id: int, kind: str, days: int = 30) -> None:
     name = GROUP_NAMES.get(group_id, f"Сообщество {group_id}")
     print(f"[VK export] Группа: {name}", flush=True)
     print("[VK export] Формат: CSV (.csv).", flush=True)
+    print("[VK export] Если CSV уже выбран, стрелку формата нажимать не нужно.", flush=True)
     if kind == "posts":
         print("[VK export] Данные для экспорта: Посты. Типы данных: Контент и Аудитория.", flush=True)
     else:
@@ -85,6 +86,14 @@ RECORDER = r"""() => {
     const el = target.closest('button,a,[role=button],[role=menuitem]') ||
       (target.closest('svg') || target).parentElement || target;
     const text = (el.innerText || '').trim().replace(/\s+/g,' ');
+    if (document.body.innerText.includes('Экспорт статистики')) {
+      if (text === 'Экспортировать') {
+        let form = el;
+        while (form.parentElement && !form.innerText.includes('Дата начала')) form = form.parentElement;
+        window.__vkExportStep({text: 'Экспортировать', formText: form.innerText}).catch(() => {});
+      }
+      return;
+    }
     const known = /^(управление|статистика|публикации|посты|контент|общее|аудитория|формат|данные для экспорта|сообщество|типы данных|экспорт|выгруз|скачать|csv|период|за |последние |сегодня|вчера)/i;
     if (text && text.length <= 100 && known.test(text)) {
       window.__vkExportStep({text, tag: el.tagName.toLowerCase()}).catch(() => {});
@@ -164,6 +173,7 @@ def record(group_id: int, kind: str, days: int = 30) -> None:
 
             unsafe = []
             downloads = []
+            recorded_form = []
 
             def receive(source, step):
                 if vk_url(source["page"].url):
@@ -172,6 +182,8 @@ def record(group_id: int, kind: str, days: int = 30) -> None:
                         print("[VK export] Кнопка открытия экспорта записана.", flush=True)
                         return
                     if isinstance(step, dict) and isinstance(step.get("text"), str):
+                        if step["text"] == "Экспортировать":
+                            recorded_form.append(step.get("formText", ""))
                         if not safe_step(step["text"]):
                             if FORBIDDEN.search(step["text"]):
                                 unsafe.append(True)
@@ -200,7 +212,20 @@ def record(group_id: int, kind: str, days: int = 30) -> None:
                 active.wait_for_timeout(500)
             if not downloads:
                 raise TimeoutError("Скачивание CSV не обнаружено")
+            active = next((tab for tab in context.pages if not tab.is_closed()), None)
+            if active:
+                active.wait_for_timeout(500)
             download = downloads[0]
+            form_text = recorded_form[-1] if recorded_form else ""
+            expected = "Посты" if kind == "posts" else "Сообщество"
+            lines = {line.strip() for line in form_text.splitlines()}
+            if "CSV (.csv)" not in lines or expected not in lines:
+                RUNTIME.mkdir(parents=True, exist_ok=True)
+                path = RUNTIME / f"unverified_{time.time_ns()}.csv"
+                download.save_as(str(path))
+                print(f"[VK export] Выбор CSV или «{expected}» не подтверждён. "
+                      f"Файл сохранён без импорта: {path}", flush=True)
+                return
             save_download(download, group_id, kind)
             if not steps or unsafe:
                 print("[VK export] CSV импортирован, но сценарий не сохранён. "
@@ -212,14 +237,61 @@ def record(group_id: int, kind: str, days: int = 30) -> None:
             context.close()
 
 
+def visible_one(locator, description: str):
+    visible = [locator.nth(i) for i in range(locator.count()) if locator.nth(i).is_visible()]
+    if len(visible) != 1:
+        raise ValueError(f"Не найден однозначный элемент «{description}». Экспорт остановлен.")
+    return visible[0]
+
+
+def export_form(page):
+    # Prefer the dialog's accessibility role. VK may render it without one.
+    dialogs = page.get_by_role("dialog").filter(has_text="Экспорт статистики")
+    if dialogs.count() == 1 and dialogs.is_visible():
+        return dialogs
+    button = visible_one(page.get_by_text("Экспортировать", exact=True), "Экспортировать")
+    return button.locator("xpath=ancestor::*[.//*[normalize-space(text())='Дата начала']][1]")
+
+
+def configure_export_form(page, kind: str) -> None:
+    form = export_form(page)
+    if form.count() != 1:
+        raise ValueError("Окно экспорта не распознано.")
+    csv = form.get_by_text("CSV (.csv)", exact=True)
+    if not any(csv.nth(i).is_visible() for i in range(csv.count())):
+        current = form.get_by_text(re.compile(r"^(?:XLSX|XLS|Excel|JSON)(?:\s|\b)", re.I))
+        visible_one(current, "текущий формат").click()
+        visible_one(form.get_by_text("CSV (.csv)", exact=True), "CSV (.csv)").click()
+        visible_one(form.get_by_text("CSV (.csv)", exact=True), "CSV (.csv)")
+    desired = "Посты" if kind == "posts" else "Сообщество"
+    selected = form.get_by_text(desired, exact=True)
+    if not any(selected.nth(i).is_visible() for i in range(selected.count())):
+        current = "Сообщество" if kind == "posts" else "Посты"
+        visible_one(form.get_by_text(current, exact=True), current).click()
+        visible_one(form.get_by_text(desired, exact=True), desired).click()
+    required = ("Контент", "Аудитория") if kind == "posts" else ("Общее", "Контент", "Аудитория")
+    for label in required:
+        checkbox = form.get_by_role("checkbox", name=label, exact=True)
+        if not checkbox.count():
+            checkbox = form.get_by_label(label, exact=True)
+        if not checkbox.count():
+            caption = visible_one(form.get_by_text(label, exact=True), label)
+            checkbox = caption.locator("xpath=ancestor::*[.//input[@type='checkbox'] or @role='checkbox'][1]")
+            if checkbox.count() == 1 and checkbox.get_attribute("role") != "checkbox":
+                checkbox = checkbox.locator("input[type=checkbox]")
+        box = visible_one(checkbox, label)
+        if not box.is_checked():
+            box.check(timeout=10000)
+
+
 def set_export_dates(page, days: int) -> None:
     start, end = export_period(days)
     for label, value in (("Дата начала", start), ("Дата конца", end)):
         matches = page.get_by_label(label, exact=True)
-        visible = [matches.nth(i) for i in range(matches.count()) if matches.nth(i).is_visible()]
-        if len(visible) != 1:
-            raise ValueError(f"Не найдено однозначное поле «{label}». Экспорт остановлен.")
-        field = visible[0]
+        if not matches.count():
+            caption = visible_one(page.get_by_text(label, exact=True), label)
+            matches = caption.locator("xpath=ancestor::*[.//input][1]").locator("input")
+        field = visible_one(matches, label)
         if field.get_attribute("type") == "date":
             formatted = value.isoformat()
         else:
@@ -258,6 +330,7 @@ def replay(page, flow: dict) -> None:
         if len(visible) != 1:
             raise ValueError("Элемент изменился или неоднозначен. Запишите сценарий заново")
         if index == len(steps) - 1:
+            configure_export_form(page, flow["kind"])
             set_export_dates(page, int(flow.get("days", 30)))
         visible[0].click(timeout=15000)
 
