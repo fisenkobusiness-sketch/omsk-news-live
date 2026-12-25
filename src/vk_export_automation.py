@@ -462,8 +462,8 @@ CALENDAR_CONTROL = r"""({action, day}) => {
         for (let i = 0; root && i < 10; i++, root = root.parentElement) {
             const content = root.innerText || '', r = root.getBoundingClientRect();
             if (r.width > 900 || r.height > 900) break;
-            if (content.toLowerCase().includes('пн') && content.toLowerCase().includes('вс') &&
-                /\b[12]\d{3}\b/.test(content)) {
+            const days = new Set(leaves(root).map(text).filter(t => /^(?:[1-9]|[12]\d|3[01])$/.test(t)));
+            if (days.size >= 7 && /\b[12]\d{3}\b/.test(content)) {
                 if (!found || r.width * r.height < found.area)
                     found = {root, month, area: r.width * r.height};
                 break;
@@ -529,22 +529,74 @@ def _calendar_click(page, action: str, day: int | None = None) -> None:
         }""")
 
 
+DATE_CALENDAR_TRIGGER = r"""el => {
+    document.querySelectorAll('[data-vk-date-trigger]').forEach(n => n.removeAttribute('data-vk-date-trigger'));
+    const visible = n => {
+        const r = n.getBoundingClientRect(), s = getComputedStyle(n);
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+    };
+    const field = el.getBoundingClientRect(), cy = field.y + field.height / 2;
+    for (let root = el.parentElement, i = 0; root && i < 5; root = root.parentElement, i++) {
+        if ([...root.querySelectorAll('input')].filter(visible).length !== 1) break;
+        const nodes = [...root.querySelectorAll('button,[role=button],svg,[title],[aria-label]')]
+            .filter(n => n !== el && visible(n))
+            .map(n => ({n, r: n.getBoundingClientRect(),
+                label: [n.getAttribute('aria-label'), n.getAttribute('title'),
+                        n.getAttribute('class')?.toString()].join(' ')}))
+            .filter(({r, label}) => r.width <= 40 && r.height <= 40 &&
+                r.x + r.width / 2 >= field.x + field.width * .55 &&
+                r.left <= field.right + 45 && Math.abs(r.y + r.height / 2 - cy) < 22 &&
+                !/очист|сброс|clear|close|remove/i.test(label))
+            .sort((a,b) => Number(/calendar|календар/i.test(b.label)) -
+                           Number(/calendar|календар/i.test(a.label)) || a.r.left - b.r.left);
+        if (nodes.length) {
+            const node = nodes[0].n;
+            const control = node.closest('button,[role=button]') || node;
+            control.setAttribute('data-vk-date-trigger', '1');
+            return true;
+        }
+    }
+    return false;
+}"""
+
+
+def _open_date_calendar(page, field) -> bool:
+    if not field.evaluate(DATE_CALENDAR_TRIGGER):
+        return False
+    trigger = page.locator('[data-vk-date-trigger="1"]')
+    try:
+        trigger.click(timeout=2500)
+    except Exception:
+        trigger.evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, view:window}))")
+    return True
+
+
 def _calendar_set_date(page, field, value: date, label: str) -> None:
-    # The input may already have opened its calendar during typing.
+    # The calendar icon can be separate from the date input.
+    opened = False
     if not page.evaluate(CALENDAR_CONTROL, {"action": "inspect"}):
-        try:
-            field.click(timeout=3000)
-        except Exception:
-            field.evaluate("el => { el.focus(); el.click(); }")
+        opened = _open_date_calendar(page, field)
+        if not opened:
+            try:
+                field.click(timeout=3000)
+            except Exception:
+                field.evaluate("el => { el.focus(); el.click(); }")
     deadline = time.monotonic() + 10
+    retry_input_at = time.monotonic() + 2 if opened else None
     state = None
     while time.monotonic() < deadline:
         state = page.evaluate(CALENDAR_CONTROL, {"action": "inspect"})
         if state:
             break
+        if retry_input_at is not None and time.monotonic() >= retry_input_at:
+            retry_input_at = None
+            try:
+                field.click(timeout=2000)
+            except Exception:
+                pass
         page.wait_for_timeout(200)
     if not state:
-        raise ValueError(f"Календарь «{label}» не распознан.")
+        raise ValueError(f"Календарь «{label}» не открылся или не распознан.")
     desired = (value.year, value.month)
     for _ in range(125):
         current = (state["year"], state["month"])
