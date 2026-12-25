@@ -14,7 +14,7 @@ from profile_links import extract_links, link_facts, repeated_signals
 from story_ocr import StoryOCR
 
 ROOT = Path(__file__).resolve().parents[1]
-CACHE_FILE = ROOT / "runtime" / "profile_evidence_v7.sqlite3"
+CACHE_FILE = ROOT / "runtime" / "profile_evidence_v8.sqlite3"
 QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v7.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
@@ -210,23 +210,25 @@ class _Interrupted(Exception):
 def enrich_candidates(
     candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
     session_lock: Callable[[], Any], cache_path: Path | None = None, *,
-    stop_event: Any = None, quick: bool = False,
+    stop_event: Any = None, quick: bool = False, review_all: bool = False,
     progress: Callable[[dict[str, int]], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     with StoryOCR() as ocr:
         return _enrich_candidates(candidates, client_factory, session_lock, cache_path,
-                                  stop_event=stop_event, quick=quick, progress=progress, ocr=ocr)
+                                  stop_event=stop_event, quick=quick, review_all=review_all,
+                                  progress=progress, ocr=ocr)
 
 
 def _enrich_candidates(
     candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
     session_lock: Callable[[], Any], cache_path: Path | None = None, *,
-    stop_event: Any = None, quick: bool = False,
+    stop_event: Any = None, quick: bool = False, review_all: bool = False,
     progress: Callable[[dict[str, int]], None] | None = None, ocr: StoryOCR,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Inspect accessible sources in bounded sessions. Never ban or fetch external URLs."""
     from telethon import functions, types
 
+    broad = quick or review_all
     cache_path = cache_path or (QUICK_CACHE_FILE if quick else CACHE_FILE)
     cache = _read_cache(cache_path, [int(item["user_id"]) for item in candidates])
     now = int(time.time())
@@ -235,7 +237,7 @@ def _enrich_candidates(
 
     def eligible(item: dict[str, Any]) -> bool:
         return (item.get("reason_code") in {"nickname_review", "profile_probe", "suspicious"}
-                and (quick or item.get("target_nickname"))
+                and (broad or item.get("target_nickname"))
                 and item.get("photo_visible") is not False)
 
     targets = [item for item in candidates if eligible(item)]
@@ -332,7 +334,7 @@ def _enrich_candidates(
                             report()
                             continue
                         result = request(client, functions.users.GetFullUserRequest(id=peer))
-                        if quick:
+                        if broad:
                             sources.append(getattr(result, "full_user", None))
                         visible = item.get("photo_visible")
                         user = next((u for u in getattr(result, "users", ()) or ()
@@ -346,15 +348,15 @@ def _enrich_candidates(
                             signal = profile_signal(result, photo_visible=True)
                             if not signal:
                                 message, limited = channel_message(client, result)
-                                if quick:
+                                if broad:
                                     sources.append(message)
                                 if limited:
                                     status = "limited"
                                 signal = profile_signal(result, photo_visible=True, channel_message=message)
-                                if quick and not signal and message is not None:
+                                if broad and not signal and message is not None:
                                     signal = (profile_signal(result, photo_visible=True, channel_message=message)
                                               or quick_channel_signal(result, message))
-                            if quick and not signal:
+                            if broad and not signal:
                                 signal = quick_linked_channel_review(result)
                             if not signal:
                                 stories = getattr(result.full_user, "stories", None)
@@ -367,14 +369,14 @@ def _enrich_candidates(
                                         else:
                                             raise
                                 signal = profile_signal(result, stories, photo_visible=True)
-                                if quick:
+                                if broad:
                                     story_items = getattr(stories, "stories", None) or ()
                                     sources.extend(story_items)
                                     diagnostics["stories"] = len(story_items)
                                     diagnostics["linked_stories"] = sum(bool(extract_links(s)) for s in story_items)
                                     if not signal:
                                         signal = quick_linked_story_review(stories)
-                                if quick and not signal:
+                                if broad and not signal:
                                     signal = quick_story_signal(stories)
                                 if not signal:
                                     signal = linked_story_signal(stories, target_nickname=bool(item.get("target_nickname")))
@@ -382,7 +384,7 @@ def _enrich_candidates(
                                 try:
                                     pinned = request(client, functions.stories.GetPinnedStoriesRequest(
                                         peer=peer, offset_id=0, limit=10))
-                                    if quick:
+                                    if broad:
                                         sources.extend(getattr(pinned, "stories", None) or ())
                                     signal = linked_story_signal(pinned, target_nickname=True)
                                     if not signal:
@@ -408,8 +410,8 @@ def _enrich_candidates(
                             failed = True
                             halted = True
                             break
-                    facts = link_facts(sources) if quick else {}
-                    if quick:
+                    facts = link_facts(sources) if broad else {}
+                    if broad:
                         facts["diagnostics"] = diagnostics
                     cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": signal,
                                            "facts": facts}
@@ -422,7 +424,7 @@ def _enrich_candidates(
 
     relevant_cache = {str(item["user_id"]): cache[str(item["user_id"])]
                       for item in targets if str(item["user_id"]) in cache}
-    repeats = repeated_signals(relevant_cache) if quick else {}
+    repeats = repeated_signals(relevant_cache) if broad else {}
     enriched = []
     stats = {"checked": 0, "unconfirmed": 0, "unavailable": 0, "deferred": 0, "limited": 0}
     if quick:

@@ -30,7 +30,7 @@ class DeepReviewTests(unittest.TestCase):
             item.start()
             self.addCleanup(item.stop)
 
-    def test_deep_review_only_requests_characteristic_nicknames_with_photos(self):
+    def test_deep_review_requests_all_names_with_possible_photos(self):
         items = [
             {**name(1), "photo_visible": True},
             {**name(2), "display_name": "Елена Морозова", "photo_visible": True},
@@ -39,13 +39,23 @@ class DeepReviewTests(unittest.TestCase):
         ]
         checked = []
         def enrich(candidates, **kwargs):
+            self.assertTrue(kwargs["review_all"])
             checked.extend(item["user_id"] for item in candidates)
             return [], {"checked": len(candidates)}
         with patch("deep_member_scan.get_candidates", return_value=items), \
              patch.object(cleanup, "_enrich_profile_candidates", side_effect=enrich):
             cleanup._show_deep_candidates("token", "123", "test")
-        self.assertEqual(checked, [1, 4])
-        self.assertEqual(self.state["deep_review"]["test"]["total"], 2)
+        self.assertEqual(checked, [1, 2, 4])
+        self.assertEqual(self.state["deep_review"]["test"]["total"], 3)
+
+    def test_old_review_is_rechecked_with_new_rules(self):
+        self.state["deep_review"] = {"test": {"version": 4, "status": "completed",
+                                            "reviewed_ids": [1], "offset": 1}}
+        with patch("deep_member_scan.get_candidates", return_value=[name(1)]), \
+             patch.object(cleanup, "_enrich_profile_candidates", return_value=([], {})) as enrich:
+            cleanup._show_deep_candidates("token", "123", "test")
+        self.assertEqual(enrich.call_count, 1)
+        self.assertEqual(self.state["deep_review"]["test"]["version"], cleanup.DEEP_REVIEW_VERSION)
 
     def test_old_completed_review_can_be_started_again(self):
         stats = {"status": "completed", "profiles": 10, "member_total": 10}

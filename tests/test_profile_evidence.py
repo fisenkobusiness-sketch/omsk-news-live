@@ -42,6 +42,28 @@ def candidate(i, **kwargs):
 
 
 class ProfileEvidenceTests(unittest.TestCase):
+    def test_deep_review_all_names_uses_links_and_channels_without_photo_downloads(self):
+        client = Mock()
+        client.is_user_authorized.return_value = client.is_connected.return_value = True
+        story = SimpleNamespace(caption="", media_areas=[SimpleNamespace(url="https://example.org/shop")])
+        def request(req):
+            if req == ("full", 1):
+                return full(stories=SimpleNamespace(stories=[story]))
+            if req == ("full", 2):
+                return full(channel_id=42)
+            self.fail(f"Unexpected request: {req}")
+        client.side_effect = request
+        items = [candidate(1, target_nickname=False), candidate(2, target_nickname=False),
+                 candidate(3, target_nickname=False, photo_visible=False)]
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            result, stats = evidence.enrich_candidates(
+                items, lambda: client, nullcontext, Path(temp) / "deep.db", review_all=True)
+        self.assertEqual([r["reason_code"] for r in result], ["profile_evidence", "profile_evidence"])
+        self.assertEqual(stats["checked"], 2)
+        self.assertIn("вручную", result[0]["reason"])
+        client.download_media.assert_not_called()
+
     def test_reset_forgets_only_selected_profile_evidence(self):
         with tempfile.TemporaryDirectory() as temp:
             deep, quick = Path(temp) / "deep.db", Path(temp) / "quick.db"
