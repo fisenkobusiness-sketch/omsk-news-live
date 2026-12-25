@@ -3,14 +3,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
+import hashlib
 import json
 import re
+import tempfile
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from vk_export_store import import_csv
+from vk_export_store import import_csv, read_csv
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "runtime" / "vk_exports"
@@ -140,7 +143,8 @@ def load_flows() -> list[dict]:
 
 def collection_flows(saved: list[dict]) -> list[dict]:
     """Reuse a recorded export opener for both reports and target communities."""
-    flows = {(int(f["group_id"]), f["kind"]): dict(f) for f in saved}
+    flows = {(int(f["group_id"]), f["kind"]): dict(f) for f in saved
+             if int(f["group_id"]) in GROUP_NAMES and f["kind"] in {"posts", "common"}}
     if not flows:
         return []
     template = next(iter(flows.values()))
@@ -154,7 +158,7 @@ def collection_flows(saved: list[dict]) -> list[dict]:
                 **source, "group_id": group_id, "kind": kind,
                 "shared_navigation": group_template is None,
             }
-    return list(flows.values())
+    return [flows[group_id, kind] for group_id in GROUP_NAMES for kind in ("posts", "common")]
 
 
 def save_flow(flow: dict) -> None:
@@ -166,12 +170,14 @@ def save_flow(flow: dict) -> None:
     temp.replace(FLOWS)
 
 
-def save_download(download, group_id: int, kind: str, *, deadline: float | None = None) -> Path:
+def save_download(download, group_id: int, kind: str, *, deadline: float | None = None,
+                  directory: Path | None = None, import_file: bool = True) -> Path:
     if not download.suggested_filename.lower().endswith(".csv"):
         raise ValueError("VK вернул не CSV. Проверьте формат выгрузки")
-    RUNTIME.mkdir(parents=True, exist_ok=True)
+    directory = directory or RUNTIME
+    directory.mkdir(parents=True, exist_ok=True)
     stamp = time.time_ns()
-    path = RUNTIME / f"{group_id}_{kind}_{stamp}.csv"
+    path = directory / f"{group_id}_{kind}_{stamp}.csv"
     try:
         if deadline is None:
             download.save_as(str(path))
@@ -195,8 +201,9 @@ def save_download(download, group_id: int, kind: str, *, deadline: float | None 
         except OSError:
             pass
         raise DownloadFailed(f"Edge не завершил скачивание CSV. {_error_detail(exc)}") from exc
-    added, count = import_csv(path, DB, group_id, kind)
-    print(f"[VK export] {group_id} {kind}: строк {count}, {'импортировано' if added else 'уже было'}.", flush=True)
+    if import_file:
+        added, count = import_csv(path, DB, group_id, kind)
+        print(f"[VK export] {group_id} {kind}: строк {count}, {'импортировано' if added else 'уже было'}.", flush=True)
     return path
 
 
@@ -767,16 +774,22 @@ def _dashboard_page(page, group_id: int, timeout: float = 60):
         raise ValueError("Неизвестное сообщество для общей настройки экспорта.")
     deadline = time.monotonic() + timeout
     saw_dashboard = False
+    context = page.context
+    print("[VK export] Перехожу на вкладку статистики.", flush=True)
     while time.monotonic() < deadline:
-        for candidate in page.context.pages:
+        pages = [candidate for candidate in context.pages if not candidate.is_closed()]
+        for candidate in reversed(pages):
             if candidate.is_closed() or not vk_url(candidate.url):
                 continue
             if not urlparse(candidate.url).path.startswith("/groups/dashboard/"):
                 continue
             saw_dashboard = True
             if _visible(candidate.get_by_text(name, exact=True)):
+                candidate.bring_to_front()
                 return candidate
-        page.wait_for_timeout(250)
+        if not pages:
+            raise ValueError("Все вкладки Edge закрыты.")
+        pages[-1].wait_for_timeout(250)
     if saw_dashboard:
         raise ValueError(f"Панель открылась, но название «{name}» не подтверждено.")
     raise ValueError("Панель статистики не открылась после перехода.")
@@ -854,6 +867,7 @@ def replay(page, flow: dict):
     if group_id <= 0 or flow["kind"] not in {"posts", "common"}:
         raise ValueError("Некорректный сценарий")
     try:
+        page.bring_to_front()
         page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
     except Exception as exc:
         raise ValueError(f"Не удалось открыть группу ({type(exc).__name__}).") from exc
@@ -863,8 +877,9 @@ def replay(page, flow: dict):
     for index, step in enumerate(steps):
         if step.get("action") == "open_export":
             try:
-                if flow.get("shared_navigation"):
-                    page = _dashboard_page(page, group_id)
+                # The statistics link can open a different tab even for the
+                # original community. Always follow that tab before clicking.
+                page = _dashboard_page(page, group_id)
                 button = export_icon(page, step, group_id, bool(flow.get("shared_navigation")))
                 button.click(timeout=15000)
                 page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
@@ -956,6 +971,53 @@ def _settle_downloads(page, downloads: list, quiet_seconds: float = 3) -> None:
             deadline = time.monotonic() + quiet_seconds
 
 
+def _save_export_batch(downloads: list, flow: dict, deadline: float) -> None:
+    """Keep one CSV per report, even if Edge reports a download more than once."""
+    group_id, kind = int(flow["group_id"]), flow["kind"]
+    RUNTIME.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=RUNTIME) as temporary:
+        staging = Path(temporary)
+        unique = {}
+        for download in downloads:
+            path = save_download(download, group_id, kind, deadline=deadline,
+                                 directory=staging, import_file=False)
+            digest = hashlib.sha256(path.read_bytes()).digest()
+            unique.setdefault(digest, path)
+        if not unique:
+            raise DownloadFailed("CSV не появился в папке.")
+        files = list(unique.values())
+        output = staging / "result.csv"
+        if len(files) == 1:
+            files[0].replace(output)
+            files = [output]
+            added, count = import_csv(output, DB, group_id, kind)
+            print(f"[VK export] {group_id} {kind}: строк {count}, "
+                  f"{'импортировано' if added else 'уже было'}.", flush=True)
+        else:
+            # VK can return separate, different CSV sections. Import each
+            # unchanged and retain all their columns in the single output.
+            rows, columns = [], []
+            for index, path in enumerate(files, 1):
+                part = read_csv(path.read_bytes())
+                for row in part:
+                    for key in row:
+                        if key not in columns:
+                            columns.append(key)
+                    rows.append((index, row))
+                import_csv(path, DB, group_id, kind)
+            source = "Источник CSV"
+            while source in columns:
+                source += "_"
+            with output.open("w", encoding="utf-8-sig", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=[source, *columns], delimiter=";")
+                writer.writeheader()
+                for index, row in rows:
+                    writer.writerow({source: index, **row})
+        destination = RUNTIME / f"{group_id}_{kind}.csv"
+        output.replace(destination)
+        print(f"[VK export] Файл сохранён: {destination.name}.", flush=True)
+
+
 def _export_with_retries(page, flow: dict, downloads: list):
     """Retry only missing or canceled downloads. Configuration errors remain visible."""
     page = replay(page, flow)
@@ -970,8 +1032,7 @@ def _export_with_retries(page, flow: dict, downloads: list):
         else:
             _settle_downloads(page, downloads)
             try:
-                for download in downloads:
-                    save_download(download, int(flow["group_id"]), flow["kind"], deadline=deadline)
+                _save_export_batch(downloads, flow, deadline)
                 print("[VK export] Файл сохранён. Можно переходить к следующей выгрузке.", flush=True)
                 return page
             except DownloadFailed as exc:
@@ -995,15 +1056,32 @@ def collect_once() -> bool:
     with sync_playwright() as pw:
         context = browser_context(pw)
         try:
+            initial_pages = list(context.pages)
+            downloads = []
+            seen_pages, seen_downloads = set(), set()
+
+            def identity(obj):
+                return getattr(getattr(obj, "_impl_obj", None), "_guid", None) or id(obj)
+
+            def on_download(download):
+                key = identity(download)
+                if key not in seen_downloads:
+                    seen_downloads.add(key)
+                    downloads.append(download)
+
+            def watch(tab):
+                key = identity(tab)
+                if key not in seen_pages:
+                    seen_pages.add(key)
+                    tab.on("download", on_download)
+
+            context.on("page", watch)
+            page = context.new_page()
+            watch(page)
             for flow in flows:
                 export_instructions(int(flow["group_id"]), flow["kind"], int(flow.get("days", 30)))
-                existing_pages = list(context.pages)
-                page = context.new_page()
-                downloads = []
-                def watch(tab):
-                    tab.on("download", lambda download: downloads.append(download))
-                watch(page)
-                context.on("page", watch)
+                downloads.clear()
+                seen_downloads.clear()
                 stage = "настройка экспорта"
                 try:
                     print("[VK export] Открываю статистику и выставляю параметры.", flush=True)
@@ -1016,11 +1094,13 @@ def collect_once() -> bool:
                           f"сбой на этапе «{stage}» — {detail}.", flush=True)
                     # Do not move to the next export if this step failed.
                     break
-                finally:
-                    context.remove_listener("page", watch)
-                    for opened in list(context.pages):
-                        if opened not in existing_pages and not opened.is_closed():
-                            opened.close()
+                # Keep the active dashboard for the next navigation. Closing
+                # every tab here leaves Edge on an empty background tab.
+                for opened in list(context.pages):
+                    if (opened not in initial_pages and identity(opened) != identity(page)
+                            and not opened.is_closed()):
+                        opened.close()
+                page.bring_to_front()
         finally:
             context.close()
     return success
