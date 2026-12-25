@@ -11,11 +11,11 @@ from urllib.parse import unquote, urlsplit
 import json
 
 from profile_links import extract_links, link_facts, repeated_signals
-from story_ocr import StoryOCR, MAX_PHOTO_BYTES, MAX_STORY_PHOTOS, photo_thumbnail
+from story_ocr import StoryOCR
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_FILE = ROOT / "runtime" / "profile_evidence_v7.sqlite3"
-QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v6.sqlite3"
+QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v7.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
@@ -99,6 +99,21 @@ def quick_story_signal(stories: Any) -> str | None:
                 continue
             if ADULT_LINK.search(destination):
                 return "В сторис есть призыв открыть ссылку с признаками взрослого контента. Проверьте вручную."
+    return None
+
+
+def quick_linked_story_review(stories: Any) -> str | None:
+    """Send linked stories to a human without judging photos or opening links."""
+    for story in getattr(stories, "stories", None) or ():
+        if extract_links(story):
+            return "В активной сторис есть ссылка. Проверьте вручную."
+    return None
+
+
+def quick_linked_channel_review(full_result: Any) -> str | None:
+    """A linked channel is a review lead, not evidence of spam."""
+    if getattr(getattr(full_result, "full_user", None), "personal_channel_id", None):
+        return "К профилю привязан канал. Проверьте вручную."
     return None
 
 
@@ -256,58 +271,6 @@ def _enrich_candidates(
             else:
                 stop_event.wait(REQUEST_GAP)
 
-    def inspect_story_media(client: Any, stories: Any, diagnostics: dict[str, int]) -> str | None:
-        photos = 0
-        for story in getattr(stories, "stories", None) or ():
-            if stopping():
-                raise _Interrupted()
-            diagnostics["stories"] += 1
-            if extract_links(story):
-                diagnostics["linked_stories"] += 1
-            signal = single_story_signal(story)
-            if signal:
-                return signal
-            thumb = photo_thumbnail(story)
-            if not thumb or photos >= MAX_STORY_PHOTOS:
-                diagnostics["media_skipped"] += 1
-                continue
-            photos += 1
-            if not ocr.available():
-                diagnostics["ocr_unavailable"] += 1
-                continue
-            def bounded(current, total):
-                if stopping():
-                    raise _Interrupted()
-                if current > MAX_PHOTO_BYTES or (total and total > MAX_PHOTO_BYTES):
-                    raise ValueError("photo exceeds OCR size limit")
-            try:
-                data = client.download_media(getattr(story, "media", None), file=bytes,
-                                             thumb=thumb, progress_callback=bounded)
-            except (_Interrupted,):
-                raise
-            except Exception as exc:
-                if type(exc).__name__ == "FloodWaitError":
-                    raise
-                diagnostics["download_failed"] += 1
-                continue
-            finally:
-                if stop_event is None:
-                    time.sleep(REQUEST_GAP)
-                else:
-                    stop_event.wait(REQUEST_GAP)
-            if not isinstance(data, bytes) or len(data) > MAX_PHOTO_BYTES:
-                diagnostics["download_failed"] += 1
-                continue
-            text = ocr.recognize(data)
-            if text is None:
-                diagnostics["ocr_failed"] += 1
-                continue
-            diagnostics["ocr_read"] += 1
-            signal = single_story_signal(story, text)
-            if signal:
-                return signal
-        return None
-
     def channel_message(client: Any, full_result: Any) -> tuple[Any, bool]:
         full = full_result.full_user
         channel_id = getattr(full, "personal_channel_id", None)
@@ -391,6 +354,8 @@ def _enrich_candidates(
                                 if quick and not signal and message is not None:
                                     signal = (profile_signal(result, photo_visible=True, channel_message=message)
                                               or quick_channel_signal(result, message))
+                            if quick and not signal:
+                                signal = quick_linked_channel_review(result)
                             if not signal:
                                 stories = getattr(result.full_user, "stories", None)
                                 if stories is None:
@@ -403,9 +368,12 @@ def _enrich_candidates(
                                             raise
                                 signal = profile_signal(result, stories, photo_visible=True)
                                 if quick:
-                                    sources.extend(getattr(stories, "stories", None) or ())
+                                    story_items = getattr(stories, "stories", None) or ()
+                                    sources.extend(story_items)
+                                    diagnostics["stories"] = len(story_items)
+                                    diagnostics["linked_stories"] = sum(bool(extract_links(s)) for s in story_items)
                                     if not signal:
-                                        signal = inspect_story_media(client, stories, diagnostics)
+                                        signal = quick_linked_story_review(stories)
                                 if quick and not signal:
                                     signal = quick_story_signal(stories)
                                 if not signal:

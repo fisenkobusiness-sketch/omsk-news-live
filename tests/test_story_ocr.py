@@ -28,7 +28,7 @@ class StoryOCRTests(unittest.TestCase):
         self.assertEqual(photo_thumbnail(story()), "x")
         self.assertIsNone(photo_thumbnail(SimpleNamespace(media=None)))
 
-    def test_quick_scan_uses_local_ocr_and_reports_coverage(self):
+    def test_quick_scan_sends_linked_story_without_downloading_photo(self):
         client = Mock()
         client.is_user_authorized.return_value = client.is_connected.return_value = True
         client.side_effect = lambda req: full(stories=SimpleNamespace(stories=[story("https://example.org/x")]))
@@ -41,11 +41,12 @@ class StoryOCRTests(unittest.TestCase):
             result, stats = evidence._enrich_candidates([candidate(1)], lambda: client, nullcontext,
                 Path(temp) / "quick.db", quick=True, ocr=ocr)
         self.assertEqual(result[0]["reason_code"], "profile_evidence")
-        self.assertEqual(stats["ocr_read"], 1)
+        self.assertEqual(stats["ocr_read"], 0)
         self.assertEqual(stats["linked_stories"], 1)
-        self.assertEqual(client.download_media.call_count, 1)
+        client.download_media.assert_not_called()
+        ocr.available.assert_not_called()
 
-    def test_unavailable_ocr_is_reported(self):
+    def test_unlinked_story_does_not_trigger_review_or_ocr(self):
         client = Mock()
         client.is_user_authorized.return_value = client.is_connected.return_value = True
         client.side_effect = lambda req: full(stories=SimpleNamespace(stories=[story()]))
@@ -55,8 +56,15 @@ class StoryOCRTests(unittest.TestCase):
              patch.object(evidence.time, "sleep"):
             _, stats = evidence._enrich_candidates([candidate(1, target_nickname=False)], lambda: client,
                 nullcontext, Path(temp) / "quick.db", quick=True, ocr=ocr)
-        self.assertEqual(stats["ocr_unavailable"], 1)
+        self.assertEqual(stats["ocr_unavailable"], 0)
+        ocr.available.assert_not_called()
         client.download_media.assert_not_called()
+
+    def test_linked_channel_is_only_a_manual_review_signal(self):
+        result = SimpleNamespace(full_user=SimpleNamespace(personal_channel_id=123))
+        self.assertIn("вручную", evidence.quick_linked_channel_review(result))
+        self.assertIsNone(evidence.quick_linked_channel_review(
+            SimpleNamespace(full_user=SimpleNamespace(personal_channel_id=None))))
 
 
 if __name__ == "__main__":
