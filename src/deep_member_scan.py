@@ -251,13 +251,27 @@ def get_candidates(group_key: str, group_name: str, *,
         } for row in db.execute(f"""SELECT * FROM profiles WHERE group_key=? AND {condition}
                                   ORDER BY CASE reason_code WHEN 'deleted' THEN 0 ELSE 1 END, user_id""", (group_key,))]
 
+
+def review_name_rows(group_key: str) -> list[tuple[int, str]]:
+    """Read only the fields needed for the live candidate counter."""
+    with closing(_connect()) as db:
+        return [(row[0], row[1]) for row in db.execute(
+            """SELECT user_id,display_name FROM profiles WHERE group_key=?
+               AND photo_visible IS NOT 0
+               AND (reason_code IS NULL OR reason_code IN ('nickname_review','suspicious','profile_probe'))""",
+            (group_key,))]
+
 def scan_stats(group_key: str) -> dict[str, Any]:
     with closing(_connect()) as db:
         return _stats(db, group_key)
 
 
-def reset_scan(group_key: str) -> None:
+def reset_scan(group_key: str, *, clear_evidence: bool = False) -> None:
     with closing(_connect()) as db:
+        if clear_evidence:
+            from profile_evidence import invalidate_evidence
+            ids = [row[0] for row in db.execute("SELECT user_id FROM profiles WHERE group_key=?", (group_key,))]
+            invalidate_evidence(ids)
         for table in ("queries", "profiles", "page_seen", "jobs"):
             db.execute("DELETE FROM " + table + " WHERE group_key=?", (group_key,))
         db.commit()
