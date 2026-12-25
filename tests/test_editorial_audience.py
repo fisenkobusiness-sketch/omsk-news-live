@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from editorial_audience import classify_editorial_audience
+from editorial_audience import classify_editorial_audience, editorial_audience_for
 from editorial_telegram_bot import audience_label, audience_model_score
 
 
@@ -16,6 +16,16 @@ def models(golos=55, zhest=55):
 
 
 class EditorialAudienceTests(unittest.TestCase):
+    def test_traffic_impact_and_incident_leads_use_shared_decision(self):
+        traffic = {"text": "Перекрыли мост с левого берега, ДТП 3 машины. Пробка от остановки."}
+        incident = {"text": "На мосту столкнулись три машины, двое пострадали. Движение перекрыли."}
+        self.assertEqual(classify_editorial_audience(traffic, models(20, 90))["audience"], "golos")
+        self.assertEqual(classify_editorial_audience(incident, models(90, 20))["audience"], "zhest")
+        decision = classify_editorial_audience(traffic)
+        traffic["prediction"] = {"editorial_audience": decision}
+        self.assertIs(editorial_audience_for(traffic), decision)
+        self.assertEqual(audience_label(traffic), "Голос Омска")
+
     def test_daily_services_favor_golos_even_with_higher_zhest_prediction(self):
         topic = {"text": "В Омске подорожает проезд в автобусах. С января изменят тарифы."}
         self.assertEqual(classify_editorial_audience(topic, models(55, 85))["audience"], "golos")
