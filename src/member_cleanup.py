@@ -605,16 +605,23 @@ def _scan_telegram(
             except Exception:
                 details["total"] = None
             if recent_limit:
-                # The participant list has no guaranteed join order. Use the
-                # admin log for the quick check's most recent joins.
+                # Use exactly the participant list returned by Telegram.
+                # Its order is controlled by Telegram and is not join order.
                 client.flood_sleep_threshold = 0
-                recent = _recent_telegram_members(
-                    client, entity, limit=recent_limit, current_only=True, details=details,
-                )
-                for user_id, user in recent.items():
-                    seen.add(user_id)
-                    details["log_count"] += 1
-                    inspect_user(user)
+                try:
+                    for user in client.iter_participants(entity, limit=recent_limit):
+                        user_id = int(getattr(user, "id", 0) or 0)
+                        if not user_id or user_id in seen:
+                            continue
+                        seen.add(user_id)
+                        details["list_count"] += 1
+                        inspect_user(user)
+                        if len(seen) % 10 == 0 and details.get("_progress"):
+                            details["_progress"]("collecting", {"found": len(seen), "total": recent_limit})
+                        if len(seen) >= recent_limit:
+                            break
+                except Exception as exc:
+                    details["list_warning"] = f"Чтение списка Telegram прервано ({type(exc).__name__})."
                 return found, len(seen)
             try:
                 for user in client.iter_participants(entity, limit=None):
@@ -1814,9 +1821,9 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
         suspicious = [candidate for candidate in current_pending
                       if candidate.get("reason_code") not in {"deleted", "nickname_review"}]
         result_status = "на паузе" if profile_stats.get("deferred") or profile_stats.get("unavailable") else "завершена"
-        if details.get("log_warning"):
+        if details.get("log_warning") or details.get("list_warning"):
             result_status = "завершена частично"
-        population = (f"Подтверждено действующих участников: {scanned} из {QUICK_RECENT_MEMBERS}."
+        population = (f"Получено из списка Telegram: {scanned} из {QUICK_RECENT_MEMBERS}."
                       if platform == "Telegram" else f"Найдено профилей: {scanned}.")
         summary_text = (
             f"Проверка «{group_name}» {result_status}.\n"
@@ -1825,10 +1832,8 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
             f"Кандидатов на проверку: {len(suspicious)}."
         )
         if platform == "Telegram":
-            if scanned < QUICK_RECENT_MEMBERS and not details.get("log_warning"):
-                summary_text += "\nВ доступном журнале меньше 200 подтверждённых участников."
-            if details.get("quick_unconfirmed"):
-                summary_text += f"\nНе удалось подтвердить отдельные профили: {details['quick_unconfirmed']}."
+            if scanned < QUICK_RECENT_MEMBERS and not details.get("list_warning"):
+                summary_text += "\nTelegram вернул меньше 200 участников."
             summary_text += f"\nПроверено профилей: {int(profile_stats.get('checked') or 0)}."
             if profile_stats.get("deferred"):
                 summary_text += f"\n⏸ Осталось проверить: {int(profile_stats['deferred'])}."
@@ -1836,7 +1841,9 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
                 summary_text += f"\nЧасть профилей недоступна для проверки: {profile_stats['unavailable']}."
             if profile_stats.get("deferred"):
                 summary_text += "\nЕсть ещё профили для проверки."
-            if details.get("log_warning"):
+            if details.get("list_warning"):
+                summary_text += "\n⚠️ " + str(details["list_warning"])
+            elif details.get("log_warning"):
                 summary_text += "\n⚠️ " + str(details["log_warning"])
             elif any(details.get(key) for key in ("list_warning", "search_warning")):
                 summary_text += "\n⚠️ Часть источников участников недоступна."
