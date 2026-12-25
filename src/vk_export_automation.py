@@ -21,6 +21,9 @@ FLOWS = RUNTIME / "flows.json"
 PROFILE = ROOT / ".secrets" / "vk_export_browser"
 DB = ROOT / "runtime" / "smm_poiskovik_engagement.sqlite3"
 DOWNLOAD_WAIT_SECONDS = 100
+EXPORT_INTERVAL_SECONDS = 7 * 24 * 3600
+EXPORT_RETRY_SECONDS = 24 * 3600
+EXPORT_SCHEDULE = RUNTIME / "schedule.json"
 
 
 class DownloadFailed(RuntimeError):
@@ -1138,7 +1141,53 @@ def collect_once() -> bool:
                     break
         finally:
             context.close()
+    if success:
+        from vk_export_analysis import build_report
+        build_report(DB, RUNTIME / "analysis.json")
     return success
+
+
+def scheduled_collect() -> None:
+    """Persist successful runs across restarts; --once remains a manual override."""
+    try:
+        state = json.loads(EXPORT_SCHEDULE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    if not state and DB.exists():
+        # Adopt an already completed recent set without opening Edge again.
+        import sqlite3
+        try:
+            with sqlite3.connect(DB.resolve().as_uri() + "?mode=ro", uri=True) as db:
+                times = db.execute("SELECT MAX(imported_at) FROM vk_export_files GROUP BY group_id,kind "
+                                   "HAVING group_id IN (133335843,76091195) AND kind IN ('posts','common')").fetchall()
+            if len(times) == 4:
+                last = min(t[0] for t in times)
+                state = {"last_success": last, "next_run": last + EXPORT_INTERVAL_SECONDS}
+                RUNTIME.mkdir(parents=True, exist_ok=True)
+                EXPORT_SCHEDULE.write_text(json.dumps(state), encoding="utf-8")
+                from vk_export_analysis import build_report
+                build_report(DB, RUNTIME / "analysis.json")
+        except Exception as exc:
+            print(f"[VK export] Не удалось подготовить отчёт: {_error_detail(exc)}.", flush=True)
+    next_run = float(state.get("next_run") or 0)
+    while True:
+        delay = next_run - time.time()
+        if delay > 0:
+            time.sleep(min(delay, 3600))
+            continue
+        try:
+            success = collect_once()
+        except Exception as exc:
+            print(f"[VK export] Ошибка сбора: {_error_detail(exc)}.", flush=True)
+            success = False
+        next_run = time.time() + (EXPORT_INTERVAL_SECONDS if success else EXPORT_RETRY_SECONDS)
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        temp = EXPORT_SCHEDULE.with_suffix(".tmp")
+        temp.write_text(json.dumps({"next_run": next_run, "last_success": time.time() if success else state.get("last_success")}),
+                        encoding="utf-8")
+        temp.replace(EXPORT_SCHEDULE)
+        state = json.loads(EXPORT_SCHEDULE.read_text(encoding="utf-8"))
+        print(f"[VK export] Следующая выгрузка: {datetime.fromtimestamp(next_run):%d.%m.%Y %H:%M}.", flush=True)
 
 
 def main() -> int:
@@ -1170,12 +1219,7 @@ def main() -> int:
         elif args.once:
             return 0 if collect_once() else 1
         else:
-            while True:
-                try:
-                    collect_once()
-                except Exception as exc:
-                    print(f"[VK export] Ошибка запуска: {type(exc).__name__}.", flush=True)
-                time.sleep(24 * 3600)
+            scheduled_collect()
     except KeyboardInterrupt:
         return 0
     except Exception as exc:
