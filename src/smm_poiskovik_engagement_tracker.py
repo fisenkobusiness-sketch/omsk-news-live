@@ -284,15 +284,19 @@ def parse_post_reach(payload: Any, post_id: int) -> dict[str, int | None] | None
     return {"reach_total": total, "reach_subscribers": subscribers, "reach_non_subscribers": non_subscribers}
 
 
-def fetch_post_reach(token: str, audience: str, post_id: int) -> dict[str, int | None] | None:
+def stats_vk_call(token: str, method: str, **params: Any) -> Any:
     global _LAST_STATS_CALL
-    # VK user-token calls are rate limited. Keep requests spaced apart.
+    # Share the rate limit between post and community statistics.
     wait = 0.35 - (time.monotonic() - _LAST_STATS_CALL)
     if wait > 0:
         time.sleep(wait)
     _LAST_STATS_CALL = time.monotonic()
+    return vk_call(token, method, **params)
+
+
+def fetch_post_reach(token: str, audience: str, post_id: int) -> dict[str, int | None] | None:
     group_id = int(AUDIENCES[audience]["group_id"])
-    payload = vk_call(token, "stats.getPostReach", owner_id=-abs(group_id), post_ids=str(post_id))
+    payload = stats_vk_call(token, "stats.getPostReach", owner_id=-abs(group_id), post_ids=str(post_id))
     return parse_post_reach(payload, post_id)
 
 
@@ -390,8 +394,8 @@ def main() -> None:
         try:
             if stats_token and time.monotonic() >= next_community_stats:
                 next_community_stats = time.monotonic() + 15 * 60
-                groups = resolve_communities(VK_GROUPS, AUDIENCES, stats_token, vk_call, log)
-                collect_community_stats(stats_token, groups, DB_PATH, vk_call, log)
+                groups = resolve_communities(VK_GROUPS, AUDIENCES, stats_token, stats_vk_call, log)
+                collect_community_stats(stats_token, groups, DB_PATH, stats_vk_call, log)
             for key, audience in AUDIENCES.items():
                 raw_posts = fetch_wall(vk_token, int(audience["group_id"]))
                 posts = [normalize_post(key, p) for p in raw_posts]
