@@ -93,6 +93,7 @@ class ExportStoreTests(unittest.TestCase):
         form.get_by_text.side_effect = form_text
         form.get_by_label.return_value.count.return_value = 0
         page.get_by_role.return_value = Locator(lambda: state["menu"], choose_csv)
+        page.get_by_text.return_value = Locator(lambda: False)
         ensure_csv(page, form)
         ensure_csv(page, form)
         self.assertEqual(state, {"format": "csv", "menu": False, "clicks": 2})
