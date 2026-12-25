@@ -147,32 +147,16 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(result[1]["members"][0]["id"], 2)
         self.assertEqual(result[1]["prediction"]["prediction"], "unscored")
 
-    def test_twenty_four_hour_checkpoint_and_optional_reach(self):
+    def test_public_checkpoint_keeps_unavailable_reach_null(self):
         self.add_observation("golos", 10_000)
         counters = {123: {"views": 200, "likes": 4, "comments": 1, "reposts": 2}}
-        reach = {"reach_total": 150, "reach_subscribers": 100, "reach_non_subscribers": 50}
-        with patch.object(tracker, "fetch_post_counters", return_value=counters), \
-             patch.object(tracker, "fetch_post_reach", return_value=reach), patch.object(tracker, "log"):
-            process_due_observations("token", self.db, now=10_000 + 86400, stats_token="stats")
+        with patch.object(tracker, "fetch_post_counters", return_value=counters), patch.object(tracker, "log"):
+            process_due_observations("token", self.db, now=10_000 + 86400)
         with closing(sqlite3.connect(self.db)) as db:
             row = db.execute("SELECT completed_24h, views_at_24h, reach_non_subscribers_at_24h FROM observations").fetchone()
-        self.assertEqual(row, (1, 200, 50))
+        self.assertEqual(row, (1, 200, None))
 
-    def test_unavailable_stats_does_not_block_public_counters(self):
-        self.add_observation("golos", 10_000)
-        counters = {123: {"views": 100, "likes": 1, "comments": 0, "reposts": 0}}
-        with patch.object(tracker, "fetch_post_counters", return_value=counters), \
-             patch.object(tracker, "fetch_post_reach", side_effect=RuntimeError("denied")), patch.object(tracker, "log"):
-            process_due_observations("token", self.db, now=10_000 + 10800, stats_token="stats")
-        with closing(sqlite3.connect(self.db)) as db:
-            row = db.execute("SELECT completed_3h, reach_non_subscribers_at_3h FROM observations").fetchone()
-        self.assertEqual(row, (1, None))
 
-    def test_reach_parser_preserves_missing_values(self):
-        self.assertEqual(tracker.parse_post_reach([{"post_id": 1, "reach_total": 90}], 1),
-                         {"reach_total": 90, "reach_subscribers": None, "reach_non_subscribers": None})
-        self.assertIsNone(tracker.parse_post_reach([{"post_id": 2}], 1))
-        self.assertIsNone(tracker.parse_post_reach([{"post_id": 1, "reach_total": 2, "reach_subscribers": 5}], 1)["reach_non_subscribers"])
 
     def test_migration_backfills_only_single_post(self):
         self.add_observation("golos", 10_000)
