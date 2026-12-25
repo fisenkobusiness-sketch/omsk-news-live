@@ -166,7 +166,7 @@ def save_flow(flow: dict) -> None:
     temp.replace(FLOWS)
 
 
-def save_download(download, group_id: int, kind: str, *, deadline: float | None = None) -> None:
+def save_download(download, group_id: int, kind: str, *, deadline: float | None = None) -> Path:
     if not download.suggested_filename.lower().endswith(".csv"):
         raise ValueError("VK вернул не CSV. Проверьте формат выгрузки")
     RUNTIME.mkdir(parents=True, exist_ok=True)
@@ -182,6 +182,8 @@ def save_download(download, group_id: int, kind: str, *, deadline: float | None 
             # Playwright's synchronous save_as has no timeout argument. Run the
             # same operation with a deadline on its own event loop.
             download._sync(asyncio.wait_for(download._impl_obj.save_as(path=str(path)), remaining))
+        if not path.is_file() or path.stat().st_size == 0:
+            raise DownloadFailed("CSV не появился в папке или оказался пустым.")
     except Exception as exc:
         if isinstance(exc, TimeoutError):
             try:
@@ -195,6 +197,7 @@ def save_download(download, group_id: int, kind: str, *, deadline: float | None 
         raise DownloadFailed(f"Edge не завершил скачивание CSV. {_error_detail(exc)}") from exc
     added, count = import_csv(path, DB, group_id, kind)
     print(f"[VK export] {group_id} {kind}: строк {count}, {'импортировано' if added else 'уже было'}.", flush=True)
+    return path
 
 
 def browser_context(playwright):
@@ -969,6 +972,7 @@ def _export_with_retries(page, flow: dict, downloads: list):
             try:
                 for download in downloads:
                     save_download(download, int(flow["group_id"]), flow["kind"], deadline=deadline)
+                print("[VK export] Файл сохранён. Можно переходить к следующей выгрузке.", flush=True)
                 return page
             except DownloadFailed as exc:
                 failure = exc
@@ -1010,6 +1014,8 @@ def collect_once() -> bool:
                     detail = _error_detail(exc)
                     print(f"[VK export] {flow.get('group_id')} {flow.get('kind')}: "
                           f"сбой на этапе «{stage}» — {detail}.", flush=True)
+                    # Do not move to the next export if this step failed.
+                    break
                 finally:
                     context.remove_listener("page", watch)
                     for opened in list(context.pages):
