@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import re
 import time
@@ -16,7 +17,11 @@ RUNTIME = ROOT / "runtime" / "vk_exports"
 FLOWS = RUNTIME / "flows.json"
 PROFILE = ROOT / ".secrets" / "vk_export_browser"
 DB = ROOT / "runtime" / "smm_poiskovik_engagement.sqlite3"
-DOWNLOAD_WAIT_SECONDS = 600
+DOWNLOAD_WAIT_SECONDS = 100
+
+
+class DownloadFailed(RuntimeError):
+    """The browser could not finish saving the download."""
 FORBIDDEN = re.compile(r"удал|опубликов|отправ|заблок|выйти|вступ|покин|сохранить пароль|войти|разрешить|delete|publish|send|log out|sign in", re.I)
 ALLOWED_STEP = re.compile(
     r"^(?:управление|статистика|публикации|посты|контент|общее|аудитория|"
@@ -161,16 +166,33 @@ def save_flow(flow: dict) -> None:
     temp.replace(FLOWS)
 
 
-def save_download(download, group_id: int, kind: str) -> None:
+def save_download(download, group_id: int, kind: str, *, deadline: float | None = None) -> None:
     if not download.suggested_filename.lower().endswith(".csv"):
         raise ValueError("VK вернул не CSV. Проверьте формат выгрузки")
     RUNTIME.mkdir(parents=True, exist_ok=True)
     stamp = time.time_ns()
     path = RUNTIME / f"{group_id}_{kind}_{stamp}.csv"
     try:
-        download.save_as(str(path))
+        if deadline is None:
+            download.save_as(str(path))
+        else:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Истекло время скачивания.")
+            # Playwright's synchronous save_as has no timeout argument. Run the
+            # same operation with a deadline on its own event loop.
+            download._sync(asyncio.wait_for(download._impl_obj.save_as(path=str(path)), remaining))
     except Exception as exc:
-        raise RuntimeError(f"Edge не завершил скачивание CSV. {_error_detail(exc)}") from exc
+        if isinstance(exc, TimeoutError):
+            try:
+                download.cancel()
+            except Exception:
+                pass
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise DownloadFailed(f"Edge не завершил скачивание CSV. {_error_detail(exc)}") from exc
     added, count = import_csv(path, DB, group_id, kind)
     print(f"[VK export] {group_id} {kind}: строк {count}, {'импортировано' if added else 'уже было'}.", flush=True)
 
@@ -813,6 +835,17 @@ def _wait_export_button(page):
     raise ValueError("Кнопка «Экспортировать» не найдена однозначно. Экспорт остановлен.")
 
 
+def _submit_export(page, flow: dict) -> None:
+    configure_export_form(page, flow["kind"])
+    set_export_dates(page, int(flow.get("days", 30)))
+    button = _wait_export_button(page)
+    print("[VK export] Нажимаю «Экспортировать».", flush=True)
+    try:
+        button.click(timeout=10000)
+    except Exception as exc:
+        raise ValueError(f"Не удалось нажать «Экспортировать» ({type(exc).__name__}).") from exc
+
+
 def replay(page, flow: dict):
     group_id = int(flow["group_id"])
     if group_id <= 0 or flow["kind"] not in {"posts", "common"}:
@@ -841,14 +874,7 @@ def replay(page, flow: dict):
         if not vk_url(page.url) or not safe_step(text):
             raise ValueError("Небезопасный шаг сценария")
         if index == len(steps) - 1:
-            configure_export_form(page, flow["kind"])
-            set_export_dates(page, int(flow.get("days", 30)))
-            button = _wait_export_button(page)
-            print("[VK export] Нажимаю «Экспортировать».", flush=True)
-            try:
-                button.click(timeout=10000)
-            except Exception as exc:
-                raise ValueError(f"Не удалось нажать «Экспортировать» ({type(exc).__name__}).") from exc
+            _submit_export(page, flow)
             continue
         matches = page.get_by_text(text, exact=True)
         matches.first.wait_for(state="visible", timeout=20000)
@@ -857,6 +883,27 @@ def replay(page, flow: dict):
             raise ValueError("Элемент изменился или неоднозначен. Запишите сценарий заново")
         visible[0].click(timeout=15000)
     return page
+
+
+def _reopen_export(page, flow: dict):
+    """Return to the export dialog, reusing the dashboard when possible."""
+    try:
+        if page.is_closed() or not vk_url(page.url):
+            raise ValueError("Панель закрыта.")
+        title = page.get_by_text("Экспорт статистики", exact=True)
+        if not (title.count() and title.first.is_visible()):
+            opener = next(step for step in flow["steps"] if step.get("action") == "open_export")
+            button = export_icon(page, opener, int(flow["group_id"]), bool(flow.get("shared_navigation")))
+            button.click(timeout=15000)
+            title.first.wait_for(state="visible", timeout=15000)
+        _submit_export(page, flow)
+        return page
+    except Exception as exc:
+        print(f"[VK export] Не удалось вернуться к окну экспорта. "
+              f"Открываю статистику заново. {_error_detail(exc)}", flush=True)
+        if page.is_closed():
+            page = page.context.new_page()
+        return replay(page, flow)
 
 
 def _error_detail(exc: Exception) -> str:
@@ -906,6 +953,34 @@ def _settle_downloads(page, downloads: list, quiet_seconds: float = 3) -> None:
             deadline = time.monotonic() + quiet_seconds
 
 
+def _export_with_retries(page, flow: dict, downloads: list):
+    """Retry only missing or canceled downloads. Configuration errors remain visible."""
+    page = replay(page, flow)
+    attempt = 1
+    while True:
+        deadline = time.monotonic() + DOWNLOAD_WAIT_SECONDS
+        print(f"[VK export] Попытка скачивания {attempt}. Ожидаю CSV.", flush=True)
+        try:
+            _wait_for_download(page, downloads)
+        except TimeoutError as exc:
+            failure = exc
+        else:
+            _settle_downloads(page, downloads)
+            try:
+                for download in downloads:
+                    save_download(download, int(flow["group_id"]), flow["kind"], deadline=deadline)
+                return page
+            except DownloadFailed as exc:
+                failure = exc
+        print(f"[VK export] Скачивание не завершилось. Повторяю экспорт. "
+              f"{_error_detail(failure)}", flush=True)
+        if isinstance(failure, DownloadFailed):
+            time.sleep(3)
+        downloads.clear()
+        attempt += 1
+        page = _reopen_export(page, flow)
+
+
 def collect_once() -> bool:
     from playwright.sync_api import sync_playwright
     flows = collection_flows(load_flows())
@@ -928,14 +1003,8 @@ def collect_once() -> bool:
                 stage = "настройка экспорта"
                 try:
                     print("[VK export] Открываю статистику и выставляю параметры.", flush=True)
-                    page = replay(page, flow)
-                    print("[VK export] Экспорт запрошен. Ожидаю CSV.", flush=True)
-                    stage = "ожидание CSV"
-                    _wait_for_download(page, downloads)
-                    _settle_downloads(page, downloads)
-                    stage = "сохранение и импорт CSV"
-                    for download in downloads:
-                        save_download(download, int(flow["group_id"]), flow["kind"])
+                    stage = "экспорт, скачивание и импорт CSV"
+                    page = _export_with_retries(page, flow, downloads)
                 except Exception as exc:
                     success = False
                     detail = _error_detail(exc)
