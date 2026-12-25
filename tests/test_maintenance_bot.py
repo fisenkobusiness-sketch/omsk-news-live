@@ -84,7 +84,7 @@ class MaintenanceRoutingTests(unittest.TestCase):
             self.assertEqual([c.args[0] for c in call.call_args_list], ["setMyCommands", "setChatMenuButton"])
             import json
             commands = json.loads(call.call_args_list[0].kwargs["data"]["commands"])
-            self.assertEqual({c["command"] for c in commands}, {"start", "help", "clean", "gift", "ad"})
+            self.assertEqual({c["command"] for c in commands}, {"start", "clean", "gift", "ad"})
 
     def test_commands_use_maintenance_menu(self):
         with patch.object(bot, "promo_selection_menu", return_value={"text": "menu", "reply_markup": {}}) as menu, patch.object(bot, "telegram_call") as call:
