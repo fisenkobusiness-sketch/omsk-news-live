@@ -632,9 +632,6 @@ def build_message(topic: dict[str, Any], rank: int) -> tuple[str, dict[str, Any]
     display_title = f"{audience_tag} {title}".strip()
 
     message = f"{display_title}\n\nИсточник: {source_url}" if display_title else f"Источник: {source_url}"
-    reason = editorial_audience_for(topic).get("reason")
-    if reason:
-        message += f"\nГруппа: {reason}"
     if fast_traffic_media_review(topic):
         message = "⚡ Срочно проверить фото/видео\n" + message
 
@@ -1193,4 +1190,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
