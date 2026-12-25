@@ -9,6 +9,8 @@ from typing import Any
 import requests
 from ml_model import evaluate_views as evaluate_views_model, train as train_engagement_model, train_views as train_views_model, train_metric
 from measurement_timing import HORIZONS, TOLERANCE_SECONDS, migrate_measurements, publication_timestamp
+from vk_group_analytics import collect_community_stats, resolve_communities
+from community_inbox.service import VK_GROUPS
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -383,8 +385,13 @@ def main() -> None:
     log("Охват VK подключён." if stats_token else
         "Охват неподписчиков не собирается: нужен VK_STATS_USER_TOKEN или .secrets/vk_stats_user_token.txt.")
     next_training = 0.0
+    next_community_stats = 0.0
     while True:
         try:
+            if stats_token and time.monotonic() >= next_community_stats:
+                next_community_stats = time.monotonic() + 15 * 60
+                groups = resolve_communities(VK_GROUPS, AUDIENCES, stats_token, vk_call, log)
+                collect_community_stats(stats_token, groups, DB_PATH, vk_call, log)
             for key, audience in AUDIENCES.items():
                 raw_posts = fetch_wall(vk_token, int(audience["group_id"]))
                 posts = [normalize_post(key, p) for p in raw_posts]
