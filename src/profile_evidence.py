@@ -151,9 +151,9 @@ def _write_cache(path: Path, cache: dict[str, Any]) -> None:
                 ((key, entry["at"], entry["status"], entry.get("signal")) for key, entry in cache.items()))
 
 
-def invalidate_evidence(user_ids: list[int]) -> None:
+def invalidate_evidence(user_ids: list[int], *, quick_only: bool = False) -> None:
     """Forget cached observations for a fresh scan, preserving moderation decisions."""
-    for path in (CACHE_FILE, QUICK_CACHE_FILE):
+    for path in ((QUICK_CACHE_FILE,) if quick_only else (CACHE_FILE, QUICK_CACHE_FILE)):
         if not path.exists():
             continue
         with closing(_cache_db(path)) as db, db:
