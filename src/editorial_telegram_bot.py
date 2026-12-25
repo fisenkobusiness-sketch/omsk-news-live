@@ -39,7 +39,7 @@ from editorial_rules import is_excluded_topic, is_promotional, sports_match_rela
 from analysis import similar as content_similar  # noqa: E402
 from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality
-from editorial_audience import classify_editorial_audience, local_life_evidence  # noqa: E402
+from editorial_audience import editorial_audience_for, local_life_evidence  # noqa: E402
 from medical_editorial_policy import medical_editorial_decision  # noqa: E402
 from media_review import fast_traffic_media_review, has_event_detail  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
@@ -155,12 +155,7 @@ def audience_label(topic: dict[str, Any]) -> str:
         "zhest": "Жесть Омска",
         "both": "Подходит обоим пабликам",
     }
-    prediction = topic.get("prediction") or {}
-    profile = prediction.get("editorial_audience")
-    if not isinstance(profile, dict):
-        profile = classify_editorial_audience(
-            topic, prediction.get("audience_model_predictions") or {}
-        )
+    profile = editorial_audience_for(topic)
     return labels.get(profile.get("audience"), "Аудиторию выбери по ситуации")
 
 
@@ -216,6 +211,12 @@ def has_source_link(topic: dict[str, Any]) -> bool:
     )
 
 
+def source_is_promotional(topic: dict[str, Any]) -> bool:
+    """Check the actual source and headline even for a mixed news/promo cluster."""
+    source_text, _, _ = source_for(topic)
+    return is_promotional(source_text) or is_promotional(topic_title(topic))
+
+
 def is_actionable(topic: Any) -> bool:
     if not isinstance(topic, dict):
         return False
@@ -251,6 +252,7 @@ def is_actionable(topic: Any) -> bool:
         and medical_editorial_decision(topic) != "review"
         and not is_excluded_topic(topic)
         and not is_promotional(topic)
+        and not source_is_promotional(topic)
         and bool(audience_model_scores(topic))
         and audience_label(topic) in ("Голос Омска", "Жесть Омска", "Подходит обоим пабликам")
         and has_source_link(topic)
@@ -316,11 +318,7 @@ def candidate_rank_score(topic: dict[str, Any]) -> float:
     views_score = audience_views_rank_score(topic)
     base = editorial_score if views_score is None else 0.8 * editorial_score + 0.2 * views_score
     prediction = topic.get("prediction") or {}
-    profile = prediction.get("editorial_audience")
-    if not isinstance(profile, dict):
-        profile = classify_editorial_audience(
-            topic, prediction.get("audience_model_predictions") or {}
-        )
+    profile = editorial_audience_for(topic)
     audience = profile.get("audience")
     fit_scores = profile.get("fit_scores") or {}
     if audience in ("golos", "zhest"):
@@ -634,6 +632,9 @@ def build_message(topic: dict[str, Any], rank: int) -> tuple[str, dict[str, Any]
     display_title = f"{audience_tag} {title}".strip()
 
     message = f"{display_title}\n\nИсточник: {source_url}" if display_title else f"Источник: {source_url}"
+    reason = editorial_audience_for(topic).get("reason")
+    if reason:
+        message += f"\nГруппа: {reason}"
     if fast_traffic_media_review(topic):
         message = "⚡ Срочно проверить фото/видео\n" + message
 
@@ -697,7 +698,7 @@ def migrate_state(state: Any) -> dict[str, Any]:
 
 def send_candidate(token: str, chat_id: str, topic: dict[str, Any], rank: int, state: dict[str, Any]) -> bool:
     source_text, _, source_url = source_for(topic)
-    if not source_text or not source_url:
+    if not source_text or not source_url or source_is_promotional(topic):
         return False
     message, metadata = build_message(topic, rank)
     try:
