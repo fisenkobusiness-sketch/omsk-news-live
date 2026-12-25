@@ -243,6 +243,16 @@ def _moderation_lines(totals: dict[str, Any]) -> str:
     return f"🚫 Заблокировано: {blocked}\n🕊 Амнистировано: {amnestied}"
 
 
+def _pending_decision_count(state: dict[str, Any], group_key: str) -> int:
+    """Count unique sent profile cards still awaiting a moderator decision."""
+    return sum(
+        1 for candidate in state.get("candidates", {}).values()
+        if isinstance(candidate, dict) and candidate.get("platform") == "Telegram"
+        and candidate.get("group_key") == group_key and candidate.get("status") == "pending"
+        and candidate.get("notified_at")
+    )
+
+
 def _remember_moderation_card(mode: str, chat_id: str, group_key: str, message_id: int,
                               text: str, markup: dict[str, Any] | None = None) -> None:
     if message_id:
@@ -256,11 +266,15 @@ def _refresh_moderation_cards(token: str, group_key: str) -> None:
     """Refresh the latest quick and deep cards without changing their buttons."""
     with _CONTROL_LOCK:
         lines = _moderation_lines(_moderation_totals(group_key))
+        with _STATE_LOCK:
+            awaiting = _pending_decision_count(_load_state(), group_key)
         for key, (message_id, text, markup) in list(_LIVE_MODERATION_CARDS.items()):
             if key[2] != group_key:
                 continue
             updated = re.sub(r"🚫 Заблокировано: [\d ]+\n🕊 Амнистировано: [\d ]+",
                              lambda _: lines, text, count=1)
+            updated = re.sub(r"🟠 Требуют решения: [\d ]+\.",
+                             f"🟠 Требуют решения: {awaiting:,}.".replace(",", " "), updated, count=1)
             if updated == text:
                 continue
             try:
@@ -1319,6 +1333,8 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> bool:
                     stored["telegram_chat_id"] = str(chat_id)
                     stored["telegram_message_id"] = message_id
                 _save_state(state)
+            if candidate.get("platform") == "Telegram":
+                _refresh_moderation_cards(token, str(candidate["group_key"]))
             sent_count += 1
             time.sleep(3.2 if str(chat_id).startswith("-") else 1.1)
         with _STATE_LOCK:
@@ -1462,6 +1478,7 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
         total = int(stats.get("review_total", cursor.get("total") or 0))
         text += (f"\nПроверено записей: {offset:,} из {total:,}.".replace(",", " ")
                  + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
+                 + f"\n🟠 Требуют решения: {int(stats.get('awaiting_decisions') or 0):,}.".replace(",", " ")
                  + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
         if cursor.get("limited"):
             text += f"\nЧасть данных недоступна: {int(cursor['limited']):,}.".replace(",", " ")
@@ -1499,6 +1516,7 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
         with _STATE_LOCK:
             state = _load_state()
             cursor = dict((state.get("deep_review") or {}).get(group_key) or {})
+            awaiting = _pending_decision_count(state, group_key)
         from deep_member_scan import review_name_rows
         live_ids = {user_id for user_id, _ in review_name_rows(group_key)}
         if cursor.get("version") == DEEP_REVIEW_VERSION:
@@ -1506,7 +1524,7 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
         else:
             checked = 0
         stats = {**stats, "review_total": len(live_ids), "review_checked": checked,
-                 "review_remaining": len(live_ids) - checked}
+                 "review_remaining": len(live_ids) - checked, "awaiting_decisions": awaiting}
         stats = {**stats, "moderation_totals": _moderation_totals(group_key)}
         text, markup = _deep_control_payload(group_key, stats, phase, cursor)
         old_id = _control_message_id(chat_id, group_key) or edit_message_id
@@ -2080,6 +2098,8 @@ def _finish_action(
             _remove_candidate(candidate)
     except _MemberAbsentError:
         _set_candidate_cleanup_status(str(candidate["key"]), "absent")
+        if candidate.get("platform") == "Telegram":
+            _refresh_moderation_cards(token, str(candidate["group_key"]))
         if chat_id and message_id:
             try:
                 _bot_call(token, "editMessageText", {
@@ -2097,6 +2117,8 @@ def _finish_action(
             if isinstance(current, dict) and current.get("status") == "deleting":
                 current["status"] = "pending"
                 _save_state(state)
+        if candidate.get("platform") == "Telegram":
+            _refresh_moderation_cards(token, str(candidate["group_key"]))
         try:
             _bot_message(
                 token,
@@ -2349,9 +2371,9 @@ def handle_member_cleanup_callback(
             else:
                 _transition_candidate(state, state["candidates"][candidate["key"]], "excluded")
             _save_state(state)
+        if candidate.get("platform") == "Telegram":
+            _refresh_moderation_cards(token, str(candidate["group_key"]))
         if action == "exclude":
-            if candidate.get("platform") == "Telegram":
-                _refresh_moderation_cards(token, str(candidate["group_key"]))
             try:
                 result_text = f"{message.get('text') or ''}\n\n⏭ Исключён из следующих проверок.".strip()
                 _bot_call(

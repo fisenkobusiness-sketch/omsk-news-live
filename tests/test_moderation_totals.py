@@ -89,6 +89,42 @@ class ModerationTotalsTests(unittest.TestCase):
                 self.assertIn(f"📋 Кандидатов на проверку: {remaining}.", text)
                 self.assertIn(f"Осталось: {remaining}.", text)
 
+    def test_pending_decisions_count_only_sent_unique_profiles_in_group(self):
+        state = {"candidates": {
+            "a": {"platform": "Telegram", "group_key": "one", "status": "pending", "notified_at": 1},
+            "b": {"platform": "Telegram", "group_key": "one", "status": "pending"},
+            "c": {"platform": "Telegram", "group_key": "one", "status": "excluded", "notified_at": 2},
+            "d": {"platform": "Telegram", "group_key": "two", "status": "pending", "notified_at": 3},
+            "e": {"platform": "VK", "group_key": "one", "status": "pending", "notified_at": 4},
+        }}
+        cleanup._save_state(state)
+        self.assertEqual(cleanup._pending_decision_count(cleanup._load_state(), "one"), 1)
+        cleanup._transition_candidate(state, state["candidates"]["a"], "excluded")
+        cleanup._save_state(state)
+        self.assertEqual(cleanup._pending_decision_count(cleanup._load_state(), "one"), 0)
+
+    def test_deep_card_shows_pending_separately_from_sent(self):
+        with patch.dict(cleanup.TELEGRAM_TARGETS, {"one": "Канал"}):
+            text, _ = cleanup._deep_control_payload("one", {
+                "status": "paused", "profiles": 100, "member_total": 200,
+                "review_total": 76, "review_checked": 20, "review_remaining": 56,
+                "awaiting_decisions": 3,
+            }, None, {"version": cleanup.DEEP_REVIEW_VERSION, "sent": 8})
+        self.assertIn("🟠 Требуют решения: 3.", text)
+        self.assertIn("Карточек отправлено: 8.", text)
+
+    def test_live_card_refreshes_pending_decisions(self):
+        cleanup._LIVE_MODERATION_CARDS.clear()
+        self.addCleanup(cleanup._LIVE_MODERATION_CARDS.clear)
+        cleanup._save_state({"candidates": {
+            "a": {"platform": "Telegram", "group_key": "one", "status": "pending", "notified_at": 1}
+        }})
+        cleanup._remember_moderation_card("deep", "chat", "one", 12,
+            cleanup._moderation_lines({}) + "\n🟠 Требуют решения: 0.")
+        with patch.object(cleanup, "_bot_call") as call:
+            cleanup._refresh_moderation_cards("token", "one")
+        self.assertIn("🟠 Требуют решения: 1.", call.call_args.args[2]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()
