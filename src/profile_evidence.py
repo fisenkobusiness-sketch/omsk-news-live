@@ -10,8 +10,8 @@ from typing import Any, Callable
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-CACHE_FILE = ROOT / "runtime" / "profile_evidence_v6.sqlite3"
-QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v3.sqlite3"
+CACHE_FILE = ROOT / "runtime" / "profile_evidence_v7.sqlite3"
+QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v4.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
@@ -110,6 +110,17 @@ def quick_story_signal(stories: Any) -> str | None:
     return None
 
 
+def linked_story_signal(stories: Any, *, target_nickname: bool) -> str | None:
+    """A linked call to action is a review signal only with the agreed nickname."""
+    if not target_nickname:
+        return None
+    for story in getattr(stories, "stories", None) or ():
+        caption = str(getattr(story, "caption", "") or "")
+        if STORY_ACTION.search(caption) and (_links(story) or URL.search(caption)):
+            return "В публикации есть призыв открыть ссылку и характерный ник. Проверьте вручную."
+    return None
+
+
 def _cache_db(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=30)
@@ -138,6 +149,15 @@ def _write_cache(path: Path, cache: dict[str, Any]) -> None:
             db.executemany("""INSERT INTO evidence(user_id,at,status,signal) VALUES (?,?,?,?)
                 ON CONFLICT(user_id) DO UPDATE SET at=excluded.at,status=excluded.status,signal=excluded.signal""",
                 ((key, entry["at"], entry["status"], entry.get("signal")) for key, entry in cache.items()))
+
+
+def invalidate_evidence(user_ids: list[int]) -> None:
+    """Forget cached observations for a fresh scan, preserving moderation decisions."""
+    for path in (CACHE_FILE, QUICK_CACHE_FILE):
+        if not path.exists():
+            continue
+        with closing(_cache_db(path)) as db, db:
+            db.executemany("DELETE FROM evidence WHERE user_id=?", ((str(uid),) for uid in user_ids))
 
 def _photo_visible(user: Any) -> bool | None:
     if user is None:
@@ -294,6 +314,20 @@ def enrich_candidates(
                                 signal = profile_signal(result, stories, photo_visible=True)
                                 if quick and not signal:
                                     signal = quick_story_signal(stories)
+                                if not signal:
+                                    signal = linked_story_signal(stories, target_nickname=bool(item.get("target_nickname")))
+                            if not signal and item.get("target_nickname"):
+                                try:
+                                    pinned = request(client, functions.stories.GetPinnedStoriesRequest(
+                                        peer=peer, offset_id=0, limit=10))
+                                    signal = linked_story_signal(pinned, target_nickname=True)
+                                    if not signal:
+                                        signal = profile_signal(result, pinned, photo_visible=True)
+                                except Exception as exc:
+                                    if type(exc).__name__ in LIMITED_ERRORS:
+                                        status = "limited"
+                                    else:
+                                        raise
                             if signal:
                                 status = "checked"
                     except _Interrupted:
