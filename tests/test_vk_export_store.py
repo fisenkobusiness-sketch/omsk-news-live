@@ -3,11 +3,12 @@ import sys
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, post_id, read_csv
-from vk_export_automation import vk_url
+from vk_export_automation import export_period, safe_step, vk_url
 
 
 class ExportStoreTests(unittest.TestCase):
@@ -33,6 +34,13 @@ class ExportStoreTests(unittest.TestCase):
         self.assertTrue(vk_url("https://vk.ru/club123"))
         self.assertFalse(vk_url("https://vk.ru.example.org/"))
         self.assertFalse(vk_url("https://vk.com@evil.example/"))
+
+    def test_export_period_and_export_button(self):
+        self.assertEqual(export_period(30, date(2026, 12, 25)),
+                         (date(2026, 11, 26), date(2026, 12, 25)))
+        self.assertTrue(safe_step("Экспортировать"))
+        with self.assertRaises(ValueError):
+            export_period(0)
 
 
 if __name__ == "__main__":
