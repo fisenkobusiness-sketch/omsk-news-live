@@ -3,6 +3,20 @@
 ## Goal
 Produce one comparable priority score for every eligible Omsk story. The score ranks editorial attention; it is not a probability of virality and not a fact-confidence score.
 
+## Shared audience decision
+The predictor writes `prediction.editorial_audience` into each topic in
+`editorial_pool.json`. Its `audience` is `golos`, `zhest`, `both`, or
+`unknown`, with a human-readable `reason` and `policy_version`.
+The Telegram editor uses this decision. An editor working in a separate chat
+should look up the same topic by its source URL and use this field for the
+group recommendation. If the topic is absent, mark the recommendation as
+unavailable until the queue is refreshed.
+
+The shared policy lives in `src/editorial_audience.py`. Traffic impact leads
+go to Golos. An incident lead or a headline reporting serious harm goes to
+Zhest. Other topics use the existing topical and audience-model scores.
+Separate chats do not run the local Python process automatically.
+
 ## Current pipeline findings
 - `src/analysis.py` calculates `viral_score`, `editorial_score`, and `score`. These overlap: editorial_score includes viral_score, and score then blends both again with freshness.
 - `src/predictor.py` combines viral_score and editorial_score again, plus audience counters and freshness. This double-counts overlapping signals and makes the meaning of the final score unclear.
