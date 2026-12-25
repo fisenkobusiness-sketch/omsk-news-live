@@ -156,6 +156,7 @@ def enrich_candidates(
     candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
     session_lock: Callable[[], Any], cache_path: Path | None = None, *,
     stop_event: Any = None, quick: bool = False,
+    progress: Callable[[dict[str, int]], None] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Inspect accessible sources in bounded sessions. Never ban or fetch external URLs."""
     from telethon import functions, types
@@ -179,6 +180,13 @@ def enrich_candidates(
         if not entry or now - int(entry.get("at") or 0) >= ttl:
             waiting.append(item)
 
+    processed = len(targets) - len(waiting)
+
+    def report() -> None:
+        if progress is not None:
+            progress({"processed": processed, "total": len(targets)})
+
+    report()
     halted = False
     failed = False
     retry_after = 0
@@ -251,6 +259,8 @@ def enrich_candidates(
                         if peer is None:
                             status = "limited"
                             cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": None}
+                            processed += 1
+                            report()
                             continue
                         result = request(client, functions.users.GetFullUserRequest(id=peer))
                         visible = item.get("photo_visible")
@@ -301,6 +311,8 @@ def enrich_candidates(
                             halted = True
                             break
                     cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": signal}
+                    processed += 1
+                    report()
             finally:
                 if client.is_connected():
                     client.disconnect()
