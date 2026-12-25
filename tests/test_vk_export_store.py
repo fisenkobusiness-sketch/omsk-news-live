@@ -10,13 +10,31 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, metrics, post_id, read_csv
 from vk_export_automation import (
-    _calendar_set_date, _choose_option, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
+    _calendar_set_date, _choose_option, _dashboard_page, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
     _wait_for_download,
     collection_flows, ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_dashboard_can_open_in_another_tab(self):
+        page, dashboard = MagicMock(), MagicMock()
+        page.url = "https://vk.com/club76091195"
+        dashboard.url = "https://vk.com/groups/dashboard/@example"
+        page.is_closed.return_value = dashboard.is_closed.return_value = False
+        page.context.pages = [page, dashboard]
+        dashboard.get_by_text.return_value.count.return_value = 1
+        dashboard.get_by_text.return_value.nth.return_value.is_visible.return_value = True
+        self.assertIs(_dashboard_page(page, 76091195), dashboard)
+
+    def test_shared_dashboard_error_keeps_reason(self):
+        page = MagicMock()
+        flow = {"group_id": 76091195, "kind": "common", "shared_navigation": True,
+                "steps": [{"action": "open_export"}, {"text": "Экспортировать"}]}
+        with patch("vk_export_automation._dashboard_page", side_effect=ValueError("Панель не открылась")):
+            with self.assertRaisesRegex(ValueError, "Панель не открылась"):
+                replay(page, flow)
+
     def test_collection_reuses_navigation_for_both_reports_and_groups(self):
         steps = [{"text": "Статистика"}, {"action": "open_export"}, {"text": "Экспортировать"}]
         saved = [{"group_id": 133335843, "kind": "posts", "days": 30, "steps": steps}]
