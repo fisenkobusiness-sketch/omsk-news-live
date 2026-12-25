@@ -52,19 +52,59 @@ def export_instructions(group_id: int, kind: str, days: int = 30) -> None:
 def safe_step(text: str) -> bool:
     return bool(text and len(text) <= 100 and not FORBIDDEN.search(text) and ALLOWED_STEP.search(text))
 
+FINGERPRINT = r"""el => {
+  const svg = el.querySelector('svg');
+  let hash = 2166136261;
+  for (const ch of (svg ? svg.innerHTML : '')) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return JSON.stringify([el.tagName, el.getAttribute('role'),
+    el.getAttribute('aria-label'), el.getAttribute('title'), svg ? hash : null]);
+}"""
+
 RECORDER = r"""() => {
   if (window.__vkExportRecording) return;
   window.__vkExportRecording = true;
+  const fingerprint = __FINGERPRINT__;
+  const selectorFor = el => {
+    if (el.id && document.querySelectorAll('#' + CSS.escape(el.id)).length === 1)
+      return '#' + CSS.escape(el.id);
+    const parts = [];
+    for (let node = el; node && node !== document.body; node = node.parentElement) {
+      const tag = node.tagName.toLowerCase();
+      const siblings = node.parentElement ? [...node.parentElement.children].filter(x => x.tagName === node.tagName) : [];
+      parts.unshift(tag + ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')');
+    }
+    return 'body > ' + parts.join(' > ');
+  };
   document.addEventListener('click', e => {
     if (!e.isTrusted || !['vk.com','vk.ru','www.vk.com','www.vk.ru'].includes(location.hostname)) return;
     const target = e.target instanceof Element ? e.target : e.target.parentElement;
     if (!target || target.closest('input,textarea,select,[contenteditable=true]')) return;
-    const el = target.closest('button,a,[role=button],[role=menuitem]') || target;
-    const text = (el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\s+/g,' ');
-    if (!text || text.length > 100) return;
-    window.__vkExportStep({text, tag: el.tagName.toLowerCase()}).catch(() => {});
+    const el = target.closest('button,a,[role=button],[role=menuitem]') ||
+      (target.closest('svg') || target).parentElement || target;
+    const text = (el.innerText || '').trim().replace(/\s+/g,' ');
+    const known = /^(управление|статистика|публикации|посты|контент|общее|аудитория|формат|данные для экспорта|сообщество|типы данных|экспорт|выгруз|скачать|csv|период|за |последние |сегодня|вчера)/i;
+    if (text && text.length <= 100 && known.test(text)) {
+      window.__vkExportStep({text, tag: el.tagName.toLowerCase()}).catch(() => {});
+      return;
+    }
+    // The statistics export icon may have no text or accessible name.
+    // Record it only when this click actually opens the export dialog.
+    const dialogWasOpen = document.body.innerText.includes('Экспорт статистики');
+    if (dialogWasOpen) return;
+    const selector = selectorFor(el);
+    const signature = fingerprint(el);
+    const path = location.pathname;
+    setTimeout(() => {
+      if (document.body.innerText.includes('Экспорт статистики') &&
+          document.querySelectorAll(selector).length === 1) {
+        window.__vkExportStep({action: 'open_export', selector, signature, path}).catch(() => {});
+      }
+    }, 500);
   }, true);
-}"""
+}""".replace("__FINGERPRINT__", FINGERPRINT)
 
 
 def vk_url(url: str) -> bool:
@@ -127,10 +167,15 @@ def record(group_id: int, kind: str, days: int = 30) -> None:
 
             def receive(source, step):
                 if vk_url(source["page"].url):
+                    if isinstance(step, dict) and step.get("action") == "open_export":
+                        steps.append({key: step[key] for key in ("action", "selector", "signature", "path")})
+                        print("[VK export] Кнопка открытия экспорта записана.", flush=True)
+                        return
                     if isinstance(step, dict) and isinstance(step.get("text"), str):
                         if not safe_step(step["text"]):
-                            unsafe.append(True)
-                            print("[VK export] Неподдерживаемое нажатие. Сценарий потребует повторной записи.", flush=True)
+                            if FORBIDDEN.search(step["text"]):
+                                unsafe.append(True)
+                            print("[VK export] Вспомогательное нажатие пропущено.", flush=True)
                         else:
                             steps.append({"text": step["text"], "tag": step.get("tag", "")})
                             print(f"[VK export] Записано шагов: {len(steps)}.", flush=True)
@@ -190,9 +235,20 @@ def replay(page, flow: dict) -> None:
         raise ValueError("Некорректный сценарий")
     page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
     steps = flow["steps"]
-    if not steps or not steps[-1]["text"].casefold().startswith("экспортировать"):
+    if not steps or not steps[-1].get("text", "").casefold().startswith("экспортировать"):
         raise ValueError("В сценарии нет завершающей кнопки «Экспортировать». Запишите его заново.")
     for index, step in enumerate(steps):
+        if step.get("action") == "open_export":
+            selector = step.get("selector", "")
+            if (not vk_url(page.url) or urlparse(page.url).path != step.get("path")
+                    or not selector or len(selector) > 1000):
+                raise ValueError("Страница экспорта изменилась. Запишите сценарий заново.")
+            button = page.locator(selector)
+            if button.count() != 1 or button.evaluate(FINGERPRINT) != step.get("signature"):
+                raise ValueError("Кнопка экспорта изменилась. Запишите сценарий заново.")
+            button.click(timeout=15000)
+            page.get_by_text("Экспорт статистики", exact=True).first.wait_for(state="visible", timeout=15000)
+            continue
         text = step["text"]
         if not vk_url(page.url) or not safe_step(text):
             raise ValueError("Небезопасный шаг сценария")
