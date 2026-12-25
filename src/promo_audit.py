@@ -9,6 +9,7 @@ import re
 import time
 import threading
 import uuid
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +97,42 @@ def _save_state(state: dict[str, Any]) -> None:
     temporary.replace(STATE_FILE)
 
 
+_ANNOUNCEMENT = re.compile(
+    r"\b(?:приглашаем|приглашает|состоится|пройд[её]т|празднование|"
+    r"анонс|афиша|начн[её]тся|откроется)\b", re.IGNORECASE,
+)
+_NUMERIC_DATE = re.compile(r"\b(\d{1,2})[./](\d{1,2})[./](20\d{2})\b")
+_MONTH_DATE = re.compile(
+    r"\b(\d{1,2})\s+(января|февраля|марта|апреля|мая|июня|июля|"
+    r"августа|сентября|октября|ноября|декабря)\s+(20\d{2})\b", re.IGNORECASE,
+)
+_MONTHS = dict(zip(
+    "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(),
+    range(1, 13),
+))
+
+
+def _expired_announcement(text: str, today: date | None = None) -> bool:
+    """Only flag announcements with an explicit, already past event date."""
+    today = today or datetime.now(timezone(timedelta(hours=6))).date()
+    for marker in _ANNOUNCEMENT.finditer(text):
+        # Keep the date close to the announcement to avoid matching unrelated history.
+        following = text[marker.end():marker.end() + 80]
+        for pattern in (_NUMERIC_DATE, _MONTH_DATE):
+            match = pattern.search(following)
+            if not match:
+                continue
+            day, month, year = match.groups()
+            month_number = int(month) if month.isdigit() else _MONTHS[month.casefold()]
+            try:
+                event_date = date(int(year), month_number, int(day))
+            except ValueError:
+                continue
+            if event_date < today:
+                return True
+    return False
+
+
 def _classify(text: str) -> set[str]:
     """Use the project's ad classifier; gifts are kept in their own category."""
     from ad_classifier import _assessment
@@ -104,7 +141,7 @@ def _classify(text: str) -> set[str]:
     giveaway_reason = "анонс или продвижение розыгрыша"
     if giveaway_reason in assessment.get("signals", []):
         return {"gift"}
-    if assessment.get("excluded"):
+    if assessment.get("excluded") or _expired_announcement(text):
         return {"ad"}
     return set()
 
