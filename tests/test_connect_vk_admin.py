@@ -59,6 +59,18 @@ class ConnectVKAdminTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             connect.authorization_code("x", "right")
 
+    def test_callback_accepts_vk_ru_fragment_and_com_query(self):
+        self.assertEqual(connect.authorization_code(
+            "https://oauth.vk.ru/blank.html#code=abc&state=right", "right"), "abc")
+        self.assertEqual(connect.authorization_code(
+            "https://oauth.vk.com/blank.html?code=abc&state=right", "right"), "abc")
+        with self.assertRaises(RuntimeError):
+            connect.authorization_code("https://oauth.vk.ru/blank.html#code=abc&state=wrong", "right")
+        with self.assertRaises(RuntimeError):
+            connect.authorization_code("https://oauth.vk.ru/blank.html?state=right#code=abc&state=right", "right")
+        with self.assertRaises(RuntimeError):
+            connect.authorization_code("https://oauth.vk.ru.evil.example/blank.html#code=abc&state=right", "right")
+
     def test_vk_exchange_error_preserves_token(self):
         response = Mock(status_code=400)
         response.json.return_value = {"error": "invalid_request"}

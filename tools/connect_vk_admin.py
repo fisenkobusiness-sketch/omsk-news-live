@@ -40,11 +40,17 @@ def authorization_code(value: str, expected_state: str) -> str:
         raise RuntimeError("Код авторизации не введён.")
     parsed = urlparse(value)
     query = parse_qs(parsed.query)
-    expected = urlparse(REDIRECT_URI)
-    if (parsed.scheme, parsed.netloc, parsed.path) != (expected.scheme, expected.netloc, expected.path):
-        raise RuntimeError("Вставь полный адрес возврата oauth.vk.com/blank.html.")
+    fragment = parse_qs(parsed.fragment)
+    if set(query) & set(fragment):
+        raise RuntimeError("Адрес возврата содержит повторяющиеся параметры.")
+    query.update(fragment)
+    if (parsed.scheme != "https" or parsed.netloc not in {"oauth.vk.com", "oauth.vk.ru"}
+            or parsed.path != "/blank.html"):
+        raise RuntimeError("Вставь полный адрес возврата oauth.vk.com/blank.html или oauth.vk.ru/blank.html.")
     if query.get("error"):
         raise RuntimeError("ВК отклонил авторизацию. Начни вход заново.")
+    if any(len(query.get(key, [])) != 1 for key in ("code", "state")):
+        raise RuntimeError("В адресе возврата отсутствует код или состояние входа.")
     received_state = (query.get("state") or [""])[0]
     if not secrets.compare_digest(received_state, expected_state):
         raise RuntimeError("Состояние OAuth не совпало; запусти подключение заново.")
