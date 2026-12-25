@@ -718,7 +718,7 @@ def member_cleanup_menu() -> dict[str, Any]:
     for group_key, label in TELEGRAM_TARGETS.items():
         buttons.append(
             {
-                "text": f"TG · {label}",
+                "text": label,
                 "callback_data": f"mc:s:tg:{group_key}",
             }
         )
