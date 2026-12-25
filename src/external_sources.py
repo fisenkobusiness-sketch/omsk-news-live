@@ -14,6 +14,8 @@ from xml.etree import ElementTree
 
 import requests
 
+from telegram_session_lock import telegram_user_session_lock
+
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / "runtime"
 SECRETS = ROOT / ".secrets"
@@ -150,63 +152,66 @@ def fetch_telegram_posts(
 ) -> list[dict[str, Any]]:
     """Read recent full text posts from channels available to the logged-in user."""
     report = log_callback or (lambda message: print(message, flush=True))
-    client = _new_telegram_client()
     posts = []
-    try:
-        client.connect()
-        if not client.is_user_authorized():
-            raise RuntimeError(
-                "Telegram-сессия ещё не авторизована. Сначала выполните tools/connect_telegram.py."
-            )
-        for channel_ref, display_name in channels.items():
-            channel_ref = str(channel_ref).strip().lstrip("@")
-            is_channel_id = bool(re.fullmatch(r"(?:-100)?\d+", channel_ref))
-            if not is_channel_id and not re.fullmatch(r"[A-Za-z0-9_]+", channel_ref):
-                report(f"Telegram: invalid channel address {channel_ref!r}.")
-                continue
-            try:
-                if is_channel_id:
-                    from telethon.tl.types import PeerChannel
-                    channel_id = int(channel_ref.removeprefix("-100"))
-                    entity = client.get_entity(PeerChannel(channel_id))
-                    source_key = str(channel_id)
-                else:
-                    channel_id = None
-                    entity = client.get_entity(channel_ref)
-                    source_key = channel_ref
-                for message in client.iter_messages(entity, limit=limit, wait_time=1):
-                    text = (getattr(message, "message", None) or "").strip()
-                    # Media-only posts have no text for the current classifier.
-                    # Keep captioned media and its type; downloading files/OCR is
-                    # a separate optional enrichment stage.
-                    if not text:
-                        continue
-                    timestamp = int(message.date.timestamp())
-                    local_date = datetime.fromtimestamp(timestamp, OMSK_TZ)
-                    posts.append({
-                        "source": f"tg_{source_key}",
-                        "id": int(message.id),
-                        "source_name": str(display_name or getattr(entity, "title", None) or channel_ref),
-                        "source_type": "telegram",
-                        "timestamp": timestamp,
-                        "date": local_date.strftime("%Y-%m-%d %H:%M:%S"),
-                        "text": text,
-                        "url": (
-                            f"https://t.me/c/{channel_id}/{int(message.id)}"
-                            if channel_id is not None
-                            else f"https://t.me/{channel_ref}/{int(message.id)}"
-                        ),
-                        "media_type": _media_type(message),
-                        # External audience counters are not model inputs.
-                        "views": None, "likes": None, "comments": None, "reposts": None,
-                    })
-            except Exception as exc:
-                report(f"Telegram {channel_ref}: {exc}")
-    finally:
-        if client.is_connected():
-            client.disconnect()
+    # The long-running collector and the editorial audit share one Telethon
+    # SQLite session file. Serialize access across processes to avoid database
+    # locks and concurrent session corruption during a full archive scan.
+    with telegram_user_session_lock():
+        client = _new_telegram_client()
+        try:
+            client.connect()
+            if not client.is_user_authorized():
+                raise RuntimeError(
+                    "Telegram-сессия ещё не авторизована. Сначала выполните tools/connect_telegram.py."
+                )
+            for channel_ref, display_name in channels.items():
+                channel_ref = str(channel_ref).strip().lstrip("@")
+                is_channel_id = bool(re.fullmatch(r"(?:-100)?\d+", channel_ref))
+                if not is_channel_id and not re.fullmatch(r"[A-Za-z0-9_]+", channel_ref):
+                    report(f"Telegram: invalid channel address {channel_ref!r}.")
+                    continue
+                try:
+                    if is_channel_id:
+                        from telethon.tl.types import PeerChannel
+                        channel_id = int(channel_ref.removeprefix("-100"))
+                        entity = client.get_entity(PeerChannel(channel_id))
+                        source_key = str(channel_id)
+                    else:
+                        channel_id = None
+                        entity = client.get_entity(channel_ref)
+                        source_key = channel_ref
+                    for message in client.iter_messages(entity, limit=limit, wait_time=1):
+                        text = (getattr(message, "message", None) or "").strip()
+                        # Media-only posts have no text for the current classifier.
+                        # Keep captioned media and its type; downloading files/OCR is
+                        # a separate optional enrichment stage.
+                        if not text:
+                            continue
+                        timestamp = int(message.date.timestamp())
+                        local_date = datetime.fromtimestamp(timestamp, OMSK_TZ)
+                        posts.append({
+                            "source": f"tg_{source_key}",
+                            "id": int(message.id),
+                            "source_name": str(display_name or getattr(entity, "title", None) or channel_ref),
+                            "source_type": "telegram",
+                            "timestamp": timestamp,
+                            "date": local_date.strftime("%Y-%m-%d %H:%M:%S"),
+                            "text": text,
+                            "url": (
+                                f"https://t.me/c/{channel_id}/{int(message.id)}"
+                                if channel_id is not None
+                                else f"https://t.me/{channel_ref}/{int(message.id)}"
+                            ),
+                            "media_type": _media_type(message),
+                            # External audience counters are not model inputs.
+                            "views": None, "likes": None, "comments": None, "reposts": None,
+                        })
+                except Exception as exc:
+                    report(f"Telegram {channel_ref}: {exc}")
+        finally:
+            if client.is_connected():
+                client.disconnect()
     return posts
-
 
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1].lower()

@@ -3,16 +3,26 @@
 from __future__ import annotations
 import subprocess, sys, time
 from pathlib import Path
+from src.maintenance_config import load_maintenance_config
 
 ROOT = Path(__file__).resolve().parent
 PROCESSES: list[subprocess.Popen] = []
 
 def main() -> int:
     scripts = [ROOT / "src" / "live_monitor.py", ROOT / "src" / "smm_poiskovik_engagement_tracker.py", ROOT / "src" / "editorial_telegram_bot.py"]
+    try:
+        maintenance = load_maintenance_config()
+    except (OSError, ValueError) as exc:
+        print(f"Бот проверок не запущен: {exc}", flush=True)
+        maintenance = None
+    if maintenance is not None:
+        scripts.append(ROOT / "src" / "maintenance_telegram_bot.py")
+    else:
+        print("Бот проверок отключён до настройки отдельного токена и чата.", flush=True)
     for path in scripts:
         if not path.exists():
             raise SystemExit(f"Не найден файл: {path}")
-    print("Запуск СММ Поисковика: монитор + контроль вовлечённости + редакционный Telegram-бот.", flush=True)
+    print("Запуск СММ Поисковика: монитор + контроль вовлечённости + редакционный Telegram-бот и настроенные дополнительные боты.", flush=True)
     print("Для остановки всех процессов нажмите Ctrl+C.", flush=True)
     try:
         for path in scripts:

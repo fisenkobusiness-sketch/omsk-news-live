@@ -69,8 +69,31 @@ REPORTING_CONTEXT = re.compile(
 )
 GIVEAWAY = re.compile(
     r"\bрозыгрыш\w*\b|"
-    r"\b(?:разыгрыва\w*|дарим)\b[\s\S]{0,140}\b(?:сертификат\w*|приз\w*|подар\w*|ozon|руб\w*)\b|"
-    r"\b(?:сертификат\w*|приз\w*|подар\w*)\b[\s\S]{0,140}\b(?:розыгрыш\w*|разыгрыва\w*|дарим)\b",
+    r"\b(?:разыгрыва(?:ем|ет|ют|ется|ются|ть)|разыгра(?:ем|ет|ют|ть)|дарим|подарим|подарю|раздаем|раздадим)\b"
+    r"[\s\S]{0,180}\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|"
+    r"приглашен\w*|подписк\w*|мерч\w*|ozon|руб\w*)\b|"
+    r"\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|приглашен\w*|"
+    r"подписк\w*|мерч\w*|ozon|руб\w*)\b"
+    r"[\s\S]{0,180}\b(?:розыгрыш\w*|разыгрыва(?:ем|ет|ют|ется|ются|ть)|дарим|подарим|участвуй\w*|участвовать)\b|"
+    r"\bпобедител\w*\b[\s\S]{0,100}\b(?:получит\w*|выигра\w*|заберет)\b"
+    r"[\s\S]{0,140}\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|"
+    r"приглашен\w*|подписк\w*|мерч\w*|ozon)\b|"
+    r"\b(?:участвуй\w*|участвовать|участие|подписывайтесь|сделайте\s+репост)\b"
+    r"[\s\S]{0,120}\b(?:сертификат\w*|приз\w*|подар\w*|билет\w*|абонемент\w*|"
+    r"приглашен\w*|подписк\w*|мерч\w*|ozon)\b",
+    re.IGNORECASE,
+)
+COMPLETED_CONTEST = re.compile(
+    r"\b(?:итог\w*|результат\w*|завершил\w*|завершен\w*|вручил\w*|наградил\w*)\b"
+    r".{0,120}\b(?:конкурс\w*|розыгрыш\w*|победител\w*|призер\w*|подарк\w*)\b|"
+    r"\b(?:конкурс\w*|розыгрыш\w*)\b.{0,100}\b(?:завершен\w*|завершил\w*|итог\w*|результат\w*)\b",
+    re.IGNORECASE,
+)
+ACTIVE_GIVEAWAY = re.compile(
+    r"\b(?:разыгрыва(?:ем|ет|ют|ется|ются|ть)|разыграем|дарим|подарим|раздаем|раздадим|"
+    r"участвуйте|участвуй\w*|сделайте\s+репост|условия\s+участия)\b|"
+    r"\b(?:нов\w*|очередн\w*|старт\w*|начал\w*|проводим)\s+(?:в\s+)?розыгрыш\w*\b|"
+    r"\bрозыгрыш\w*\s+(?:старт\w*|начал\w*|подар\w*)\b",
     re.IGNORECASE,
 )
 PROVIDER = re.compile(
@@ -109,6 +132,12 @@ CORPORATE_SUPPORT = re.compile(
     re.I,
 )
 BRANDED_MEDIA = re.compile(r"\b(?:видеопроект\w*|спецпроект\w*|брендированн\w+\s+проект\w*|имиджев\w+\s+проект\w*)\b", re.I)
+MEDIA_CROSS_PROMO = re.compile(
+    r"\b(?:наши\s+)?коллег\w*\s+(?:с|из)\s+[^.!?]{0,80}\b"
+    r"(?:запуска\w*|запуст\w*|анонсир\w*|представля\w*|приглаша\w*|премьера|старту\w*)\b"
+    r"[^.!?]{0,120}\b(?:спецвыпуск\w*|спецпроект\w*|проект\w*|программ\w*|передач\w*)\b",
+    re.I,
+)
 POSITIVE_PR = re.compile(r"\b(?:меня\w*|преображ\w*|обновлени\w*|развити\w*|возможност\w*\s+для\s+развити\w*|культурн\w+\s+облик\w*)\b", re.I)
 GOVERNMENT = re.compile(r"\b(?:губернатор\w*|мэр\w*|правительств\w*|администраци\w*)\b", re.I)
 OFFICIAL_PRAISE = re.compile(r"\b(?:отметил\w*|подчеркнул\w*|высоко оценил\w*|похвалил\w*)\b", re.I)
@@ -270,7 +299,9 @@ def _assessment(text: str) -> dict[str, Any]:
     deadline = bool(DEADLINE.search(text))
     commercial_copy = bool(COMMERCIAL_COPY.search(text))
     reporting_context = bool(REPORTING_CONTEXT.search(text))
-    giveaway = bool(GIVEAWAY.search(text))
+    giveaway = bool(GIVEAWAY.search(text)) and (
+        not COMPLETED_CONTEST.search(text) or bool(ACTIVE_GIVEAWAY.search(text))
+    )
     social_invite = bool(GROUP_INVITE.search(text) and CONTACT_SOCIAL_PROOF.search(text))
     program_promo = bool(
         re.search(r"\(\s*0\s*\+\s*\)", text)
@@ -287,6 +318,7 @@ def _assessment(text: str) -> dict[str, Any]:
         and OFFICIAL_PRAISE.search(text) and GOVERNMENT_SUPPORT.search(text)
     )
     telco_pitch = bool(TELCO_PITCH.search(text))
+    media_cross_promo = bool(MEDIA_CROSS_PROMO.search(text))
 
     for matched, points, reason in (
         (explicit, 1.0, "есть прямая маркировка рекламы или спонсорства"),
@@ -323,9 +355,12 @@ def _assessment(text: str) -> dict[str, Any]:
     if telco_pitch:
         score = max(score, 0.86)
         reasons.append("предложение оператора связи с обещанием сохранить условия/номер")
+    if media_cross_promo:
+        score = max(score, 0.96)
+        reasons.append("перекрёстное продвижение медиапроекта или спецвыпуска")
     score = min(1.0, score)
     model_probability = _model_probability(text)
-    strong_signal_count = sum((explicit, offer, cta, provider, contact, commercial_copy, social_invite, program_promo, corporate_advertorial, official_business_promo, telco_pitch))
+    strong_signal_count = sum((explicit, offer, cta, provider, contact, commercial_copy, social_invite, program_promo, corporate_advertorial, official_business_promo, telco_pitch, media_cross_promo))
     model_confirms = bool(
         model_probability is not None
         and model_probability >= MODEL_THRESHOLD

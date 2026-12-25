@@ -8,12 +8,12 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / "runtime"
@@ -21,23 +21,31 @@ SECRETS = ROOT / ".secrets"
 TOKEN_FILE = SECRETS / "telegram_bot_token.txt"
 CHAT_ID_FILE = SECRETS / "telegram_chat_id.txt"
 STATE_FILE = RUNTIME / "editorial_telegram_state.json"
+OFFSET_FILE = RUNTIME / "editorial_telegram_offset.txt"
 QUEUE_FILE = RUNTIME / "predictor_queue.json"
 DUPLICATE_AUDIT_FILE = RUNTIME / "duplicate_skips.jsonl"
 QUALITY_AUDIT_FILE = RUNTIME / "editorial_quality_audit.jsonl"
-POLL_TIMEOUT = 15
 MAX_INITIAL_TOPICS = 3
 OMSK_TZ = timezone(timedelta(hours=6), name="Asia/Omsk")
 GITHUB_REPO = "fisenkobusiness-sketch/omsk-news-live"
 GITHUB_BRANCH = "main"
 PUBLISHED_PATH = "PUBLISHED_TOPICS.json"
-TELEGRAM_API = "https://api.telegram.org"
+_BOT_STATE_LOCK = threading.RLock()
+_MAINTENANCE_LOCK = threading.Lock()
 
 sys.path.insert(0, str(ROOT / "src"))
 from live_monitor import get_github_token, github_request  # noqa: E402
 from editorial_rules import is_excluded_topic, is_promotional, sports_match_relation  # noqa: E402
 from analysis import similar as content_similar  # noqa: E402
 from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
-from editorial_quality import calculate_editorial_quality  # noqa: E402
+from editorial_quality import calculate_editorial_quality
+from editorial_audience import classify_editorial_audience, local_life_evidence  # noqa: E402
+from medical_editorial_policy import medical_editorial_decision  # noqa: E402
+from media_review import fast_traffic_media_review, has_event_detail  # noqa: E402
+from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
+from telegram_bot_api import (  # noqa: E402
+    POLL_TIMEOUT, answer_callback_query, send_message, telegram_call, truncate_telegram_text,
+)
 
 
 def read_secret(filename: str, env_name: str) -> str:
@@ -58,56 +66,32 @@ def load_json(path: Path, default: Any) -> Any:
 
 
 def save_state(state: dict[str, Any]) -> None:
+    with _BOT_STATE_LOCK:
+        RUNTIME.mkdir(parents=True, exist_ok=True)
+        temp = STATE_FILE.with_suffix(".tmp")
+        temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(STATE_FILE)
+
+
+def load_update_offset(default: Any = None) -> int | None:
+    offsets = []
+    try:
+        if default is not None:
+            offsets.append(int(default))
+    except (TypeError, ValueError):
+        pass
+    try:
+        offsets.append(int(OFFSET_FILE.read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError):
+        pass
+    return max(offsets) if offsets else None
+
+
+def save_update_offset(offset: int) -> None:
     RUNTIME.mkdir(parents=True, exist_ok=True)
-    temp = STATE_FILE.with_suffix(".tmp")
-    temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    temp.replace(STATE_FILE)
-
-
-def telegram_call(method: str, token: str, *, params=None, data=None) -> dict[str, Any]:
-    url = f"{TELEGRAM_API}/bot{token}/{method}"
-    try:
-        response = requests.get(url, params=params, timeout=POLL_TIMEOUT + 10) if params is not None else requests.post(
-            url, data=data, timeout=25
-        )
-    except requests.exceptions.RequestException as exc:
-        safe_error = str(exc).replace(token, "[token скрыт]")
-        raise RuntimeError(f"Telegram API {method}: {safe_error}") from exc
-
-    try:
-        result = response.json()
-    except ValueError:
-        result = {}
-    if not response.ok or not result.get("ok"):
-        description = result.get("description") or response.reason
-        raise RuntimeError(
-            f"Telegram API {method}: HTTP {response.status_code}: {description}"
-        )
-    return result
-
-
-def telegram_text_units(value: str) -> int:
-    return len(value.encode("utf-16-le")) // 2
-
-
-def truncate_telegram_text(value: str, max_units: int) -> str:
-    chunks = []
-    used = 0
-    for char in value:
-        units = 2 if ord(char) > 0xFFFF else 1
-        if used + units > max_units:
-            break
-        chunks.append(char)
-        used += units
-    return "".join(chunks)
-
-
-def send_message(token: str, chat_id: str, message: str) -> dict[str, Any]:
-    return telegram_call(
-        "sendMessage",
-        token,
-        data={"chat_id": chat_id, "text": message, "disable_web_page_preview": True},
-    )["result"]
+    temp = OFFSET_FILE.with_suffix(".tmp")
+    temp.write_text(str(int(offset)), encoding="utf-8")
+    temp.replace(OFFSET_FILE)
 
 
 def current_date() -> str:
@@ -166,16 +150,18 @@ def audience_model_scores(topic: dict[str, Any]) -> dict[str, float]:
 
 
 def audience_label(topic: dict[str, Any]) -> str:
-    labels = {"golos": "Голос Омска", "zhest": "Жесть Омска"}
-    scores = audience_model_scores(topic)
-    if not scores:
-        return "Аудиторию выбери по ситуации"
-    if len(scores) == 1:
-        return labels[next(iter(scores))]
-    names = list(scores)
-    if abs(scores[names[0]] - scores[names[1]]) < 0.05:
-        return "Подходит обоим пабликам"
-    return labels[max(scores, key=scores.get)]
+    labels = {
+        "golos": "Голос Омска",
+        "zhest": "Жесть Омска",
+        "both": "Подходит обоим пабликам",
+    }
+    prediction = topic.get("prediction") or {}
+    profile = prediction.get("editorial_audience")
+    if not isinstance(profile, dict):
+        profile = classify_editorial_audience(
+            topic, prediction.get("audience_model_predictions") or {}
+        )
+    return labels.get(profile.get("audience"), "Аудиторию выбери по ситуации")
 
 
 def topic_keys(topic: dict[str, Any]) -> tuple[str, set[str]]:
@@ -262,16 +248,91 @@ def is_actionable(topic: Any) -> bool:
         0 <= age_seconds <= 180 * 60
         and prediction.get("eligible") is True
         and (not below_editorial_threshold or strong_viral_signal)
+        and medical_editorial_decision(topic) != "review"
         and not is_excluded_topic(topic)
         and not is_promotional(topic)
         and bool(audience_model_scores(topic))
+        and audience_label(topic) in ("Голос Омска", "Жесть Омска", "Подходит обоим пабликам")
         and has_source_link(topic)
     )
 
 
 def audience_model_score(topic: dict[str, Any]) -> float | None:
     scores = audience_model_scores(topic)
+    label = audience_label(topic)
+    if label == "Голос Омска":
+        return scores.get("golos")
+    if label == "Жесть Омска":
+        return scores.get("zhest")
     return max(scores.values()) if scores else None
+
+
+def audience_views_rank_score(topic: dict[str, Any]) -> float | None:
+    """Return an activated views score for the audience selected by the engagement model."""
+    models = (topic.get("prediction") or {}).get("audience_model_predictions") or {}
+    label = audience_label(topic)
+    if label == "Голос Омска":
+        keys = ("golos",)
+    elif label == "Жесть Омска":
+        keys = ("zhest",)
+    else:
+        keys = ("golos", "zhest")
+
+    scores = []
+    for key in keys:
+        model = models.get(key)
+        if not isinstance(model, dict) or model.get("views_model_active") is not True:
+            continue
+        score = model.get("views_rank_score")
+        if isinstance(score, (int, float)):
+            scores.append(float(score))
+    return max(scores) if scores else None
+
+
+def secondary_metric_rank_score(topic: dict[str, Any]) -> float | None:
+    """Use only validated three-hour forecasts for the selected audience."""
+    models = (topic.get("prediction") or {}).get("audience_model_predictions") or {}
+    label = audience_label(topic)
+    keys = ("golos",) if label == "Голос Омска" else ("zhest",) if label == "Жесть Омска" else ("golos", "zhest")
+    weights = {"reposts": 0.45, "comments": 0.30, "reach_non_subscribers": 0.20, "likes": 0.05}
+    scores = []
+    for key in keys:
+        model = models.get(key) or {}
+        forecasts = (model.get("metric_forecasts") or {}).get("3h") or {}
+        weighted = []
+        for metric, weight in weights.items():
+            value = forecasts.get(metric) or {}
+            score = value.get("rank_score")
+            if value.get("active") is True and isinstance(score, (int, float)):
+                weighted.append((weight, float(score)))
+        if weighted:
+            scores.append(sum(w*s for w,s in weighted) / sum(w for w,_ in weighted))
+    return max(scores) if scores else None
+
+
+def candidate_rank_score(topic: dict[str, Any]) -> float:
+    """Blend validated forecasts and editorial fit, with existing fallback scores."""
+    editorial_score = editorial_quality(topic)["score"]
+    views_score = audience_views_rank_score(topic)
+    base = editorial_score if views_score is None else 0.8 * editorial_score + 0.2 * views_score
+    prediction = topic.get("prediction") or {}
+    profile = prediction.get("editorial_audience")
+    if not isinstance(profile, dict):
+        profile = classify_editorial_audience(
+            topic, prediction.get("audience_model_predictions") or {}
+        )
+    audience = profile.get("audience")
+    fit_scores = profile.get("fit_scores") or {}
+    if audience in ("golos", "zhest"):
+        fit = fit_scores.get(audience)
+    elif audience == "both":
+        fit = min((fit_scores.get(key, 0) for key in ("golos", "zhest")), default=0)
+    else:
+        fit = None
+    if isinstance(fit, (int, float)):
+        base = 0.9 * base + 0.1 * fit
+    secondary = secondary_metric_rank_score(topic)
+    return base if secondary is None else 0.85 * base + 0.15 * secondary
 
 
 def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
@@ -290,13 +351,32 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
         and impact >= 45.0
         and editorial >= 60.0
     )
+    local_life_override = (
+        isinstance(signals.get("local_relevance"), (int, float))
+        and signals["local_relevance"] >= 50
+        and audience_label(topic) in ("Голос Омска", "Подходит обоим пабликам")
+        and local_life_evidence(topic)
+        and medical_editorial_decision(topic) != "review"
+        and not is_promotional(topic)
+        and not is_excluded_topic(topic)
+    )
+    fast_media = (fast_traffic_media_review(topic) and not is_promotional(topic)
+                  and not is_excluded_topic(topic) and medical_editorial_decision(topic) != "review")
+    assessment["fast_media_override"] = fast_media
+    assessment["local_life_override"] = local_life_override
     assessment["recent_source_count"] = recent
     assessment["early_signal_override"] = early_signal_override
     assessment["eligible"] = (
         assessment["score"] >= MIN_EDITORIAL_QUALITY_SCORE
         or early_signal_override
+        or local_life_override
+        or fast_media
     )
-    if early_signal_override:
+    if fast_media:
+        assessment["reason"] = "срочно проверить фото или видео дорожной обстановки"
+    elif local_life_override:
+        assessment["reason"] = "интересная местная история с конкретной необычной деталью"
+    elif early_signal_override:
         assessment["reason"] = "сильный сюжет быстро появился в нескольких источниках"
     elif assessment["eligible"]:
         assessment["reason"] = "достаточный прогноз аудитории и значимость события"
@@ -347,6 +427,8 @@ def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -
         "quality_score": assessment["score"],
         "components": assessment["components"],
         "early_signal_override": assessment["early_signal_override"],
+        "local_life_override": assessment.get("local_life_override", False),
+        "fast_media_override": assessment.get("fast_media_override", False),
         "recent_source_count": assessment["recent_source_count"],
         "priority_score": prediction.get("priority_score"),
         "event_class": prediction.get("event_class"),
@@ -370,7 +452,8 @@ def get_ranked_topics(queue: dict[str, Any]) -> list[dict[str, Any]]:
             topics.append(topic)
     topics.sort(
         key=lambda item: (
-            editorial_quality(item)["score"],
+            fast_traffic_media_review(item),
+            candidate_rank_score(item),
             audience_model_score(item) or 0.0,
             float(((item.get("prediction") or {}).get("signals") or {}).get("event_impact") or 0),
             float((item.get("prediction") or {}).get("priority_score") or 0),
@@ -441,11 +524,18 @@ def is_duplicate_story(
     if not left_text or not right_text:
         return ""
 
+    left_url, right_url = left.get("source_url"), right.get("source_url")
+    if left_url and left_url == right_url:
+        return "Совпала ссылка на исходную публикацию."
+
     sports_relation = sports_match_relation(left.get("title"), right.get("title"))
     if sports_relation is False:
         return ""
     if sports_relation is True:
         return "Совпали команды и счёт матча."
+
+    if not has_event_detail(left_text) or not has_event_detail(right_text):
+        return ""
 
     # Allow a materially new stage of the same story through. For example,
     # an initial incident report and a later court sentence are separate news.
@@ -544,6 +634,8 @@ def build_message(topic: dict[str, Any], rank: int) -> tuple[str, dict[str, Any]
     display_title = f"{audience_tag} {title}".strip()
 
     message = f"{display_title}\n\nИсточник: {source_url}" if display_title else f"Источник: {source_url}"
+    if fast_traffic_media_review(topic):
+        message = "⚡ Срочно проверить фото/видео\n" + message
 
     keys, members = topic_keys(topic)
     metadata = {
@@ -673,7 +765,7 @@ def find_duplicate_in_registry(
     return None
 
 
-def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
+def _deliver_candidates_unlocked(token: str, chat_id: str, state: dict[str, Any]) -> None:
     queue = load_json(QUEUE_FILE, {})
     if not isinstance(queue, dict) or str(queue.get("generated_at") or "")[:10] != current_date():
         return
@@ -742,6 +834,13 @@ def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
             return
         sent_topics = set(state["sent_topic_keys"])
         sent_members = set(state["sent_member_keys"])
+
+
+
+def deliver_candidates(token: str, chat_id: str, state: dict[str, Any]) -> None:
+    with _BOT_STATE_LOCK:
+        _deliver_candidates_unlocked(token, chat_id, state)
+
 
 
 def normalize_title(value: str) -> str:
@@ -851,7 +950,30 @@ def append_rejected_topic(metadata: dict[str, Any], *, is_ad: bool = False) -> b
     )
 
 
-def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[str, Any]) -> bool:
+def _handle_update_unlocked(
+    update: dict[str, Any],
+    token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    community_inbox_chat_id: str | None = None,
+) -> bool:
+    community_inbox_chat_id = str(community_inbox_chat_id or chat_id)
+    callback = update.get("callback_query") or {}
+    if callback:
+        callback_message = callback.get("message") or {}
+        callback_chat = callback_message.get("chat") or {}
+        if str(callback_chat.get("id") or "") not in {str(chat_id), community_inbox_chat_id}:
+            return True
+        try:
+            if str(callback.get("data") or "").startswith(("pa:", "mc:")):
+                answer_callback_query(token, callback.get("id"), "Проверки перенесены в отдельного бота.")
+                return True
+            if handle_inbox_callback(update, token):
+                return True
+        except Exception as exc:
+            print(f"[Telegram bot] Не удалось обработать кнопку: {exc}", flush=True)
+            return False
+        return True
     message = update.get("message") or {}
     chat = message.get("chat") or {}
     incoming_chat_id = str(chat.get("id") or "")
@@ -859,15 +981,27 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
     command = text.split(maxsplit=1)[0].split("@", 1)[0] if text else ""
     if command == "/start":
         if incoming_chat_id == chat_id:
-            reply = "✅ Бот подключён к этому чату. Новые подходящие темы будут приходить сюда."
+            reply = "✅ Бот подключён к этому чату. Новые редакционные темы будут приходить сюда."
+        elif incoming_chat_id == community_inbox_chat_id:
+            reply = "✅ Бот подключён к редакторской группе. Входящие из ВК и ОК будут приходить сюда."
+        elif str(chat.get("type") or "") in {"group", "supergroup"}:
+            reply = (
+                "✅ Бот получил команду. Числовой ID этой группы:\n"
+                f"{incoming_chat_id}\n\n"
+                "Для входящих из ВК и ОК сохраните этот ID в "
+                ".secrets/community_inbox_chat_id.txt."
+            )
         else:
             reply = (
                 "✅ Бот получил команду. Числовой ID этого чата:\n"
                 f"{incoming_chat_id}\n\n"
-                "Скопируй это число в файл .secrets/telegram_chat_id.txt "
-                "в папке проекта и перезапусти комбайн."
+                "Для редакционных тем сохраните его в .secrets/telegram_chat_id.txt."
             )
         send_message(token, incoming_chat_id, reply)
+        return True
+    if command in {"/clean", "/gift", "/ad"} or command.startswith(("/gift_", "/ad_")):
+        if incoming_chat_id in {chat_id, community_inbox_chat_id}:
+            send_message(token, incoming_chat_id, "Команды чистки и проверки рекламы перенесены в отдельного бота.")
         return True
     if incoming_chat_id != chat_id:
         return True
@@ -935,22 +1069,100 @@ def handle_update(update: dict[str, Any], token: str, chat_id: str, state: dict[
     return True
 
 
-def poll_updates(token: str, chat_id: str, state: dict[str, Any]) -> None:
-    params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message"])}
+
+def handle_update(
+    update: dict[str, Any],
+    token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    community_inbox_chat_id: str | None = None,
+) -> bool:
+    if update.get("callback_query"):
+        return _handle_update_unlocked(
+            update, token, chat_id, state, community_inbox_chat_id
+        )
+    with _BOT_STATE_LOCK:
+        return _handle_update_unlocked(
+            update, token, chat_id, state, community_inbox_chat_id
+        )
+
+
+
+def poll_updates(
+    token: str,
+    chat_id: str,
+    state: dict[str, Any],
+    community_inbox_chat_id: str | None = None,
+) -> None:
+    params = {"timeout": POLL_TIMEOUT, "allowed_updates": json.dumps(["message", "callback_query"])}
     if state.get("offset") is not None:
         params["offset"] = int(state["offset"])
     result = telegram_call("getUpdates", token, params=params)
     updates = result.get("result", [])
-    for update in updates:
-        if not handle_update(update, token, chat_id, state):
+    # Dispatch button callbacks ahead of ordinary messages; message handling
+    # can wait on editor state writes but callback queries expire quickly.
+    ordered = [u for u in updates if u.get("callback_query")]
+    ordered.extend(u for u in updates if not u.get("callback_query"))
+    max_handled_id: int | None = None
+    failed_id: int | None = None
+    for update in ordered:
+        if not handle_update(update, token, chat_id, state, community_inbox_chat_id):
+            failed_id = int(update.get("update_id") or 0)
             break
-        state["offset"] = int(update["update_id"]) + 1
-        save_state(state)
+        update_id = int(update.get("update_id") or 0)
+        max_handled_id = update_id if max_handled_id is None else max(max_handled_id, update_id)
+    if failed_id is not None:
+        # Keep the failed update available for a retry, even if a newer
+        # callback from this batch was handled first.
+        offset = max(int(state.get("offset") or 0), failed_id)
+    elif max_handled_id is not None:
+        offset = max(int(state.get("offset") or 0), max_handled_id + 1)
+    else:
+        return
+    state["offset"] = offset
+    # Store polling progress separately so callbacks never wait for the
+    # delivery worker's shared editorial-state file lock.
+    save_update_offset(offset)
+
+
+
+def start_maintenance_cycle(
+    token: str,
+    chat_id: str,
+    community_inbox_chat_id: str,
+    state: dict[str, Any],
+) -> bool:
+    if not _MAINTENANCE_LOCK.acquire(blocking=False):
+        return False
+
+    def worker() -> None:
+        try:
+            poll_inbox(token, community_inbox_chat_id)
+            deliver_candidates(token, chat_id, state)
+        except Exception as exc:
+            print(f"[Telegram bot] Ошибка фонового цикла: {exc}", flush=True)
+        finally:
+            _MAINTENANCE_LOCK.release()
+
+    try:
+        threading.Thread(
+            target=worker,
+            name="telegram-maintenance",
+            daemon=True,
+        ).start()
+    except Exception as exc:
+        _MAINTENANCE_LOCK.release()
+        print(f"[Telegram bot] Не удалось запустить фоновый цикл: {exc}", flush=True)
+        return False
+    return True
 
 
 def main() -> int:
     token = read_secret("telegram_bot_token.txt", "TELEGRAM_BOT_TOKEN")
     chat_id = read_secret("telegram_chat_id.txt", "TELEGRAM_CHAT_ID")
+    community_inbox_chat_id = (
+        read_secret("community_inbox_chat_id.txt", "COMMUNITY_INBOX_CHAT_ID") or chat_id
+    )
     if not token or not chat_id:
         print(
             "Telegram-бот не запущен: настройте telegram_bot_token.txt и telegram_chat_id.txt.",
@@ -959,14 +1171,17 @@ def main() -> int:
         return 1
     RUNTIME.mkdir(parents=True, exist_ok=True)
     state = migrate_state(load_json(STATE_FILE, initial_state()))
+    state["offset"] = load_update_offset(state.get("offset"))
     save_state(state)
     print("Telegram-бот редакционных тем запущен.", flush=True)
+    if community_inbox_chat_id != chat_id:
+        print("[Telegram bot] Входящие ВК/ОК направляются в редакторскую группу.", flush=True)
     print("Проверка повторов работает локально, без внешнего API.", flush=True)
+    start_maintenance_cycle(token, chat_id, community_inbox_chat_id, state)
     while True:
         try:
-            state = migrate_state(load_json(STATE_FILE, state))
-            deliver_candidates(token, chat_id, state)
-            poll_updates(token, chat_id, state)
+            poll_updates(token, chat_id, state, community_inbox_chat_id)
+            start_maintenance_cycle(token, chat_id, community_inbox_chat_id, state)
         except KeyboardInterrupt:
             print("Telegram-бот остановлен.", flush=True)
             return 0
@@ -977,3 +1192,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

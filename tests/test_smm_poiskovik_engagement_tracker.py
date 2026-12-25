@@ -53,6 +53,13 @@ class VkCallTests(unittest.TestCase):
         self.assertEqual(counters[123]["views"], 9)
         self.assertEqual(counters[123]["likes"], 2)
 
+    @patch.object(tracker, "vk_call")
+    def test_missing_reactions_are_unknown(self, mock_vk_call):
+        mock_vk_call.return_value = [{"id": 123, "views": {"count": 9}}]
+        counters = tracker.fetch_post_counters("token", "golos", [123])
+        self.assertEqual(counters[123]["views"], 9)
+        self.assertIsNone(counters[123]["comments"])
+
 
 class TrackerTests(unittest.TestCase):
     def setUp(self):
@@ -68,10 +75,10 @@ class TrackerTests(unittest.TestCase):
             db.execute(
                 """INSERT INTO observations (
                     observation_id, audience, audience_name, member_posts_json,
-                    member_ids_json, predicted_at, score, prediction, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    member_ids_json, predicted_at, published_at, score, prediction, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (f"{audience}-{predicted_at}", audience, AUDIENCES[audience]["name"],
-                 "[]", "[123]", predicted_at, 42.0, "НАБЛЮДАТЬ", predicted_at),
+                 "[]", "[123]", predicted_at, predicted_at, 42.0, "НАБЛЮДАТЬ", predicted_at),
             )
             db.commit()
 
@@ -119,6 +126,63 @@ class TrackerTests(unittest.TestCase):
             row = db.execute("SELECT completed_1h, views_at_1h FROM observations").fetchone()
         self.assertEqual(row, (0, None))
 
+    def test_checkpoint_uses_publication_not_detection(self):
+        published_at = 10_000
+        self.add_observation("golos", published_at)
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE observations SET predicted_at=?", (published_at + 7200,))
+            db.commit()
+        counters = {123: {"views": 100, "likes": 1, "comments": 0, "reposts": 0}}
+        with patch.object(tracker, "fetch_post_counters", return_value=counters), patch.object(tracker, "log"):
+            process_due_observations("token", self.db, now=published_at + 10800)
+        with closing(sqlite3.connect(self.db)) as db:
+            row = db.execute("SELECT completed_1h, missed_1h, completed_3h FROM observations").fetchone()
+        self.assertEqual(row, (0, 1, 1))
+
+    def test_unscored_posts_are_still_measured(self):
+        posts = [{"id": 1, "timestamp": 1000}, {"id": 2, "timestamp": 2000}]
+        topics = [{"members": [posts[0]], "prediction": {"priority_score": 50}}]
+        result = tracker.include_unscored_posts(posts, topics)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[1]["members"][0]["id"], 2)
+        self.assertEqual(result[1]["prediction"]["prediction"], "unscored")
+
+    def test_twenty_four_hour_checkpoint_and_optional_reach(self):
+        self.add_observation("golos", 10_000)
+        counters = {123: {"views": 200, "likes": 4, "comments": 1, "reposts": 2}}
+        reach = {"reach_total": 150, "reach_subscribers": 100, "reach_non_subscribers": 50}
+        with patch.object(tracker, "fetch_post_counters", return_value=counters), \
+             patch.object(tracker, "fetch_post_reach", return_value=reach), patch.object(tracker, "log"):
+            process_due_observations("token", self.db, now=10_000 + 86400, stats_token="stats")
+        with closing(sqlite3.connect(self.db)) as db:
+            row = db.execute("SELECT completed_24h, views_at_24h, reach_non_subscribers_at_24h FROM observations").fetchone()
+        self.assertEqual(row, (1, 200, 50))
+
+    def test_unavailable_stats_does_not_block_public_counters(self):
+        self.add_observation("golos", 10_000)
+        counters = {123: {"views": 100, "likes": 1, "comments": 0, "reposts": 0}}
+        with patch.object(tracker, "fetch_post_counters", return_value=counters), \
+             patch.object(tracker, "fetch_post_reach", side_effect=RuntimeError("denied")), patch.object(tracker, "log"):
+            process_due_observations("token", self.db, now=10_000 + 10800, stats_token="stats")
+        with closing(sqlite3.connect(self.db)) as db:
+            row = db.execute("SELECT completed_3h, reach_non_subscribers_at_3h FROM observations").fetchone()
+        self.assertEqual(row, (1, None))
+
+    def test_reach_parser_preserves_missing_values(self):
+        self.assertEqual(tracker.parse_post_reach([{"post_id": 1, "reach_total": 90}], 1),
+                         {"reach_total": 90, "reach_subscribers": None, "reach_non_subscribers": None})
+        self.assertIsNone(tracker.parse_post_reach([{"post_id": 2}], 1))
+        self.assertIsNone(tracker.parse_post_reach([{"post_id": 1, "reach_total": 2, "reach_subscribers": 5}], 1)["reach_non_subscribers"])
+
+    def test_migration_backfills_only_single_post(self):
+        self.add_observation("golos", 10_000)
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE observations SET published_at=NULL, member_posts_json=?", ('[{"id":123,"timestamp":9000}]',))
+            db.commit()
+        init_db(self.db)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT published_at FROM observations").fetchone()[0], 9000)
+
     def test_target_audience_ids(self):
         self.assertEqual(AUDIENCES["golos"]["group_id"], 133335843)
         self.assertEqual(AUDIENCES["zhest"]["group_id"], 76091195)
@@ -126,3 +190,4 @@ class TrackerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -1,0 +1,78 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import member_cleanup as cleanup
+
+
+class DeepControlTests(unittest.TestCase):
+    def setUp(self):
+        target = patch.dict(cleanup.TELEGRAM_TARGETS, {"test": "Тест"})
+        target.start()
+        self.addCleanup(target.stop)
+        self.stats = {"status": "paused", "profiles": 120, "member_total": 500}
+
+    def test_controls_reflect_both_workflows(self):
+        cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "paused", "offset": 4, "total": 10, "sent": 2}
+        text, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
+        buttons = [button["callback_data"] for row in markup["inline_keyboard"] for button in row]
+        self.assertIn("Проверено записей: 4 из 10", text)
+        self.assertIn("Осталось: 6", text)
+        self.assertIn("mc:ds:test", buttons)
+        self.assertIn("mc:dv:test", buttons)
+        with patch.object(cleanup, "_DEEP_REVIEW_GROUP", "test"), \
+             patch.object(cleanup, "_DEEP_REVIEW_STOP") as stop:
+            stop.is_set.return_value = False
+            text, markup = cleanup._deep_control_payload("test", self.stats, "running", cursor)
+            buttons = [button["callback_data"] for row in markup["inline_keyboard"] for button in row]
+            self.assertIn("mc:dp:test", buttons)
+            self.assertIn("mc:dx:test", buttons)
+            self.assertNotIn("mc:dv:test", buttons)
+            self.assertIn("🟢 Выполняется", text)
+
+    def test_completed_review_can_run_again_when_collection_grows(self):
+        cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "completed", "source_profiles": 100, "offset": 5, "total": 5}
+        _, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
+        self.assertIn("mc:dv:test", str(markup))
+        _, markup = cleanup._deep_control_payload("test", {**self.stats, "profiles": 100}, None, cursor)
+        self.assertNotIn("mc:dv:test", str(markup))
+
+    def test_control_card_omits_error_details(self):
+        cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "error", "offset": 4, "total": 10,
+                  "error": "Telegram sendMessage (400): BUTTON_USER_INVALID"}
+        text, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
+        self.assertIn("Прервана", text)
+        self.assertIn("Проверено записей: 4 из 10", text)
+        self.assertNotIn("Причина остановки", text)
+        self.assertNotIn("BUTTON_USER_INVALID", text)
+        self.assertIn("mc:dv:test", str(markup))
+
+    def test_profile_buttons_for_username_and_id(self):
+        candidate = {"platform": "Telegram", "group_name": "Тест", "user_id": 123,
+                     "display_name": "Алина", "button_key": "abc"}
+        for url, expected in (("", "tg://user?id=123"), ("https://t.me/example", "https://t.me/example")):
+            with patch.object(cleanup, "_bot_message", return_value={"message_id": 1}) as send:
+                cleanup._candidate_message("token", "42", {**candidate, "profile_url": url})
+            _, _, text, markup = send.call_args.args
+            self.assertIn("ID: 123", text)
+            self.assertNotIn("Профиль:", text)
+            self.assertEqual(markup["inline_keyboard"][-1][0]["url"], expected)
+
+    def test_rotating_control_disables_previous_keyboard(self):
+        state = {"candidates": {}, "deep_control_cards": {"42:test": 10}}
+        with patch.object(cleanup, "_load_state", return_value=state), \
+             patch.object(cleanup, "_save_state"), \
+             patch.object(cleanup, "_moderation_totals", return_value={}), \
+             patch.object(cleanup, "_bot_message", return_value={"message_id": 20}), \
+             patch.object(cleanup, "_bot_call") as call:
+            result = cleanup._deep_status_message("token", "42", "test", stats=self.stats, final=True)
+        self.assertEqual(result, 20)
+        self.assertEqual(state["deep_control_cards"]["42:test"], 20)
+        self.assertEqual(call.call_args.args[1], "editMessageReplyMarkup")
+        self.assertEqual(call.call_args.args[2]["message_id"], 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
