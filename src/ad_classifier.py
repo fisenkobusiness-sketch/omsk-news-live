@@ -96,6 +96,10 @@ ACTIVE_GIVEAWAY = re.compile(
     r"\bрозыгрыш\w*\s+(?:старт\w*|начал\w*|подар\w*)\b",
     re.IGNORECASE,
 )
+GIVEAWAY_SUBSCRIBE = re.compile(r"\b(?:подпишись|подпишитесь|подписаться|подписывайтесь)\b", re.I)
+GIVEAWAY_ENTER = re.compile(r"\b(?:участвуй(?:те)?|участвовать|участник\w*|кнопк\w*\s+участвовать)\b", re.I)
+GIVEAWAY_DRAW = re.compile(r"\b(?:разыгрыва(?:ем|ет|ют)|разыгра(?:ем|ет|ют)|дарим|дарят|подарим)\b", re.I)
+GIVEAWAY_RESULTS = re.compile(r"\b(?:итог\w*|победител\w*|результат\w*)\b", re.I)
 PROVIDER = re.compile(
     r"\b(?:клиник\w*|медицинск\w+ центр\w*|стоматолог\w*|"
     r"салон\w*|магазин\w*|компани\w*|сервис\w*|оператор\w* связ\w*|"
@@ -299,8 +303,14 @@ def _assessment(text: str) -> dict[str, Any]:
     deadline = bool(DEADLINE.search(text))
     commercial_copy = bool(COMMERCIAL_COPY.search(text))
     reporting_context = bool(REPORTING_CONTEXT.search(text))
-    giveaway = bool(GIVEAWAY.search(text)) and (
-        not COMPLETED_CONTEST.search(text) or bool(ACTIVE_GIVEAWAY.search(text))
+    giveaway_mechanics = bool(
+        GIVEAWAY_ENTER.search(text) and (
+            GIVEAWAY_SUBSCRIBE.search(text) and (GIVEAWAY_DRAW.search(text) or GIVEAWAY_RESULTS.search(text))
+            or GIVEAWAY_DRAW.search(text) and GIVEAWAY_RESULTS.search(text)
+        )
+    )
+    giveaway = (bool(GIVEAWAY.search(text)) or giveaway_mechanics) and (
+        not COMPLETED_CONTEST.search(text) or bool(ACTIVE_GIVEAWAY.search(text)) or giveaway_mechanics
     )
     social_invite = bool(GROUP_INVITE.search(text) and CONTACT_SOCIAL_PROOF.search(text))
     program_promo = bool(
