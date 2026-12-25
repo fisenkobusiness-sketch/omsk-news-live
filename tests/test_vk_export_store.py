@@ -1,0 +1,39 @@
+import sqlite3
+import sys
+import tempfile
+import unittest
+from contextlib import closing
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from vk_export_store import import_csv, post_id, read_csv
+from vk_export_automation import vk_url
+
+
+class ExportStoreTests(unittest.TestCase):
+    def test_csv_and_group_link(self):
+        data = "ID публикации;Охват\n42;100\n".encode("cp1251")
+        self.assertEqual(read_csv(data)[0]["Охват"], "100")
+        self.assertEqual(post_id({"Ссылка": "https://vk.ru/wall-123_42"}, 123), 42)
+        self.assertIsNone(post_id({"Ссылка": "https://vk.ru/wall-456_42"}, 123))
+
+    def test_import_is_idempotent_and_preserves_raw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, db = Path(tmp) / "posts.csv", Path(tmp) / "stats.db"
+            path.write_text("ID публикации;Охват\n42;100\n", encoding="utf-8-sig")
+            self.assertEqual(import_csv(path, db, 123, "posts"), (True, 1))
+            self.assertEqual(import_csv(path, db, 123, "posts"), (False, 1))
+            with closing(sqlite3.connect(db)) as conn:
+                self.assertEqual(conn.execute("SELECT post_id FROM vk_export_rows").fetchall(), [(42,)])
+                self.assertIn("Охват", conn.execute("SELECT raw_json FROM vk_export_rows").fetchone()[0])
+
+    def test_rejects_non_csv_and_untrusted_urls(self):
+        with self.assertRaises(ValueError):
+            read_csv(b"<html>not a report</html>")
+        self.assertTrue(vk_url("https://vk.ru/club123"))
+        self.assertFalse(vk_url("https://vk.ru.example.org/"))
+        self.assertFalse(vk_url("https://vk.com@evil.example/"))
+
+
+if __name__ == "__main__":
+    unittest.main()
