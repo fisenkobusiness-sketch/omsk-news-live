@@ -41,6 +41,46 @@ def candidate(i, **kwargs):
 
 
 class ProfileEvidenceTests(unittest.TestCase):
+    def test_quick_checks_ordinary_names_and_linked_channel_text(self):
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        channel = SimpleNamespace(id=42, access_hash=123, title="СНИМИ ТРУСИКИ. СЕЙЧАС")
+        def request(req):
+            if req[0] == "full":
+                return full(channel_id=42, message_id=7, chats=[channel])
+            if req[0] == "channel":
+                return SimpleNamespace(messages=[SimpleNamespace(id=7, message="ПРЕВРАТИ ФОТО СВОЕЙ ПОДРУГИ")])
+            self.fail("Story lookup is unnecessary after a match")
+        client.side_effect = request
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            item = candidate(1, target_nickname=False, display_name="София")
+            result, stats = evidence.enrich_candidates(
+                [item], lambda: client, nullcontext, Path(temp) / "quick.db", quick=True)
+            self.assertEqual(stats["checked"], 1)
+            self.assertEqual(result[0]["reason_code"], "profile_evidence")
+            self.assertIn("связанного канала", result[0]["reason"])
+            result, stats = evidence.enrich_candidates(
+                [item], lambda: client, nullcontext, Path(temp) / "deep.db")
+            self.assertEqual(result, [])
+            self.assertEqual(stats["checked"], 0)
+
+    def test_quick_requires_textual_evidence_and_limits_requests(self):
+        result = full(channel_id=42, chats=[SimpleNamespace(id=42, title="Новости 18+")])
+        self.assertIsNone(evidence.quick_channel_signal(result, SimpleNamespace(message="Преврати фото")))
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        client.side_effect = lambda req: full(stories=SimpleNamespace(stories=[]))
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            _, stats = evidence.enrich_candidates(
+                [candidate(i, target_nickname=False) for i in range(1, 202)],
+                lambda: client, nullcontext, Path(temp) / "quick.db", quick=True)
+            self.assertEqual(stats["checked"], 200)
+            self.assertEqual(stats["deferred"], 1)
+
     def test_requires_photo_adult_invitation_and_link(self):
         for about in ("https://example.org", "Порно", "Просто 18+", "Смотри новости тут https://example.org"):
             self.assertIsNone(evidence.profile_signal(full(about), photo_visible=True))
