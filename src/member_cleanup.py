@@ -67,7 +67,7 @@ _BULK_DELETE_LOCK = threading.Lock()
 _REVIEW_PAGE_LOCK = threading.Lock()
 _DEEP_REVIEW_LOCK = threading.Lock()
 DEEP_REVIEW_BATCH = 20
-DEEP_REVIEW_VERSION = 3
+DEEP_REVIEW_VERSION = 4
 _DEEP_STOP = threading.Event()
 _DEEP_ACTIVE_GROUP: str | None = None
 _DEEP_PHASE: str | None = None
@@ -1320,7 +1320,7 @@ def _save_control_message_id(chat_id: str, group_key: str, message_id: int) -> N
 
 def _deep_control_payload(group_key: str, stats: dict[str, Any],
                           scan_phase: str | None, cursor: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    if cursor and cursor.get("version") != DEEP_REVIEW_VERSION:
+    if cursor and cursor.get("version") not in {3, DEEP_REVIEW_VERSION}:
         cursor = {}
     text, _ = _deep_status_payload(group_key, stats, scan_phase)
     text = text.replace(f"🔍 {TELEGRAM_TARGETS[group_key]} · ",
@@ -1334,7 +1334,10 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
         status = "stopping" if _DEEP_REVIEW_STOP.is_set() else "running"
     elif status == "running":
         status = "paused"
-    if status == "completed" and int(stats.get("profiles") or 0) > int(cursor.get("source_profiles") or 0):
+    if status == "completed" and (
+        stats.get("review_remaining", 0) > 0 if "review_remaining" in stats else
+        int(stats.get("profiles") or 0) > int(cursor.get("source_profiles") or 0)
+    ):
         status = "new"
     labels = {"new": "🆕 Не запускалась", "running": "🟢 Выполняется",
               "stopping": "🟠 Останавливается", "paused": "⏸ На паузе",
@@ -1343,9 +1346,9 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     retry_until = int(cursor.get("retry_until") or 0)
     if retry_until > int(time.time()):
         text += f"\nTelegram попросил подождать ещё {retry_until - int(time.time())} сек."
-    if cursor:
-        offset = int(cursor.get("offset") or 0)
-        total = int(cursor.get("total") or 0)
+    if cursor or "review_total" in stats:
+        offset = int(stats.get("review_checked", cursor.get("offset") or 0))
+        total = int(stats.get("review_total", cursor.get("total") or 0))
         text += (f"\nПроверено записей: {offset:,} из {total:,}.".replace(",", " ")
                  + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
                  + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
@@ -1365,7 +1368,7 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     elif status != "stopping" and stats.get("profiles") and status != "completed":
         rows.append([{"text": "▶️ Проверить кандидатов", "callback_data": f"mc:dv:{group_key}"}])
     if not scan_phase and status not in {"running", "stopping"} and stats["status"] != "new":
-        rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:dr:{group_key}"}])
+        rows.append([{"text": "🔄 Сбросить накопленный поиск", "callback_data": f"mc:dr:{group_key}"}])
     return text, {"inline_keyboard": rows}
 
 
@@ -1385,6 +1388,14 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
         with _STATE_LOCK:
             state = _load_state()
             cursor = dict((state.get("deep_review") or {}).get(group_key) or {})
+        from deep_member_scan import review_name_rows
+        live_ids = {user_id for user_id, name in review_name_rows(group_key) if _target_nickname(name)}
+        if cursor.get("version") == DEEP_REVIEW_VERSION:
+            checked = len(live_ids.intersection(cursor.get("reviewed_ids") or []))
+        else:
+            checked = min(len(live_ids), int(cursor.get("offset") or 0)) if cursor.get("version") == 3 else 0
+        stats = {**stats, "review_total": len(live_ids), "review_checked": checked,
+                 "review_remaining": len(live_ids) - checked}
         stats = {**stats, "moderation_totals": _moderation_totals(group_key)}
         text, markup = _deep_control_payload(group_key, stats, phase, cursor)
         old_id = _control_message_id(chat_id, group_key) or edit_message_id
@@ -1526,20 +1537,25 @@ def _enrich_profile_candidates(
         print(f"[Member cleanup] Проверка профилей недоступна: {type(exc).__name__}", flush=True)
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
 
-def _deep_review_cursor(group_key: str, signature: str) -> dict[str, Any]:
+def _deep_review_cursor(group_key: str, signature: str, names: list[dict[str, Any]]) -> dict[str, Any]:
     with _STATE_LOCK:
         state = _load_state()
         cursors = state.setdefault("deep_review", {})
         if not isinstance(cursors, dict):
             cursors = state["deep_review"] = {}
         cursor = cursors.get(group_key)
-        if (not isinstance(cursor, dict) or cursor.get("signature") != signature
-                or cursor.get("version") != DEEP_REVIEW_VERSION):
+        if (isinstance(cursor, dict) and cursor.get("version") == 3
+                and cursor.get("signature") == signature):
+            cursor["reviewed_ids"] = [int(item["user_id"]) for item in names[:int(cursor.get("offset") or 0)]]
+            cursor["version"] = DEEP_REVIEW_VERSION
+            _save_state(state)
+        if not isinstance(cursor, dict) or cursor.get("version") != DEEP_REVIEW_VERSION:
             cursor = cursors[group_key] = {
                 "signature": signature, "version": DEEP_REVIEW_VERSION,
-                "offset": 0, "deleted_offered": False,
+                "offset": 0, "reviewed_ids": [], "deleted_offered": False,
             }
             _save_state(state)
+        cursor["signature"] = signature
         return dict(cursor)
 
 
@@ -1592,12 +1608,14 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             [(item["user_id"], item.get("reason_code"), item.get("display_name")) for item in deleted + names],
             ensure_ascii=False, sort_keys=True,
         ).encode("utf-8")).hexdigest()
-        cursor = _deep_review_cursor(group_key, signature)
+        cursor = _deep_review_cursor(group_key, signature, names)
         if int(cursor.get("retry_until") or 0) > int(time.time()):
             _deep_status_message(token, chat_id, group_key)
             return
         cursor.pop("retry_until", None)
-        offset = min(max(0, int(cursor.get("offset") or 0)), len(names))
+        reviewed = {int(value) for value in cursor.get("reviewed_ids") or []}
+        pending_names = [item for item in names if int(item["user_id"]) not in reviewed]
+        offset = len(names) - len(pending_names)
         cursor.update(status="running", total=len(names), offset=offset)
         cursor.pop("error", None)
         cursor.setdefault("sent", 0)
@@ -1639,8 +1657,9 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             _save_deep_review_cursor(group_key, cursor)
 
         paused = False
-        while offset < len(names) and not _DEEP_REVIEW_STOP.is_set():
-            chunk = names[offset:offset + DEEP_REVIEW_BATCH]
+        position = 0
+        while position < len(pending_names) and not _DEEP_REVIEW_STOP.is_set():
+            chunk = pending_names[position:position + DEEP_REVIEW_BATCH]
             eligible = [item for item in chunk if still_pending(item, skip_notified=True)]
             enriched, stats = _enrich_profile_candidates(eligible, stop_event=_DEEP_REVIEW_STOP)
             matches = [item for item in enriched if item.get("reason_code") == "profile_evidence"]
@@ -1665,6 +1684,9 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
                 break
             cursor.pop("retry_until", None)
             cursor["limited"] = int(cursor.get("limited") or 0) + int(stats.get("limited") or 0)
+            reviewed.update(int(item["user_id"]) for item in chunk)
+            cursor["reviewed_ids"] = sorted(reviewed)
+            position += len(chunk)
             offset += len(chunk)
             cursor["offset"] = offset
             _save_deep_review_cursor(group_key, cursor)
@@ -2042,7 +2064,7 @@ def handle_member_cleanup_callback(
                     _bot_message(token, chat_id, f"Не удалось показать кандидатов: {reason}")
             threading.Thread(target=show_deep, name="member-cleanup-deep-review", daemon=True).start()
         elif action == "dr":
-            confirmation = _bot_message(token, chat_id, "Удалить локальный результат поиска и начать заново? Решения «Оставить» и история модерации сохранятся.",
+            confirmation = _bot_message(token, chat_id, "Сбросить найденные профили и результаты проверки этого сообщества? Следующий сбор проверит их заново. Решения «Оставить» и история блокировок сохранятся.",
                          {"inline_keyboard": [[{"text": "🔄 Подтвердить сброс", "callback_data": f"mc:dc:{group_key}"}]]})
             with _STATE_LOCK:
                 state = _load_state()
@@ -2064,7 +2086,7 @@ def handle_member_cleanup_callback(
                 return True
             try:
                 from deep_member_scan import reset_scan
-                reset_scan(group_key)
+                reset_scan(group_key, clear_evidence=True)
                 with _STATE_LOCK:
                     state = _load_state()
                     state.get("deep_review", {}).pop(group_key, None)
