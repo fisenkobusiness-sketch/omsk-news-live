@@ -47,6 +47,22 @@ class DeepControlTests(unittest.TestCase):
         self.assertIn("Проверено записей: 0 из 3", text)
         self.assertIn("Осталось: 3", text)
 
+    def test_quick_new_check_requires_confirmation_and_starts_fresh(self):
+        state = {}
+        def update(action, message_id):
+            return {"callback_query": {"id": "cb", "from": {"id": 7},
+                    "data": f"mc:{action}:test",
+                    "message": {"message_id": message_id, "chat": {"id": 42}}}}
+        with patch.object(cleanup, "_load_state", return_value=state), \
+             patch.object(cleanup, "_save_state"), patch.object(cleanup, "_answer_callback"), \
+             patch.object(cleanup, "_bot_message", return_value={"message_id": 11}), \
+             patch.object(cleanup, "_bot_call"), \
+             patch.object(cleanup, "start_member_cleanup_scan", return_value=True) as start:
+            cleanup.handle_member_cleanup_callback(update("qr", 10), "token", {"42"}, "7")
+            start.assert_not_called()
+            cleanup.handle_member_cleanup_callback(update("qc", 11), "token", {"42"}, "7")
+            start.assert_called_once_with("token", "42", "Telegram", "test", fresh=True)
+
     def test_completed_review_can_run_again_when_collection_grows(self):
         cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "completed", "source_profiles": 100, "offset": 5, "total": 5}
         _, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
