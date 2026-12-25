@@ -15,11 +15,21 @@ from vk_export_automation import (
     _calendar_set_date, _choose_option, _dashboard_page, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
     _wait_dashboard_export_icon, _export_with_retries, DownloadFailed,
     _wait_for_download, _save_export_batch, save_download,
-    collection_flows, ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
+    collection_flows, ensure_csv, export_icon, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_dashboard_export_uses_label_after_toolbar_changes(self):
+        page = MagicMock()
+        page.url = "https://vk.com/groups/dashboard/@omskgolos"
+        button = object()
+        with patch("vk_export_automation._wait_dashboard_export_icon", return_value=button) as labelled:
+            result = export_icon(page, {"selector": "#old", "signature": "old"}, 133335843)
+        self.assertIs(result, button)
+        labelled.assert_called_once_with(page, 133335843)
+        page.locator.assert_not_called()
+
     def test_batch_keeps_one_file_and_preserves_distinct_sections(self):
         first = "Дата;Охват\n25.12.2026;100\n".encode()
         second = "Дата;Возраст\n25.12.2026;25\n".encode()
