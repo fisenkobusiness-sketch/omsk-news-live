@@ -277,10 +277,59 @@ def _choose_option(page, form, desired: str, current_pattern, label: str) -> Non
 
 
 def ensure_csv(page, form) -> None:
-    if _visible(form.get_by_text("CSV (.csv)", exact=True)):
+    csv = re.compile(r"^\s*CSV(?:\s*\(\s*\.csv\s*\))?\s*$", re.I)
+    excel = re.compile(r"^\s*(?:Excel|XLSX?|JSON)(?:\s*\([^)]*\))?\s*$", re.I)
+    if _visible(form.get_by_text(csv)):
         return
-    print("[VK export] Переключаю формат на CSV (.csv).", flush=True)
-    _choose_option(page, form, "CSV (.csv)", re.compile(r"^(?:XLSX|XLS|Excel|JSON)(?:\s|\b)", re.I), "Формат")
+    print("[VK export] Переключаю формат на CSV.", flush=True)
+    stage = "поиск списка форматов"
+    try:
+        selects = form.locator("select")
+        for i in range(selects.count()):
+            select = selects.nth(i)
+            options = select.evaluate("el => Array.from(el.options, o => ({label: o.label, selected: o.selected}))")
+            option = next((o for o in options if csv.fullmatch(o["label"])), None)
+            if option:
+                select.select_option(label=option["label"], timeout=10000)
+                selected = select.evaluate("el => el.selectedOptions[0]?.label || ''")
+                if not csv.fullmatch(selected):
+                    raise ValueError("CSV не выбран")
+                print("[VK export] Формат CSV подтверждён.", flush=True)
+                return
+        current = visible_one(form.get_by_text(excel), "текущий формат")
+        stage = "открытие списка форматов"
+        current.click(timeout=10000)
+        stage = "поиск CSV в открытом списке"
+        deadline = time.monotonic() + 5
+        options = []
+        while time.monotonic() < deadline:
+            options = _visible(page.get_by_role("option", name=csv))
+            if not options:
+                options = _visible(page.get_by_text(csv))
+            if options:
+                break
+            page.wait_for_timeout(200)
+        if not options:
+            raise ValueError("Вариант CSV не появился")
+        stage = "нажатие на CSV"
+        option = options[-1]
+        parent = option.locator("xpath=ancestor-or-self::*[self::button or @role='option' or @role='menuitem' or @tabindex][1]")
+        (parent if parent.count() == 1 else option).click(timeout=10000)
+        stage = "подтверждение выбранного CSV"
+        form.get_by_text(csv).first.wait_for(state="visible", timeout=10000)
+        if not _visible(form.get_by_text(csv)):
+            raise ValueError("CSV не отображается в поле формата")
+    except Exception as exc:
+        visible_formats = []
+        for name in ("Excel (.xls)", "Excel (.xlsx)", "CSV (.csv)", "CSV", "JSON"):
+            try:
+                if _visible(page.get_by_text(name, exact=True)):
+                    visible_formats.append(name)
+            except Exception:
+                pass
+        detail = ", ".join(visible_formats) or "не распознаны"
+        raise ValueError(f"Формат CSV: сбой на этапе «{stage}». Видимые форматы: {detail}. "
+                         "Экспорт остановлен.") from exc
     print("[VK export] Формат CSV подтверждён.", flush=True)
 
 
