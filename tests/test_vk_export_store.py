@@ -64,6 +64,8 @@ class ExportStoreTests(unittest.TestCase):
                 return self.visible()
             def click(self, **_):
                 self.action()
+            def locator(self, _):
+                return Locator(lambda: False)
             @property
             def first(self):
                 return self
@@ -84,7 +86,8 @@ class ExportStoreTests(unittest.TestCase):
         form, page = MagicMock(), MagicMock()
         form.locator.return_value.count.return_value = 0
         def form_text(text, **_):
-            if text == "CSV (.csv)":
+            if (text == "CSV (.csv)" or
+                    (hasattr(text, "fullmatch") and text.fullmatch("CSV (.csv)"))):
                 return Locator(lambda: state["format"] == "csv")
             return Locator(lambda: state["format"] == "excel", open_menu)
         form.get_by_text.side_effect = form_text
