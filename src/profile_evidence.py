@@ -10,10 +10,12 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_FILE = ROOT / "runtime" / "profile_evidence_v6.sqlite3"
+QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v1.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
 SESSION_BATCH = 20
+QUICK_MAX_PROFILES = 200
 REQUEST_GAP = 1.2
 
 URL = re.compile(r"(?:https?://|tg://|www\.|(?:t|telegram)\.me/)[^\s]+", re.I)
@@ -22,6 +24,11 @@ INVITATION = re.compile(r"\b(?:тут|здесь|перейд\w*|найд[её]�
 LIMITED_ERRORS = {"UserPrivacyRestrictedError", "ChannelPrivateError", "ChannelInvalidError",
                   "MsgIdInvalidError", "PeerIdInvalidError", "UserIdInvalidError",
                   "UsernameNotOccupiedError", "StoriesNeverCreatedError"}
+SEXUAL_BAIT = re.compile(
+    r"\b(?:сними|снять|снима\w*|раздень|разден\w*)\s+(?:\w+\s+){0,2}"
+    r"(?:трусик\w*|бель[её]\w*|одежд\w*)\b", re.I,
+)
+PHOTO_BAIT = re.compile(r"\b(?:преврати|раздень|разден\w*)\s+(?:\w+\s+){0,2}фото\w*\b", re.I)
 
 
 def _links(obj: Any) -> list[str]:
@@ -61,6 +68,21 @@ def profile_signal(full_result: Any, stories: Any = None, weak_nickname: bool = 
     for story in getattr(story_list, "stories", None) or ():
         if _promotion(str(getattr(story, "caption", "") or ""), _links(story)):
             return "В активной сторис есть приглашение к взрослому контенту и ссылка. Проверьте вручную."
+    return None
+
+
+def quick_channel_signal(full_result: Any, message: Any) -> str | None:
+    """Use explicit textual evidence from the linked channel, never the avatar's appearance."""
+    full = getattr(full_result, "full_user", None)
+    channel_id = getattr(full, "personal_channel_id", None)
+    if not channel_id or message is None:
+        return None
+    channel = next((c for c in getattr(full_result, "chats", ()) or ()
+                    if getattr(c, "id", None) == channel_id), None)
+    title = str(getattr(channel, "title", "") or "")
+    caption = str(getattr(message, "message", "") or "")
+    if SEXUAL_BAIT.search(title) and (PHOTO_BAIT.search(caption) or _promotion(caption, _links(message))):
+        return "В названии связанного канала и его публикации есть признаки взрослой приманки. Проверьте вручную."
     return None
 
 
@@ -108,12 +130,13 @@ class _Interrupted(Exception):
 
 def enrich_candidates(
     candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
-    session_lock: Callable[[], Any], cache_path: Path = CACHE_FILE, *,
-    stop_event: Any = None,
+    session_lock: Callable[[], Any], cache_path: Path | None = None, *,
+    stop_event: Any = None, quick: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Inspect accessible sources in bounded sessions. Never ban or fetch external URLs."""
     from telethon import functions, types
 
+    cache_path = cache_path or (QUICK_CACHE_FILE if quick else CACHE_FILE)
     cache = _read_cache(cache_path, [int(item["user_id"]) for item in candidates])
     now = int(time.time())
     cache = {key: value for key, value in cache.items()
@@ -121,7 +144,7 @@ def enrich_candidates(
 
     def eligible(item: dict[str, Any]) -> bool:
         return (item.get("reason_code") in {"nickname_review", "profile_probe", "suspicious"}
-                and item.get("target_nickname")
+                and (quick or item.get("target_nickname"))
                 and item.get("photo_visible") is not False)
 
     targets = [item for item in candidates if eligible(item)]
@@ -174,10 +197,11 @@ def enrich_candidates(
         messages = getattr(result, "messages", ()) or ()
         return next((m for m in messages if getattr(m, "id", None) == message_id), None), not bool(messages)
 
-    for start in range(0, min(len(waiting), MAX_PROFILES_PER_RUN), SESSION_BATCH):
+    max_profiles = QUICK_MAX_PROFILES if quick else MAX_PROFILES_PER_RUN
+    for start in range(0, min(len(waiting), max_profiles), SESSION_BATCH):
         if halted or stopping():
             break
-        batch = waiting[start:min(start + SESSION_BATCH, MAX_PROFILES_PER_RUN)]
+        batch = waiting[start:min(start + SESSION_BATCH, max_profiles)]
         with session_lock():
             client = client_factory()
             try:
@@ -220,6 +244,8 @@ def enrich_candidates(
                                 if limited:
                                     status = "limited"
                                 signal = profile_signal(result, photo_visible=True, channel_message=message)
+                                if quick and not signal:
+                                    signal = quick_channel_signal(result, message)
                             if not signal:
                                 stories = getattr(result.full_user, "stories", None)
                                 if stories is None:
