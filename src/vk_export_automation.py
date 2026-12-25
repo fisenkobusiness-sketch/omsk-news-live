@@ -79,8 +79,10 @@ RECORDER = r"""() => {
     }
     return 'body > ' + parts.join(' > ');
   };
+  let clickNumber = 0;
   document.addEventListener('click', e => {
     if (!e.isTrusted || !['vk.com','vk.ru','www.vk.com','www.vk.ru'].includes(location.hostname)) return;
+    const thisClick = ++clickNumber;
     const target = e.target instanceof Element ? e.target : e.target.parentElement;
     if (!target || target.closest('input,textarea,select,[contenteditable=true]')) return;
     const el = target.closest('button,a,[role=button],[role=menuitem]') ||
@@ -107,7 +109,7 @@ RECORDER = r"""() => {
     const signature = fingerprint(el);
     const path = location.pathname;
     setTimeout(() => {
-      if (document.body.innerText.includes('Экспорт статистики') &&
+      if (thisClick === clickNumber && document.body.innerText.includes('Экспорт статистики') &&
           document.querySelectorAll(selector).length === 1) {
         window.__vkExportStep({action: 'open_export', selector, signature, path}).catch(() => {});
       }
@@ -157,6 +159,18 @@ def browser_context(playwright):
     )
 
 
+def setup_steps(steps: list[dict]) -> list[dict]:
+    # Keep one opener. Earlier clicks may have scheduled delayed icon callbacks.
+    openers = [i for i, step in enumerate(steps) if step.get("action") == "open_export"
+               or step.get("text", "").casefold() in {"экспорт статистики", "экспорт"}]
+    if not openers:
+        raise ValueError("Кнопка открытия экспорта не распознана. Откройте окно экспорта ещё раз.")
+    last = openers[-1]
+    navigation = [s for s in steps[:last] if s.get("action") != "open_export"
+                  and s.get("text", "").casefold() not in {"экспорт статистики", "экспорт"}]
+    return navigation + [steps[last], {"text": "Экспортировать"}]
+
+
 def record(group_id: int, kind: str, days: int = 30) -> None:
     from playwright.sync_api import sync_playwright
     steps = []
@@ -166,73 +180,38 @@ def record(group_id: int, kind: str, days: int = 30) -> None:
         try:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(f"https://vk.com/club{group_id}", wait_until="domcontentloaded")
-            print("Войдите в VK в открытом окне и вернитесь на страницу нужной группы.", flush=True)
-            input("Когда группа открыта, нажмите Enter здесь. Затем выставьте указанные даты и экспортируйте CSV: ")
+            print("Войдите в VK и откройте нужную группу.", flush=True)
+            input("Когда группа открыта, нажмите Enter здесь: ")
             if not vk_url(page.url):
                 raise ValueError("Открыта страница вне VK")
 
-            unsafe = []
-            downloads = []
-            recorded_form = []
-
             def receive(source, step):
-                if vk_url(source["page"].url):
-                    if isinstance(step, dict) and step.get("action") == "open_export":
-                        steps.append({key: step[key] for key in ("action", "selector", "signature", "path")})
-                        print("[VK export] Кнопка открытия экспорта записана.", flush=True)
-                        return
-                    if isinstance(step, dict) and isinstance(step.get("text"), str):
-                        if step["text"] == "Экспортировать":
-                            recorded_form.append(step.get("formText", ""))
-                        if not safe_step(step["text"]):
-                            if FORBIDDEN.search(step["text"]):
-                                unsafe.append(True)
-                            print("[VK export] Вспомогательное нажатие пропущено.", flush=True)
-                        else:
-                            steps.append({"text": step["text"], "tag": step.get("tag", "")})
-                            print(f"[VK export] Записано шагов: {len(steps)}.", flush=True)
+                if source["page"] != page or not vk_url(page.url) or not isinstance(step, dict):
+                    return
+                if step.get("action") == "open_export":
+                    steps.append({key: step[key] for key in ("action", "selector", "signature", "path")})
+                elif isinstance(step.get("text"), str) and safe_step(step["text"]):
+                    steps.append({"text": step["text"]})
 
-            def watch_downloads(tab):
-                tab.on("download", lambda download: downloads.append(download))
-
-            for tab in context.pages:
-                watch_downloads(tab)
-            context.on("page", watch_downloads)
             context.expose_binding("__vkExportStep", receive)
             context.add_init_script(f"({RECORDER})()")
-            for tab in context.pages:
-                if vk_url(tab.url):
-                    tab.evaluate(RECORDER)
-            print("[VK export] Запись идёт. Откройте статистику в этом Edge и следуйте датам выше.", flush=True)
-            deadline = time.monotonic() + 600
-            while not downloads and time.monotonic() < deadline:
-                active = next((tab for tab in context.pages if not tab.is_closed()), None)
-                if active is None:
-                    raise ValueError("Окно Edge закрыто")
-                active.wait_for_timeout(500)
-            if not downloads:
-                raise TimeoutError("Скачивание CSV не обнаружено")
-            active = next((tab for tab in context.pages if not tab.is_closed()), None)
-            if active:
-                active.wait_for_timeout(500)
-            download = downloads[0]
-            form_text = recorded_form[-1] if recorded_form else ""
-            expected = "Посты" if kind == "posts" else "Сообщество"
-            lines = {line.strip() for line in form_text.splitlines()}
-            if "CSV (.csv)" not in lines or expected not in lines:
-                RUNTIME.mkdir(parents=True, exist_ok=True)
-                path = RUNTIME / f"unverified_{time.time_ns()}.csv"
-                download.save_as(str(path))
-                print(f"[VK export] Выбор CSV или «{expected}» не подтверждён. "
-                      f"Файл сохранён без импорта: {path}", flush=True)
-                return
-            save_download(download, group_id, kind)
-            if not steps or unsafe:
-                print("[VK export] CSV импортирован, но сценарий не сохранён. "
-                      "Повторите запись только для действий со статистикой.", flush=True)
-                return
-            save_flow({"group_id": group_id, "kind": kind, "days": days, "steps": steps})
-            print("[VK export] Сценарий сохранён.", flush=True)
+            page.evaluate(RECORDER)
+            print("[VK export] Откройте статистику и нажмите стрелку экспорта. "
+                  "Как только появится окно «Экспорт статистики», запись завершится. "
+                  "Поля и кнопку экспорта нажимать не нужно.", flush=True)
+            deadline = time.monotonic() + 300
+            while time.monotonic() < deadline:
+                page.wait_for_timeout(500)
+                title = page.get_by_text("Экспорт статистики", exact=True)
+                if title.count() and title.first.is_visible():
+                    # Let the icon's delayed callback finish before saving.
+                    page.wait_for_timeout(800)
+                    flow_steps = setup_steps(steps)
+                    save_flow({"group_id": group_id, "kind": kind, "days": days, "steps": flow_steps})
+                    print("[VK export] Настройка сохранена. Проверьте выгрузку командой "
+                          "python src/vk_export_automation.py --once", flush=True)
+                    return
+            raise TimeoutError("Окно экспорта не открыто за 5 минут")
         finally:
             context.close()
 
@@ -284,9 +263,13 @@ def configure_export_form(page, kind: str) -> None:
     if not any(selected.nth(i).is_visible() for i in range(selected.count())):
         current = "Сообщество" if kind == "posts" else "Посты"
         visible_one(form.get_by_text(current, exact=True), current).click()
-        visible_one(form.get_by_text(desired, exact=True), desired).click()
-    required = ("Контент", "Аудитория") if kind == "posts" else ("Общее", "Контент", "Аудитория")
-    for label in required:
+        option = page.get_by_role("option", name=desired, exact=True)
+        if not option.count():
+            option = page.get_by_text(desired, exact=True)
+        visible_one(option, desired).click()
+        form.get_by_text(desired, exact=True).first.wait_for(state="visible", timeout=10000)
+    required = {"Общее": kind == "common", "Контент": True, "Аудитория": True}
+    for label, checked in required.items():
         checkbox = form.get_by_role("checkbox", name=label, exact=True)
         if not checkbox.count():
             checkbox = form.get_by_label(label, exact=True)
@@ -296,8 +279,13 @@ def configure_export_form(page, kind: str) -> None:
             if checkbox.count() == 1 and checkbox.get_attribute("role") != "checkbox":
                 checkbox = checkbox.locator("input[type=checkbox]")
         box = visible_one(checkbox, label)
-        if not box.is_checked():
-            box.check(timeout=10000)
+        if box.is_checked() != checked:
+            if checked:
+                box.check(timeout=10000)
+            else:
+                box.uncheck(timeout=10000)
+        if box.is_checked() != checked:
+            raise ValueError(f"Не удалось выставить «{label}». Экспорт остановлен.")
 
 
 def set_export_dates(page, days: int) -> None:
@@ -351,28 +339,45 @@ def replay(page, flow: dict) -> None:
         visible[0].click(timeout=15000)
 
 
-def collect_once() -> None:
+def collect_once() -> bool:
     from playwright.sync_api import sync_playwright
     flows = load_flows()
     if not flows:
-        return
+        print("[VK export] Нет сохранённых настроек. Запустите --record.", flush=True)
+        return False
+    success = True
     with sync_playwright() as pw:
         context = browser_context(pw)
         try:
             for flow in flows:
                 export_instructions(int(flow["group_id"]), flow["kind"], int(flow.get("days", 30)))
                 page = context.new_page()
+                downloads = []
+                def watch(tab):
+                    tab.on("download", lambda download: downloads.append(download))
+                watch(page)
+                context.on("page", watch)
                 try:
-                    with page.expect_download(timeout=90000) as event:
-                        replay(page, flow)
-                    save_download(event.value, int(flow["group_id"]), flow["kind"])
+                    print("[VK export] Открываю статистику и выставляю параметры.", flush=True)
+                    replay(page, flow)
+                    print("[VK export] Экспорт запрошен. Ожидаю CSV.", flush=True)
+                    deadline = time.monotonic() + 60
+                    while not downloads and time.monotonic() < deadline:
+                        page.wait_for_timeout(500)
+                    if not downloads:
+                        raise TimeoutError("VK не передал файл в течение 60 секунд")
+                    save_download(downloads[0], int(flow["group_id"]), flow["kind"])
                 except Exception as exc:
+                    success = False
+                    detail = str(exc) if isinstance(exc, (ValueError, TimeoutError)) else type(exc).__name__
                     print(f"[VK export] {flow.get('group_id')} {flow.get('kind')}: "
-                          f"не удалось ({type(exc).__name__}). Проверьте вход и сценарий.", flush=True)
+                          f"не удалось ({detail}).", flush=True)
                 finally:
+                    context.remove_listener("page", watch)
                     page.close()
         finally:
             context.close()
+    return success
 
 
 def main() -> int:
@@ -402,7 +407,7 @@ def main() -> int:
                 parser.error("Некорректная группа или тип выгрузки")
             record(group_id, kind, args.days)
         elif args.once:
-            collect_once()
+            return 0 if collect_once() else 1
         else:
             while True:
                 try:
