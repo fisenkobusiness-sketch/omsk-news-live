@@ -41,6 +41,48 @@ def candidate(i, **kwargs):
 
 
 class ProfileEvidenceTests(unittest.TestCase):
+    def test_quick_checks_loaded_channel_even_without_matching_title(self):
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        channel = SimpleNamespace(id=42, access_hash=123, title="Личный канал")
+        def request(req):
+            if req[0] == "full":
+                return full(channel_id=42, message_id=7, chats=[channel])
+            if req[0] == "channel":
+                return SimpleNamespace(messages=[SimpleNamespace(
+                    id=7, message="Порно смотри тут https://example.org")])
+            self.fail("Story lookup is unnecessary after a match")
+        client.side_effect = request
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            result, _ = evidence.enrich_candidates(
+                [candidate(1)], lambda: client, nullcontext, Path(temp) / "quick.db", quick=True)
+            self.assertIn("канала", result[0]["reason"])
+
+    def test_quick_story_requires_explicit_destination_and_action(self):
+        def stories(caption, url):
+            return SimpleNamespace(stories=[SimpleNamespace(
+                caption=caption, media_areas=[SimpleNamespace(url=url)])])
+        self.assertIn("сторис", evidence.quick_story_signal(
+            stories("КЛИК ⬇️", "https://onlyfans.com/example")))
+        self.assertIsNone(evidence.quick_story_signal(stories("КЛИК ⬇️", "https://example.org")))
+        self.assertIsNone(evidence.quick_story_signal(stories("Мой профиль", "https://onlyfans.com/example")))
+
+    def test_quick_returns_story_evidence_for_manual_review(self):
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        stories = SimpleNamespace(stories=[SimpleNamespace(
+            caption="КЛИК ⬇️", media_areas=[SimpleNamespace(url="https://onlyfans.com/example")])])
+        client.side_effect = lambda req: full(stories=stories)
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            result, _ = evidence.enrich_candidates(
+                [candidate(1)], lambda: client, nullcontext, Path(temp) / "quick.db", quick=True)
+            self.assertEqual(result[0]["reason_code"], "profile_evidence")
+            self.assertIn("сторис", result[0]["reason"])
+
     def test_quick_uses_successfully_loaded_linked_post_without_bio_link(self):
         client = Mock()
         client.is_user_authorized.return_value = True
