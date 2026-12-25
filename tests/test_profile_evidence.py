@@ -41,6 +41,22 @@ def candidate(i, **kwargs):
 
 
 class ProfileEvidenceTests(unittest.TestCase):
+    def test_progress_reports_each_processed_profile(self):
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        client.side_effect = lambda req: full(stories=SimpleNamespace(stories=[]))
+        updates = []
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            evidence.enrich_candidates(
+                [candidate(1), candidate(2)], lambda: client, nullcontext,
+                Path(temp) / "quick.db", quick=True, progress=updates.append)
+        self.assertEqual(updates, [
+            {"processed": 0, "total": 2}, {"processed": 1, "total": 2},
+            {"processed": 2, "total": 2},
+        ])
+
     def test_quick_checks_loaded_channel_even_without_matching_title(self):
         client = Mock()
         client.is_user_authorized.return_value = True
