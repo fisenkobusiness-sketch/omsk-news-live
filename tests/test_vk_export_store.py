@@ -14,12 +14,38 @@ from vk_export_store import import_csv, metrics, post_id, read_csv
 from vk_export_automation import (
     _calendar_set_date, _choose_option, _dashboard_page, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
     _wait_dashboard_export_icon, _export_with_retries, DownloadFailed,
-    _wait_for_download, _save_export_batch, save_download,
+    _wait_for_download, _save_export_batch, _close_tab, save_download,
     collection_flows, ensure_csv, export_icon, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_tab_close_failure_does_not_block_next_step(self):
+        page = MagicMock()
+        page.is_closed.return_value = False
+
+        async def close(**kwargs):
+            raise RuntimeError("Edge")
+
+        page._impl_obj = type("Page", (), {"close": staticmethod(close)})()
+        page._sync.side_effect = asyncio.run
+        _close_tab(page)
+        page._sync.assert_called_once()
+
+    def test_replay_reuses_matching_dashboard(self):
+        page = MagicMock()
+        page.url = "https://vk.com/groups/dashboard/@omskgolos"
+        title = page.get_by_text.return_value
+        title.count.return_value = 1
+        title.first.is_visible.return_value = True
+        flow = {"group_id": 133335843, "kind": "common",
+                "steps": [{"text": "Статистика"}, {"action": "open_export"}, {"text": "Экспортировать"}]}
+        with patch("vk_export_automation._visible", return_value=[object()]), \
+             patch("vk_export_automation._submit_export") as submit:
+            self.assertIs(replay(page, flow), page)
+        page.goto.assert_not_called()
+        submit.assert_called_once_with(page, flow)
+
     def test_dashboard_export_uses_label_after_toolbar_changes(self):
         page = MagicMock()
         page.url = "https://vk.com/groups/dashboard/@omskgolos"
@@ -164,6 +190,7 @@ class ExportStoreTests(unittest.TestCase):
 
     def test_shared_dashboard_error_keeps_reason(self):
         page = MagicMock()
+        page.url = "https://vk.com/club76091195"
         flow = {"group_id": 76091195, "kind": "common", "shared_navigation": True,
                 "steps": [{"action": "open_export"}, {"text": "Экспортировать"}]}
         with patch("vk_export_automation._dashboard_page", side_effect=ValueError("Панель не открылась")):
