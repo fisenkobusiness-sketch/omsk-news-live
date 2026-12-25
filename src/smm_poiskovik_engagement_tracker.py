@@ -9,8 +9,6 @@ from typing import Any
 import requests
 from ml_model import evaluate_views as evaluate_views_model, train as train_engagement_model, train_views as train_views_model, train_metric
 from measurement_timing import HORIZONS, TOLERANCE_SECONDS, migrate_measurements, publication_timestamp
-from vk_group_analytics import collect_community_stats, resolve_communities
-from community_inbox.service import VK_GROUPS
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -22,8 +20,6 @@ VK_VERSION = "5.199"
 POLL_SECONDS = 60
 CHECKPOINTS_HOURS = HORIZONS
 TRAIN_INTERVAL_SECONDS = 15 * 60
-_LAST_STATS_ERROR = float("-inf")
-_LAST_STATS_CALL = 0.0
 POSTS_PER_GROUP = 100
 VK_TIMEOUT = 20
 AUDIENCES = {
@@ -263,54 +259,15 @@ def fetch_post_counters(token: str, audience: str, post_ids: list[int]) -> dict[
             }
     return result
 
-def parse_post_reach(payload: Any, post_id: int) -> dict[str, int | None] | None:
-    """VK exposes total and subscriber reach; preserve missing values as unknown."""
-    if not isinstance(payload, list):
-        return None
-    item = next((v for v in payload if isinstance(v, dict) and str(v.get("post_id")) == str(post_id)), None)
-    if item is None:
-        return None
-
-    def count(*keys: str) -> int | None:
-        for key in keys:
-            value = item.get(key)
-            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-                return value
-        return None
-
-    total = count("reach_total", "reach_total_count")
-    subscribers = count("reach_subscribers", "reach_subscribers_count")
-    non_subscribers = total - subscribers if total is not None and subscribers is not None and total >= subscribers else None
-    return {"reach_total": total, "reach_subscribers": subscribers, "reach_non_subscribers": non_subscribers}
 
 
-def stats_vk_call(token: str, method: str, **params: Any) -> Any:
-    global _LAST_STATS_CALL
-    # Share the rate limit between post and community statistics.
-    wait = 0.35 - (time.monotonic() - _LAST_STATS_CALL)
-    if wait > 0:
-        time.sleep(wait)
-    _LAST_STATS_CALL = time.monotonic()
-    return vk_call(token, method, **params)
 
 
-def fetch_post_reach(token: str, audience: str, post_id: int) -> dict[str, int | None] | None:
-    group_id = int(AUDIENCES[audience]["group_id"])
-    payload = stats_vk_call(token, "stats.getPostReach", owner_id=-abs(group_id), post_ids=str(post_id))
-    return parse_post_reach(payload, post_id)
 
 
-def optional_stats_token() -> str:
-    value = os.getenv("VK_STATS_USER_TOKEN", "").strip()
-    path = SECRETS / "vk_stats_user_token.txt"
-    if not value and path.exists():
-        value = path.read_text(encoding="utf-8").strip()
-    return value
 
 
-def process_due_observations(token: str, db_path: Path = DB_PATH, now: int | None = None,
-                             stats_token: str | None = None) -> None:
-    global _LAST_STATS_ERROR
+def process_due_observations(token: str, db_path: Path = DB_PATH, now: int | None = None) -> None:
     fixed_now = now
     now = now if now is not None else now_ts()
     with db_connect(db_path) as db:
@@ -355,16 +312,7 @@ def process_due_observations(token: str, db_path: Path = DB_PATH, now: int | Non
                      if 0 <= measured_at - int(row["published_at"]) - h * 3600 <= TOLERANCE_SECONDS]
         if not due_hours:
             continue
-        reach = None
-        if stats_token and len(expected_ids) == 1:
-            try:
-                reach = fetch_post_reach(stats_token, audience, next(iter(expected_ids)))
-            except (RuntimeError, ValueError, OSError) as exc:
-                if time.monotonic() - _LAST_STATS_ERROR > 600:
-                    log(f"Статистика охвата VK недоступна: {str(exc).replace(stats_token, '[скрыт]')}. "
-                        "Обычные замеры продолжаются.")
-                    _LAST_STATS_ERROR = time.monotonic()
-        reach = reach or {}
+        reach = {}
         score = ((likes + 2 * comments + 4 * reposts) / views
                  if views and all(v is not None for v in (likes, comments, reposts)) else None)
         with db_connect(db_path) as db:
@@ -384,18 +332,10 @@ def process_due_observations(token: str, db_path: Path = DB_PATH, now: int | Non
 def main() -> None:
     init_db()
     vk_token = read_secret("vk_service_key.txt", "VK_SERVICE_KEY")
-    stats_token = optional_stats_token()
     log("Трекер запущен. Точки от публикации: 1, 3 и 24 ч.")
-    log("Охват VK подключён." if stats_token else
-        "Охват неподписчиков не собирается: нужен VK_STATS_USER_TOKEN или .secrets/vk_stats_user_token.txt.")
     next_training = 0.0
-    next_community_stats = 0.0
     while True:
         try:
-            if stats_token and time.monotonic() >= next_community_stats:
-                next_community_stats = time.monotonic() + 15 * 60
-                groups = resolve_communities(VK_GROUPS, AUDIENCES, stats_token, stats_vk_call, log)
-                collect_community_stats(stats_token, groups, DB_PATH, stats_vk_call, log)
             for key, audience in AUDIENCES.items():
                 raw_posts = fetch_wall(vk_token, int(audience["group_id"]))
                 posts = [normalize_post(key, p) for p in raw_posts]
@@ -408,7 +348,7 @@ def main() -> None:
                         topics = []
                     added = store_observations(DB_PATH, key, include_unscored_posts(fresh, topics))
                     log(f"{audience['name']}: новых постов {len(fresh)}, сохранено прогнозов {added}.")
-            process_due_observations(vk_token, stats_token=stats_token)
+            process_due_observations(vk_token)
             if time.monotonic() < next_training:
                 time.sleep(POLL_SECONDS)
                 continue
