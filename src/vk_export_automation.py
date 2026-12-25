@@ -276,6 +276,37 @@ def _choose_option(page, form, desired: str, current_pattern, label: str) -> Non
         raise ValueError(f"Не удалось выбрать «{desired}» в поле «{label}». Экспорт остановлен.") from exc
 
 
+def _csv_options(page, pattern):
+    options = _visible(page.get_by_role("option", name=pattern))
+    return options or _visible(page.get_by_text(pattern))
+
+
+def _open_format_list(page, current, pattern) -> None:
+    # Text can be covered by the select's arrow or a transparent input.
+    # Locate the enclosing control before trying to open it.
+    control = current.locator(
+        "xpath=ancestor-or-self::*[self::button or @role='combobox' or "
+        "@role='button' or @aria-haspopup or @tabindex][1]"
+    )
+    target = control if control.count() == 1 else current
+    try:
+        target.click(timeout=3000)
+    except Exception:
+        if _csv_options(page, pattern):
+            return
+        target.evaluate("el => el.click()")
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        if _csv_options(page, pattern):
+            return
+        page.wait_for_timeout(200)
+    # Some VK controls listen for a pointer press instead of a click.
+    target.evaluate("""el => {
+        el.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'mouse'}));
+        el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+    }""")
+
+
 def ensure_csv(page, form) -> None:
     csv = re.compile(r"^\s*CSV(?:\s*\(\s*\.csv\s*\))?\s*$", re.I)
     excel = re.compile(r"^\s*(?:Excel|XLSX?|JSON)(?:\s*\([^)]*\))?\s*$", re.I)
@@ -298,14 +329,12 @@ def ensure_csv(page, form) -> None:
                 return
         current = visible_one(form.get_by_text(excel), "текущий формат")
         stage = "открытие списка форматов"
-        current.click(timeout=10000)
+        _open_format_list(page, current, csv)
         stage = "поиск CSV в открытом списке"
         deadline = time.monotonic() + 5
         options = []
         while time.monotonic() < deadline:
-            options = _visible(page.get_by_role("option", name=csv))
-            if not options:
-                options = _visible(page.get_by_text(csv))
+            options = _csv_options(page, csv)
             if options:
                 break
             page.wait_for_timeout(200)
@@ -314,7 +343,11 @@ def ensure_csv(page, form) -> None:
         stage = "нажатие на CSV"
         option = options[-1]
         parent = option.locator("xpath=ancestor-or-self::*[self::button or @role='option' or @role='menuitem' or @tabindex][1]")
-        (parent if parent.count() == 1 else option).click(timeout=10000)
+        target = parent if parent.count() == 1 else option
+        try:
+            target.click(timeout=3000)
+        except Exception:
+            target.evaluate("el => el.click()")
         stage = "подтверждение выбранного CSV"
         form.get_by_text(csv).first.wait_for(state="visible", timeout=10000)
         if not _visible(form.get_by_text(csv)):
