@@ -257,28 +257,53 @@ def _choose_option(page, form, desired: str, current_pattern, label: str) -> Non
     if len(_visible(form.get_by_text(desired, exact=True))) == 1:
         return
     current = visible_one(form.get_by_text(current_pattern), label)
+    pattern = re.compile(r"^\s*" + re.escape(desired) + r"\s*$", re.I)
+    stage = "открытие списка"
     try:
-        current.click(timeout=10000)
+        _open_format_list(page, current, pattern)
+        stage = "поиск варианта"
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            options = _visible(page.get_by_role("option", name=desired, exact=True))
-            if not options:
-                options = _visible(page.get_by_text(desired, exact=True))
-            if len(options) == 1:
-                options[0].click(timeout=10000)
+            options = _dropdown_options(page, pattern)
+            if options:
+                stage = "нажатие на вариант"
+                _click_dropdown_option(options)
                 break
             page.wait_for_timeout(200)
         else:
             raise ValueError(f"В списке «{label}» не найден вариант «{desired}».")
+        stage = "подтверждение выбора"
         form.get_by_text(desired, exact=True).first.wait_for(state="visible", timeout=10000)
         visible_one(form.get_by_text(desired, exact=True), f"выбранный {desired}")
     except Exception as exc:
-        raise ValueError(f"Не удалось выбрать «{desired}» в поле «{label}». Экспорт остановлен.") from exc
+        raise ValueError(f"Поле «{label}», этап «{stage}»: не удалось выбрать «{desired}». "
+                         "Экспорт остановлен.") from exc
 
 
-def _csv_options(page, pattern):
-    options = _visible(page.get_by_role("option", name=pattern))
-    return options or _visible(page.get_by_text(pattern))
+def _dropdown_options(page, pattern):
+    # A tab behind the modal can have the same name as a dropdown option.
+    for locator in (page.get_by_role("option", name=pattern),
+                    page.get_by_role("menuitem", name=pattern), page.get_by_text(pattern)):
+        options = [option for option in _visible(locator) if option.evaluate("""el => {
+            const r = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return !!hit && (el.contains(hit) || (hit !== document.body && hit.contains(el)));
+        }""")]
+        if options:
+            return options
+    return []
+
+
+def _click_dropdown_option(options) -> None:
+    if len(options) != 1:
+        raise ValueError("Вариант списка неоднозначен.")
+    option = options[0]
+    parent = option.locator("xpath=ancestor-or-self::*[self::button or @role='option' or @role='menuitem' or @tabindex][1]")
+    target = parent if parent.count() == 1 else option
+    try:
+        target.click(timeout=3000)
+    except Exception:
+        target.evaluate("el => el.click()")
 
 
 def _open_format_list(page, current, pattern) -> None:
@@ -292,12 +317,12 @@ def _open_format_list(page, current, pattern) -> None:
     try:
         target.click(timeout=3000)
     except Exception:
-        if _csv_options(page, pattern):
+        if _dropdown_options(page, pattern):
             return
         target.evaluate("el => el.click()")
     deadline = time.monotonic() + 2
     while time.monotonic() < deadline:
-        if _csv_options(page, pattern):
+        if _dropdown_options(page, pattern):
             return
         page.wait_for_timeout(200)
     # Some VK controls listen for a pointer press instead of a click.
@@ -334,20 +359,14 @@ def ensure_csv(page, form) -> None:
         deadline = time.monotonic() + 5
         options = []
         while time.monotonic() < deadline:
-            options = _csv_options(page, csv)
+            options = _dropdown_options(page, csv)
             if options:
                 break
             page.wait_for_timeout(200)
         if not options:
             raise ValueError("Вариант CSV не появился")
         stage = "нажатие на CSV"
-        option = options[-1]
-        parent = option.locator("xpath=ancestor-or-self::*[self::button or @role='option' or @role='menuitem' or @tabindex][1]")
-        target = parent if parent.count() == 1 else option
-        try:
-            target.click(timeout=3000)
-        except Exception:
-            target.evaluate("el => el.click()")
+        _click_dropdown_option(options)
         stage = "подтверждение выбранного CSV"
         form.get_by_text(csv).first.wait_for(state="visible", timeout=10000)
         if not _visible(form.get_by_text(csv)):
@@ -366,6 +385,54 @@ def ensure_csv(page, form) -> None:
     print("[VK export] Формат CSV подтверждён.", flush=True)
 
 
+CHECKBOX_STATE = """el => {
+    for (let node = el, i = 0; node && i < 6; node = node.parentElement, i++) {
+        const inputs = node.querySelectorAll('input[type=checkbox]');
+        if (inputs.length === 1) return inputs[0].checked;
+        if (inputs.length > 1) return null;
+        const control = node.matches('[role=checkbox]') ? node : node.querySelector('[role=checkbox]');
+        if (control && control.hasAttribute('aria-checked')) return control.getAttribute('aria-checked') === 'true';
+        const state = node.getAttribute('data-state');
+        if (state === 'checked' || state === 'unchecked') return state === 'checked';
+    }
+    return null;
+}"""
+
+
+def _set_export_checkbox(page, form, label: str, checked: bool) -> None:
+    caption = visible_one(form.get_by_text(label, exact=True), label)
+    state = caption.evaluate(CHECKBOX_STATE)
+    if state is None:
+        raise ValueError(f"Не удалось прочитать галочку «{label}». Экспорт остановлен.")
+    if state == checked:
+        return
+    def click_control():
+        caption.evaluate("""el => {
+            for (let n = el, i = 0; n && i < 6; n = n.parentElement, i++) {
+                const controls = n.querySelectorAll('input[type=checkbox],[role=checkbox]');
+                if (controls.length === 1) { controls[0].click(); return; }
+                if (controls.length > 1) break;
+            }
+            throw new Error('Checkbox control not found');
+        }""")
+    try:
+        caption.click(timeout=3000)
+    except Exception:
+        click_control()
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        if caption.evaluate(CHECKBOX_STATE) == checked:
+            return
+        page.wait_for_timeout(100)
+    click_control()
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if caption.evaluate(CHECKBOX_STATE) == checked:
+            return
+        page.wait_for_timeout(100)
+    raise ValueError(f"Не удалось выставить «{label}». Экспорт остановлен.")
+
+
 def configure_export_form(page, kind: str) -> None:
     form = export_form(page)
     if form.count() != 1:
@@ -376,22 +443,97 @@ def configure_export_form(page, kind: str) -> None:
     print(f"[VK export] Данные для экспорта: {desired}.", flush=True)
     required = {"Общее": kind == "common", "Контент": True, "Аудитория": True}
     for label, checked in required.items():
-        checkbox = form.get_by_role("checkbox", name=label, exact=True)
-        if not checkbox.count():
-            checkbox = form.get_by_label(label, exact=True)
-        if not checkbox.count():
-            caption = visible_one(form.get_by_text(label, exact=True), label)
-            checkbox = caption.locator("xpath=ancestor::*[.//input[@type='checkbox'] or @role='checkbox'][1]")
-            if checkbox.count() == 1 and checkbox.get_attribute("role") != "checkbox":
-                checkbox = checkbox.locator("input[type=checkbox]")
-        box = visible_one(checkbox, label)
-        if box.is_checked() != checked:
-            if checked:
-                box.check(timeout=10000)
-            else:
-                box.uncheck(timeout=10000)
-        if box.is_checked() != checked:
-            raise ValueError(f"Не удалось выставить «{label}». Экспорт остановлен.")
+        _set_export_checkbox(page, form, label, checked)
+
+
+CALENDAR_CONTROL = r"""({action, day}) => {
+    const months = ['январь','февраль','март','апрель','май','июнь','июль',
+                    'август','сентябрь','октябрь','ноябрь','декабрь'];
+    const visible = el => {
+        const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+        return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+    };
+    const text = el => (el.textContent || '').trim().toLowerCase();
+    const leaves = el => [...el.querySelectorAll('span,button,div,[role=button]')]
+        .filter(n => visible(n) && ![...n.children].some(c => text(c) === text(n)));
+    let found = null;
+    for (const month of leaves(document).filter(n => months.includes(text(n)))) {
+        let root = month.parentElement;
+        for (let i = 0; root && i < 10; i++, root = root.parentElement) {
+            const content = root.innerText || '', r = root.getBoundingClientRect();
+            if (r.width > 900 || r.height > 900) break;
+            if (/(?:^|\s)Пн(?:\s|$)/i.test(content) && /(?:^|\s)Вс(?:\s|$)/i.test(content) &&
+                /\b[12]\d{3}\b/.test(content)) {
+                if (!found || r.width * r.height < found.area)
+                    found = {root, month, area: r.width * r.height};
+                break;
+            }
+        }
+    }
+    document.querySelectorAll('[data-vk-export-calendar-target]').forEach(n => n.removeAttribute('data-vk-export-calendar-target'));
+    if (!found) return null;
+    const {root, month} = found;
+    const year = Number((root.innerText.match(/\b[12]\d{3}\b/) || [])[0]);
+    const result = {month: months.indexOf(text(month)) + 1, year};
+    if (action === 'inspect') return result;
+    let target;
+    if (action === 'day') {
+        const matches = leaves(root).filter(n => text(n) === String(day) &&
+            !n.closest('[disabled],[aria-disabled=true],[class*=disabled],[class*=outside],[class*=otherMonth]'));
+        if (matches.length !== 1) return {...result, error: 'day'};
+        target = matches[0];
+    } else {
+        const mr = month.getBoundingClientRect();
+        const cy = mr.y + mr.height / 2;
+        const controls = [...root.querySelectorAll('button,[role=button],[tabindex],svg')]
+            .filter(visible).map(n => ({n, r: n.getBoundingClientRect()}))
+            .filter(({r}) => Math.abs(r.y + r.height / 2 - cy) < 20 &&
+                (action === 'prev' ? r.right < mr.left : r.left > mr.right))
+            .sort((a,b) => action === 'prev' ? a.r.left - b.r.left : b.r.right - a.r.right);
+        if (!controls.length) return {...result, error: 'navigation'};
+        target = controls[0].n;
+    }
+    target.setAttribute('data-vk-export-calendar-target', '1');
+    return result;
+}"""
+
+
+def _calendar_set_date(page, field, value: date, label: str) -> None:
+    field.click(timeout=10000)
+    target = page.locator('[data-vk-export-calendar-target="1"]')
+    deadline = time.monotonic() + 10
+    state = None
+    while time.monotonic() < deadline:
+        state = page.evaluate(CALENDAR_CONTROL, {"action": "inspect"})
+        if state:
+            break
+        page.wait_for_timeout(200)
+    if not state:
+        raise ValueError(f"Календарь «{label}» не распознан.")
+    desired = (value.year, value.month)
+    for _ in range(125):
+        current = (state["year"], state["month"])
+        if current == desired:
+            break
+        action = "prev" if current > desired else "next"
+        result = page.evaluate(CALENDAR_CONTROL, {"action": action})
+        if not result or result.get("error"):
+            raise ValueError(f"Не удалось сменить месяц в поле «{label}».")
+        target.click(timeout=3000)
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            state = page.evaluate(CALENDAR_CONTROL, {"action": "inspect"})
+            if state and (state["year"], state["month"]) != current:
+                break
+            page.wait_for_timeout(100)
+        else:
+            raise ValueError(f"Календарь «{label}» не сменил месяц.")
+    else:
+        raise ValueError(f"Слишком большой период для календаря «{label}».")
+    result = page.evaluate(CALENDAR_CONTROL, {"action": "day", "day": value.day})
+    if not result or result.get("error"):
+        raise ValueError(f"Не удалось найти дату «{label}» в календаре.")
+    target.click(timeout=3000)
 
 
 def set_export_dates(page, days: int) -> None:
@@ -406,8 +548,16 @@ def set_export_dates(page, days: int) -> None:
             formatted = value.isoformat()
         else:
             formatted = value.strftime("%d.%m.%Y")
-        field.fill(formatted, timeout=10000)
-        field.press("Tab")
+        filled = False
+        if field.is_editable():
+            try:
+                field.fill(formatted, timeout=3000)
+                field.press("Tab")
+                filled = field.input_value() == formatted
+            except Exception:
+                pass
+        if not filled and field.input_value() != formatted:
+            _calendar_set_date(page, field, value, label)
         if field.input_value() != formatted:
             raise ValueError(f"Не удалось установить «{label}». Экспорт остановлен.")
     print(f"[VK export] Период выставлен: {start:%d.%m.%Y} — {end:%d.%m.%Y}.", flush=True)
