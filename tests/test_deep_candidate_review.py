@@ -75,6 +75,19 @@ class DeepReviewTests(unittest.TestCase):
         self.assertEqual(self.state["deep_review"]["test"]["offset"], 3)
         self.assertEqual(len(self.state["review_pages"]), 2)
 
+    def test_new_names_do_not_reset_or_shift_previous_review(self):
+        checked = []
+        def enrich(items, **kwargs):
+            checked.extend(item["user_id"] for item in items)
+            return [], {}
+        with patch("deep_member_scan.get_candidates", side_effect=[
+                [name(10), name(20)], [name(1), name(10), name(20), name(30)]]), \
+             patch.object(cleanup, "_enrich_profile_candidates", side_effect=enrich):
+            cleanup._show_deep_candidates("token", "123", "test")
+            cleanup._show_deep_candidates("token", "123", "test")
+        self.assertEqual(checked, [10, 20, 1, 30])
+        self.assertEqual(self.state["deep_review"]["test"]["offset"], 4)
+
     def test_automatically_processes_all_batches_without_another_click(self):
         checked = []
 
