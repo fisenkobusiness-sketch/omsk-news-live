@@ -10,6 +10,12 @@ import member_cleanup as cleanup
 
 
 class OrdinaryScanTests(unittest.TestCase):
+    def test_quick_scan_uses_recent_join_limit(self):
+        key = next(iter(cleanup.TELEGRAM_TARGETS))
+        with patch.object(cleanup, "_scan_telegram", return_value=([], 0)) as scan:
+            cleanup._scan_group("Telegram", key, {})
+        self.assertEqual(scan.call_args.kwargs["recent_limit"], 200)
+
     def test_normal_scan_does_not_run_prefix_searches(self):
         channels = SimpleNamespace(GetFullChannelRequest=Mock(return_value="full"),
                                    GetParticipantsRequest=Mock())
