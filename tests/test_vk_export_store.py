@@ -55,10 +55,12 @@ class ExportStoreTests(unittest.TestCase):
         flow = {"group_id": 123, "kind": "posts", "steps": [
             {"action": "open_export", "selector": "#export", "signature": "signature", "path": "/stats"},
             {"text": "Экспортировать"}]}
-        with patch("vk_export_automation.set_export_dates") as dates:
+        with patch("vk_export_automation.set_export_dates") as dates, \
+             patch("vk_export_automation.configure_export_form") as form:
             replay(page, flow)
         icon.click.assert_called_once()
         dates.assert_called_once()
+        form.assert_called_once_with(page, "posts")
         icon.evaluate.return_value = "changed"
         with self.assertRaises(ValueError):
             replay(page, flow)
