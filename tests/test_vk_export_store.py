@@ -20,6 +20,18 @@ from vk_export_automation import (
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_missing_or_empty_file_is_not_accepted(self):
+        download = MagicMock()
+        download.suggested_filename = "stats.csv"
+        with tempfile.TemporaryDirectory() as tmp, patch("vk_export_automation.RUNTIME", Path(tmp)), \
+             patch("vk_export_automation.import_csv") as imported:
+            with self.assertRaises(DownloadFailed):
+                save_download(download, 123, "posts")
+            download.save_as.side_effect = lambda path: Path(path).touch()
+            with self.assertRaises(DownloadFailed):
+                save_download(download, 123, "posts")
+            imported.assert_not_called()
+
     def test_download_deadline_cancels_stalled_save(self):
         download = MagicMock()
         download.suggested_filename = "stats.csv"
