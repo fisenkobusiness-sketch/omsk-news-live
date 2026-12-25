@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T06:56:33+06:00",
+  "generated_at": "2026-12-25T07:01:19+06:00",
   "version": "predictor-editorial-v2",
   "model": {
     "purpose": "единый редакционный приоритет по независимым признакам",
@@ -52,14 +52,14 @@
     {
       "score": 50.9,
       "base_score": 32.5,
-      "recency_score": 98.1,
-      "age_minutes": 3.4,
-      "newest_source_timestamp": 1798159990.0,
+      "recency_score": 98.2,
+      "age_minutes": 3.2,
+      "newest_source_timestamp": 1798160290.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
       "confidence": 25.0,
-      "posts": 2,
-      "social_sources": 2,
+      "posts": 3,
+      "social_sources": 3,
       "views": 0.0,
       "reposts": 0.0,
       "likes": 0.0,
@@ -75,6 +75,21 @@
       "status": "take_now",
       "action": "БРАТЬ В РАБОТУ",
       "members": [
+        {
+          "source": "omsk_reg",
+          "id": 737919,
+          "date": "2026-12-25 06:58:10",
+          "timestamp": 1798160290,
+          "text": "В Омске украсили троллейбусы к Новому году\n\nВодители и кондукторы празднично оформили салоны девяти машин. Украшенные троллейбусы уже курсируют по городским маршрутам.",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-65278212_737919",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        },
         {
           "source": "omsk_glavniy",
           "id": 985247,
@@ -106,55 +121,56 @@
           "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
         }
       ],
-      "text": "В Омске украсили троллейбусы к Новому году \n \nВодители и кондукторы празднично оформили салоны девяти машин. Украшенные троллейбусы уже курсируют по городским маршрутам.",
-      "primary_source": "omsk_glavniy",
-      "primary_url": "https://vk.ru/wall-50386446_985247",
+      "text": "В Омске украсили троллейбусы к Новому году\n\nВодители и кондукторы празднично оформили салоны девяти машин. Украшенные троллейбусы уже курсируют по городским маршрутам.",
+      "primary_source": "omsk_reg",
+      "primary_url": "https://vk.ru/wall-65278212_737919",
       "source_urls": [
+        "https://vk.ru/wall-65278212_737919",
         "https://vk.ru/wall-50386446_985247",
         "https://vk.ru/wall-121618691_687166"
       ],
       "prediction": {
-        "priority_score": 65.5,
+        "priority_score": 68.0,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
         "exclusion_reason": null,
         "score_version": "editorial_v2",
         "model_type": "ridge_engagement_v1_shadow",
-        "ml_priority_score": 62.7,
+        "ml_priority_score": 60.3,
         "training_samples_1h": 679,
         "training_samples_3h": 640,
-        "predicted_engagement_1h": 0.016346,
-        "predicted_engagement_3h": 0.012851,
+        "predicted_engagement_1h": 0.015434,
+        "predicted_engagement_3h": 0.012365,
         "audience_model_predictions": {
           "golos": {
-            "engagement_1h": 0.017617,
-            "engagement_3h": 0.015479,
-            "priority_score": 69.5,
+            "engagement_1h": 0.015775,
+            "engagement_3h": 0.014725,
+            "priority_score": 66.1,
             "training_samples_1h": 323,
             "training_samples_3h": 305,
-            "predicted_views_3h": 313,
-            "views_rank_score": 46.6,
+            "predicted_views_3h": 353,
+            "views_rank_score": 52.6,
             "views_training_samples_3h": 305,
             "views_model_active": false,
             "metric_forecasts": {
               "3h": {
                 "likes": {
-                  "predicted": 1.82,
+                  "predicted": 1.74,
                   "samples": 305,
-                  "rank_score": 60.6,
+                  "rank_score": 58.1,
                   "active": false
                 },
                 "comments": {
-                  "predicted": 0.32,
+                  "predicted": 0.31,
                   "samples": 305,
-                  "rank_score": 32.1,
+                  "rank_score": 31.3,
                   "active": false
                 },
                 "reposts": {
-                  "predicted": 0.54,
+                  "predicted": 0.55,
                   "samples": 305,
-                  "rank_score": 27.0,
+                  "rank_score": 27.5,
                   "active": false
                 },
                 "reach_non_subscribers": {
@@ -199,33 +215,33 @@
             }
           },
           "zhest": {
-            "engagement_1h": 0.014155,
-            "engagement_3h": 0.010565,
-            "priority_score": 55.1,
+            "engagement_1h": 0.014298,
+            "engagement_3h": 0.010404,
+            "priority_score": 54.3,
             "training_samples_1h": 356,
             "training_samples_3h": 335,
-            "predicted_views_3h": 483,
-            "views_rank_score": 61.7,
+            "predicted_views_3h": 514,
+            "views_rank_score": 65.5,
             "views_training_samples_3h": 335,
             "views_model_active": false,
             "metric_forecasts": {
               "3h": {
                 "likes": {
-                  "predicted": 0.52,
+                  "predicted": 0.54,
                   "samples": 335,
-                  "rank_score": 26.2,
+                  "rank_score": 27.1,
                   "active": false
                 },
                 "comments": {
-                  "predicted": 0.18,
+                  "predicted": 0.19,
                   "samples": 335,
-                  "rank_score": 18.2,
+                  "rank_score": 19.1,
                   "active": false
                 },
                 "reposts": {
-                  "predicted": 0.51,
+                  "predicted": 0.5,
                   "samples": 335,
-                  "rank_score": 51.0,
+                  "rank_score": 50.2,
                   "active": false
                 },
                 "reach_non_subscribers": {
@@ -282,25 +298,25 @@
             ],
             "zhest": []
           },
-          "ml_adjustment": 2.9
+          "ml_adjustment": 2.4
         },
         "views_forecast_mode": "shadow",
-        "editorial_quality_score": 56.1,
+        "editorial_quality_score": 55.0,
         "editorial_quality_components": {
-          "audience_model": 69.5,
+          "audience_model": 66.1,
           "event_impact": 20.0,
-          "editorial_priority": 65.5
+          "editorial_priority": 68.0
         },
         "event_class": "general",
         "complaint_signal": false,
         "complaint_viral_signal": false,
         "complaint_bonus": 0.0,
         "low_priority_lifestyle": false,
-        "cross_source_count": 2,
+        "cross_source_count": 3,
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 98.1,
+          "freshness": 98.2,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -308,7 +324,7 @@
           "discussion": null,
           "reshare": null,
           "velocity": null,
-          "cross_source_spread": 39.3
+          "cross_source_spread": 63.2
         },
         "score_weights": {
           "freshness": 0.3448,
@@ -327,10 +343,276 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 30.8,
+      "score": 38.2,
+      "base_score": 14.4,
+      "recency_score": 99.3,
+      "age_minutes": 1.3,
+      "newest_source_timestamp": 1798160400.0,
+      "viral_score": 7.7,
+      "editorial_score": 21.1,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "news",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "ouromsk",
+          "id": 814587,
+          "date": "2026-12-25 07:00:00",
+          "timestamp": 1798160400,
+          "text": "Омичи снова остались без отопления\n\nЖители домов на улицах Заозёрной, Коммунальной и 10 лет Октября жалуются на холод в квартирах. В Нефтяниках отключения происходят регулярно: за последние три недели отопление несколько раз пропадало на несколько дней.\n\nВ «Тепловой компании» объяснили перебои ремонтными работами и пообещали восстановить подачу тепла к концу дня. Однако омичи недовольны постоянными отключениями в мороз и задаются вопросом, почему при росте коммунальных платежей вынуждены оставаться без отопления.",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-35207_814587",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "Омичи снова остались без отопления\n\nЖители домов на улицах Заозёрной, Коммунальной и 10 лет Октября жалуются на холод в квартирах. В Нефтяниках отключения происходят регулярно: за последние три недели отопление несколько раз пропадало на несколько дней.\n\nВ «Тепловой компании» объяснили перебои ремонтными работами и пообещали восстановить подачу тепла к концу дня. Однако омичи недовольны постоянными отключениями в мороз и задаются вопросом, почему при росте коммунальных платежей вынуждены оставаться без отопления.",
+      "primary_source": "ouromsk",
+      "primary_url": "https://vk.ru/wall-35207_814587",
+      "source_urls": [
+        "https://vk.ru/wall-35207_814587"
+      ],
+      "prediction": {
+        "priority_score": 61.8,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 45.2,
+        "training_samples_1h": 679,
+        "training_samples_3h": 640,
+        "predicted_engagement_1h": 0.012027,
+        "predicted_engagement_3h": 0.00927,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.012233,
+            "engagement_3h": 0.011013,
+            "priority_score": 49.5,
+            "training_samples_1h": 323,
+            "training_samples_3h": 305,
+            "predicted_views_3h": 264,
+            "views_rank_score": 39.3,
+            "views_training_samples_3h": 305,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 1.44,
+                  "samples": 305,
+                  "rank_score": 47.8,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.09,
+                  "samples": 305,
+                  "rank_score": 9.4,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.33,
+                  "samples": 305,
+                  "rank_score": 16.4,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          },
+          "zhest": {
+            "engagement_1h": 0.010085,
+            "engagement_3h": 0.007557,
+            "priority_score": 39.4,
+            "training_samples_1h": 356,
+            "training_samples_3h": 335,
+            "predicted_views_3h": 572,
+            "views_rank_score": 73.0,
+            "views_training_samples_3h": 335,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 1.06,
+                  "samples": 335,
+                  "rank_score": 53.0,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.1,
+                  "samples": 335,
+                  "rank_score": 10.5,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.34,
+                  "samples": 335,
+                  "rank_score": 33.9,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          }
+        },
+        "editorial_audience": {
+          "audience": "golos",
+          "fit_scores": {
+            "golos": 64.0,
+            "zhest": 20.0
+          },
+          "signals": {
+            "golos": [
+              "utilities",
+              "service_change",
+              "costs",
+              "city_infrastructure"
+            ],
+            "zhest": [
+              "street_problem"
+            ]
+          },
+          "ml_adjustment": 2.0
+        },
+        "views_forecast_mode": "shadow",
+        "editorial_quality_score": 45.2,
+        "editorial_quality_components": {
+          "audience_model": 49.5,
+          "event_impact": 20.0,
+          "editorial_priority": 61.8
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 99.3,
+          "local_relevance": 80.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 38.2,
+          "viral_score": 7.7,
+          "editorial_score": 21.1
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 30.1,
       "base_score": 9.0,
-      "recency_score": 86.9,
-      "age_minutes": 23.6,
+      "recency_score": 84.2,
+      "age_minutes": 28.4,
       "newest_source_timestamp": 1798158775.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -375,7 +657,7 @@
         "https://vk.ru/wall-77326222_402956"
       ],
       "prediction": {
-        "priority_score": 57.5,
+        "priority_score": 56.6,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -546,11 +828,11 @@
           "ml_adjustment": 3.7
         },
         "views_forecast_mode": "shadow",
-        "editorial_quality_score": 49.4,
+        "editorial_quality_score": 49.1,
         "editorial_quality_components": {
           "audience_model": 60.0,
           "event_impact": 20.0,
-          "editorial_priority": 57.5
+          "editorial_priority": 56.6
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -561,7 +843,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 86.9,
+          "freshness": 84.2,
           "local_relevance": 80.0,
           "event_impact": 20.0,
           "reach": null,
@@ -578,7 +860,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 30.8,
+          "analyzer_score": 30.1,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -588,10 +870,528 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 33.4,
+      "score": 34.3,
       "base_score": 9.0,
-      "recency_score": 96.3,
-      "age_minutes": 6.6,
+      "recency_score": 99.5,
+      "age_minutes": 0.8,
+      "newest_source_timestamp": 1798160430.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "omsk_vk",
+          "id": 4003158,
+          "date": "2026-12-25 07:00:30",
+          "timestamp": 1798160430,
+          "text": "",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-50738246_4003158",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "",
+      "primary_source": "omsk_vk",
+      "primary_url": "https://vk.ru/wall-50738246_4003158",
+      "source_urls": [
+        "https://vk.ru/wall-50738246_4003158"
+      ],
+      "prediction": {
+        "priority_score": 48.1,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 57.1,
+        "training_samples_1h": 679,
+        "training_samples_3h": 640,
+        "predicted_engagement_1h": 0.016188,
+        "predicted_engagement_3h": 0.0117,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.02028,
+            "engagement_3h": 0.014916,
+            "priority_score": 67.0,
+            "training_samples_1h": 323,
+            "training_samples_3h": 305,
+            "predicted_views_3h": 240,
+            "views_rank_score": 35.7,
+            "views_training_samples_3h": 305,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 1.61,
+                  "samples": 305,
+                  "rank_score": 53.6,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.2,
+                  "samples": 305,
+                  "rank_score": 20.1,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.52,
+                  "samples": 305,
+                  "rank_score": 25.9,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          },
+          "zhest": {
+            "engagement_1h": 0.010713,
+            "engagement_3h": 0.0086,
+            "priority_score": 44.9,
+            "training_samples_1h": 356,
+            "training_samples_3h": 335,
+            "predicted_views_3h": 373,
+            "views_rank_score": 47.6,
+            "views_training_samples_3h": 335,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 0.54,
+                  "samples": 335,
+                  "rank_score": 26.9,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.08,
+                  "samples": 335,
+                  "rank_score": 8.0,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.4,
+                  "samples": 335,
+                  "rank_score": 40.3,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          }
+        },
+        "editorial_audience": {
+          "audience": "golos",
+          "fit_scores": {
+            "golos": 20.0,
+            "zhest": 20.0
+          },
+          "signals": {
+            "golos": [],
+            "zhest": []
+          },
+          "ml_adjustment": 4.4
+        },
+        "views_forecast_mode": "shadow",
+        "editorial_quality_score": 50.5,
+        "editorial_quality_components": {
+          "audience_model": 67.0,
+          "event_impact": 20.0,
+          "editorial_priority": 48.1
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 99.5,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 34.3,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 34.3,
+      "base_score": 9.0,
+      "recency_score": 99.3,
+      "age_minutes": 1.3,
+      "newest_source_timestamp": 1798160400.0,
+      "viral_score": 0.0,
+      "editorial_score": 18.0,
+      "confidence": 25.0,
+      "posts": 1,
+      "social_sources": 1,
+      "views": 0.0,
+      "reposts": 0.0,
+      "likes": 0.0,
+      "comments": 0.0,
+      "content_type": "social_story",
+      "official_attribution": false,
+      "source_type": "social",
+      "nonlocal_detected": false,
+      "help_request": false,
+      "opinion_detected": false,
+      "advertising_detected": false,
+      "excluded_topic": false,
+      "status": "take_now",
+      "action": "БРАТЬ В РАБОТУ",
+      "members": [
+        {
+          "source": "omsk_online",
+          "id": 602024,
+          "date": "2026-12-25 07:00:00",
+          "timestamp": 1798160400,
+          "text": "«Губка Боб» пропадёт с российского телевидения после 27 лет показа\n\nВместе с ним исчезнут «Кунг Фу Панда» и Соник. Мультфильмы показывал канал 2х2. Продлить права на трансляцию не удалось, поэтому их уберут из сетки вещания.",
+          "likes": null,
+          "comments": null,
+          "reposts": null,
+          "views": null,
+          "url": "https://vk.ru/wall-66461784_602024",
+          "source_type": "social",
+          "flags": [],
+          "editor_status": "⏳ ДО ОЦЕНКИ РЕЙТИНГА"
+        }
+      ],
+      "text": "«Губка Боб» пропадёт с российского телевидения после 27 лет показа\n\nВместе с ним исчезнут «Кунг Фу Панда» и Соник. Мультфильмы показывал канал 2х2. Продлить права на трансляцию не удалось, поэтому их уберут из сетки вещания.",
+      "primary_source": "omsk_online",
+      "primary_url": "https://vk.ru/wall-66461784_602024",
+      "source_urls": [
+        "https://vk.ru/wall-66461784_602024"
+      ],
+      "prediction": {
+        "priority_score": 48.0,
+        "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
+        "confidence": 25.0,
+        "eligible": true,
+        "exclusion_reason": null,
+        "score_version": "editorial_v2",
+        "model_type": "ridge_engagement_v1_shadow",
+        "ml_priority_score": 53.9,
+        "training_samples_1h": 679,
+        "training_samples_3h": 640,
+        "predicted_engagement_1h": 0.014972,
+        "predicted_engagement_3h": 0.011053,
+        "audience_model_predictions": {
+          "golos": {
+            "engagement_1h": 0.017819,
+            "engagement_3h": 0.013912,
+            "priority_score": 62.5,
+            "training_samples_1h": 323,
+            "training_samples_3h": 305,
+            "predicted_views_3h": 282,
+            "views_rank_score": 41.9,
+            "views_training_samples_3h": 305,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 1.51,
+                  "samples": 305,
+                  "rank_score": 50.4,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.19,
+                  "samples": 305,
+                  "rank_score": 19.1,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.53,
+                  "samples": 305,
+                  "rank_score": 26.6,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          },
+          "zhest": {
+            "engagement_1h": 0.010903,
+            "engagement_3h": 0.008386,
+            "priority_score": 43.8,
+            "training_samples_1h": 356,
+            "training_samples_3h": 335,
+            "predicted_views_3h": 404,
+            "views_rank_score": 51.6,
+            "views_training_samples_3h": 335,
+            "views_model_active": false,
+            "metric_forecasts": {
+              "3h": {
+                "likes": {
+                  "predicted": 0.56,
+                  "samples": 335,
+                  "rank_score": 28.1,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": 0.09,
+                  "samples": 335,
+                  "rank_score": 9.2,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": 0.39,
+                  "samples": 335,
+                  "rank_score": 39.3,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              },
+              "24h": {
+                "views": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "likes": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "comments": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reposts": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                },
+                "reach_non_subscribers": {
+                  "predicted": null,
+                  "samples": 0,
+                  "rank_score": null,
+                  "active": false
+                }
+              }
+            }
+          }
+        },
+        "editorial_audience": {
+          "audience": "golos",
+          "fit_scores": {
+            "golos": 20.0,
+            "zhest": 20.0
+          },
+          "signals": {
+            "golos": [],
+            "zhest": []
+          },
+          "ml_adjustment": 3.7
+        },
+        "views_forecast_mode": "shadow",
+        "editorial_quality_score": 48.2,
+        "editorial_quality_components": {
+          "audience_model": 62.5,
+          "event_impact": 20.0,
+          "editorial_priority": 48.0
+        },
+        "event_class": "general",
+        "complaint_signal": false,
+        "complaint_viral_signal": false,
+        "complaint_bonus": 0.0,
+        "low_priority_lifestyle": false,
+        "cross_source_count": 1,
+        "metric_coverage": [],
+        "coverage_ratio": 0.0,
+        "signals": {
+          "freshness": 99.3,
+          "local_relevance": 30.0,
+          "event_impact": 20.0,
+          "reach": null,
+          "engagement": null,
+          "discussion": null,
+          "reshare": null,
+          "velocity": null,
+          "cross_source_spread": 0
+        },
+        "score_weights": {
+          "freshness": 0.3448,
+          "local_relevance": 0.2759,
+          "event_impact": 0.2759,
+          "cross_source_spread": 0.1034
+        },
+        "legacy_scores": {
+          "analyzer_score": 34.3,
+          "viral_score": 0.0,
+          "editorial_score": 18.0
+        }
+      },
+      "editor_status": "🟢 В РАБОТУ",
+      "publication_mode": "editorial_work",
+      "editorial_exclusion_reason": null
+    },
+    {
+      "score": 32.7,
+      "base_score": 9.0,
+      "recency_score": 93.7,
+      "age_minutes": 11.4,
       "newest_source_timestamp": 1798159797.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -636,7 +1436,7 @@
         "https://vk.ru/wall-84350909_370294"
       ],
       "prediction": {
-        "priority_score": 47.0,
+        "priority_score": 46.1,
         "prediction": "🟡 СРЕДНИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -807,11 +1607,11 @@
           "ml_adjustment": 8.0
         },
         "views_forecast_mode": "shadow",
-        "editorial_quality_score": 54.7,
+        "editorial_quality_score": 54.5,
         "editorial_quality_components": {
           "audience_model": 75.9,
           "event_impact": 20.0,
-          "editorial_priority": 47.0
+          "editorial_priority": 46.1
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -822,7 +1622,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 96.3,
+          "freshness": 93.7,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -839,7 +1639,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 33.4,
+          "analyzer_score": 32.7,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -849,10 +1649,10 @@
       "editorial_exclusion_reason": null
     },
     {
-      "score": 22.4,
+      "score": 21.6,
       "base_score": 9.0,
-      "recency_score": 56.7,
-      "age_minutes": 77.9,
+      "recency_score": 54.1,
+      "age_minutes": 82.7,
       "newest_source_timestamp": 1798155517.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -897,7 +1697,7 @@
         "https://vk.ru/wall-107249315_302563"
       ],
       "prediction": {
-        "priority_score": 33.3,
+        "priority_score": 32.4,
         "prediction": "⚪ НИЗКИЙ ПРИОРИТЕТ",
         "confidence": 25.0,
         "eligible": true,
@@ -1066,11 +1866,11 @@
           "ml_adjustment": 5.9
         },
         "views_forecast_mode": "shadow",
-        "editorial_quality_score": 49.6,
+        "editorial_quality_score": 49.4,
         "editorial_quality_components": {
           "audience_model": 72.5,
           "event_impact": 20.0,
-          "editorial_priority": 33.3
+          "editorial_priority": 32.4
         },
         "event_class": "general",
         "complaint_signal": false,
@@ -1081,7 +1881,7 @@
         "metric_coverage": [],
         "coverage_ratio": 0.0,
         "signals": {
-          "freshness": 56.7,
+          "freshness": 54.0,
           "local_relevance": 30.0,
           "event_impact": 20.0,
           "reach": null,
@@ -1098,7 +1898,7 @@
           "cross_source_spread": 0.1034
         },
         "legacy_scores": {
-          "analyzer_score": 22.4,
+          "analyzer_score": 21.6,
           "viral_score": 0.0,
           "editorial_score": 18.0
         }
@@ -1111,7 +1911,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 310.5,
+      "age_minutes": 315.3,
       "newest_source_timestamp": 1798141563.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -1373,7 +2173,7 @@
       "score": 23.4,
       "base_score": 32.5,
       "recency_score": 0.0,
-      "age_minutes": 395.5,
+      "age_minutes": 400.3,
       "newest_source_timestamp": 1798136464.0,
       "viral_score": 3.5,
       "editorial_score": 61.4,
@@ -1632,7 +2432,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 287.8,
+      "age_minutes": 292.5,
       "newest_source_timestamp": 1798142928.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
@@ -1891,7 +2691,7 @@
       "score": 6.5,
       "base_score": 9.0,
       "recency_score": 0.0,
-      "age_minutes": 336.4,
+      "age_minutes": 341.2,
       "newest_source_timestamp": 1798140007.0,
       "viral_score": 0.0,
       "editorial_score": 18.0,
