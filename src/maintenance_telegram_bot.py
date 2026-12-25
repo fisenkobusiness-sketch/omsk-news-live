@@ -21,15 +21,14 @@ _PROMO_AUDIT_LOCK = threading.Lock()
 
 BOT_COMMANDS = (
     ("start", "Открыть главное меню"),
-    ("help", "Показать справку"),
     ("clean", "Проверить участников"),
     ("gift", "Найти розыгрыши"),
-    ("ad", "Найти рекламу"),
+    ("ad", "Найти рекламу и устаревшие анонсы"),
 )
 MENU_ACTIONS = {
     "clean": "🧹 Чистка участников",
     "gift": "🎁 Розыгрыши",
-    "ad": "📢 Реклама",
+    "ad": "📢 Реклама и анонсы",
 }
 
 
@@ -40,7 +39,7 @@ def main_menu() -> dict[str, Any]:
             "Выбери нужную проверку или введи команду\n"
             "/clean — чистка участников\n"
             "/gift — поиск розыгрышей\n"
-            "/ad — поиск рекламы\n\n"
+            "/ad — поиск рекламы и устаревших анонсов\n\n"
             "Удаление выполняется только после нажатия кнопки."
         ),
         "reply_markup": {"inline_keyboard": [
@@ -204,7 +203,7 @@ def handle_promo_selection_callback(
 
 
 def show_command(token: str, chat_id: str, command: str) -> None:
-    if command in {"/start", "/help"}:
+    if command == "/start":
         send_menu(token, chat_id, main_menu())
         return
     if command == "/clean":
