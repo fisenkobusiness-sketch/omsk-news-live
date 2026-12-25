@@ -33,6 +33,30 @@ def fake_telethon():
 
 
 class PresenceTests(unittest.TestCase):
+    def test_quick_scan_uses_telegram_participant_list(self):
+        users = [SimpleNamespace(id=i, first_name="Имя", last_name="", username="", photo=None)
+                 for i in range(1, 201)]
+        client = Mock()
+        client.is_user_authorized.return_value = True
+        client.is_connected.return_value = True
+        client.get_entity.return_value = "channel"
+        client.return_value = SimpleNamespace(full_chat=SimpleNamespace(participants_count=65000))
+        client.iter_participants.return_value = iter(users)
+        external = ModuleType("external_sources")
+        external._new_telegram_client = lambda: client
+        lock = ModuleType("telegram_session_lock")
+        lock.telegram_user_session_lock = nullcontext
+        details = {}
+        with patch.dict(sys.modules, {"telethon": fake_telethon(), "external_sources": external,
+                                      "telegram_session_lock": lock}), \
+             patch.object(cleanup, "_recent_telegram_members") as log, \
+             patch.object(cleanup, "_telegram_reason", return_value=None):
+            _, count = cleanup._scan_telegram("channel", "Канал", details, recent_limit=200)
+        client.iter_participants.assert_called_once_with("channel", limit=200)
+        log.assert_not_called()
+        self.assertEqual(count, 200)
+        self.assertEqual(details["list_count"], 200)
+
     def test_historical_weak_candidates_are_checked(self):
         users = {i: SimpleNamespace(id=i, first_name="Имя 💗", last_name="", username="")
                  for i in (1, 2)}
