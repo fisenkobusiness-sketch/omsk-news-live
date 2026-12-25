@@ -8,15 +8,33 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from vk_export_store import import_csv, post_id, read_csv
+from vk_export_store import import_csv, metrics, post_id, read_csv
 from vk_export_automation import (
     _calendar_set_date, _choose_option, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
     _wait_for_download,
-    ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
+    collection_flows, ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_collection_reuses_navigation_for_both_reports_and_groups(self):
+        steps = [{"text": "Статистика"}, {"action": "open_export"}, {"text": "Экспортировать"}]
+        saved = [{"group_id": 133335843, "kind": "posts", "days": 30, "steps": steps}]
+        flows = {(f["group_id"], f["kind"]): f for f in collection_flows(saved)}
+        self.assertEqual(len(flows), 4)
+        self.assertFalse(flows[133335843, "common"]["shared_navigation"])
+        self.assertTrue(flows[76091195, "posts"]["shared_navigation"])
+        self.assertTrue(flows[76091195, "common"]["shared_navigation"])
+        self.assertEqual(flows[76091195, "common"]["steps"], steps)
+        self.assertEqual(len(saved), 1)
+
+    def test_daily_criterion_and_content_metrics(self):
+        self.assertEqual(metrics({"Критерий": "Охват неподписчиков", "Значение": "1 234"})
+                         ["reach_non_subscribers"], 1234)
+        self.assertEqual(metrics({"Критерий": "Отписки", "Значение": "-3"})["unsubscribed"], -3)
+        self.assertEqual(metrics({"Охват": "100", "Лайки": "2", "Закладки": "4"})["bookmarks"], 4)
+        self.assertIsNone(metrics({"Критерий": "Пол", "Значение": "123"})["likes"])
+
     def test_error_detail_keeps_reason_without_tokens(self):
         detail = _error_detail(RuntimeError("Download.save_as: canceled https://example.org/?token=abc token=secret\nCall log"))
         self.assertIn("Download.save_as: canceled", detail)
