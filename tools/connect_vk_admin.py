@@ -6,6 +6,7 @@ import argparse
 import os
 import secrets
 import sys
+import tempfile
 import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -39,25 +40,46 @@ def authorization_code(value: str, expected_state: str) -> str:
         raise RuntimeError("Код авторизации не введён.")
     parsed = urlparse(value)
     query = parse_qs(parsed.query)
-    if parsed.fragment:
-        query.update(parse_qs(parsed.fragment))
+    expected = urlparse(REDIRECT_URI)
+    if (parsed.scheme, parsed.netloc, parsed.path) != (expected.scheme, expected.netloc, expected.path):
+        raise RuntimeError("Вставь полный адрес возврата oauth.vk.com/blank.html.")
     if query.get("error"):
-        raise RuntimeError("ВК отклонил авторизацию: " + query["error"][0])
+        raise RuntimeError("ВК отклонил авторизацию. Начни вход заново.")
     received_state = (query.get("state") or [""])[0]
-    if received_state and received_state != expected_state:
+    if not secrets.compare_digest(received_state, expected_state):
         raise RuntimeError("Состояние OAuth не совпало; запусти подключение заново.")
-    code = (query.get("code") or [value])[0]
-    if code.startswith("http") or "code=" in code:
+    code = (query.get("code") or [""])[0]
+    if not code:
         raise RuntimeError("Не удалось извлечь код из адреса возврата ВК.")
     return code
 
 
+def save_legacy_token(token: str) -> None:
+    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=TOKEN_FILE.parent,
+                                         prefix="vk-inbox-", suffix=".tmp", delete=False) as out:
+            name = out.name
+            out.write(token + "\n")
+        os.replace(name, TOKEN_FILE)
+        name = None
+    finally:
+        if name:
+            Path(name).unlink(missing_ok=True)
+
+
 def legacy_main() -> int:
     try:
+        if os.getenv("VK_INBOX_USER_TOKEN", "").strip():
+            raise RuntimeError("Удали VK_INBOX_USER_TOKEN из настроек запуска перед подключением.")
+        if auth.OAUTH_FILE.exists():
+            raise RuntimeError("Уже настроен вход VK ID. Для него используй --vk-id.")
         client_id = read_required(APP_ID_FILE, "ID приложения")
         client_secret = read_required(APP_SECRET_FILE, "защищённый ключ приложения")
-        int(client_id)
-    except (OSError, ValueError, RuntimeError) as exc:
+        if not client_id.isdigit():
+            raise RuntimeError("ID приложения должен состоять из цифр.")
+    except (OSError, RuntimeError) as exc:
         print(f"Не удалось начать подключение: {exc}", flush=True)
         return 1
 
@@ -69,6 +91,7 @@ def legacy_main() -> int:
         "scope": "wall",
         "response_type": "code",
         "state": state,
+        "v": auth.API_VERSION,
     }
     url = f"{OAUTH_AUTHORIZE}?{urlencode(params)}"
     print("Откроется официальная страница ВК. Войди именно аккаунтом администратора группы.", flush=True)
@@ -82,25 +105,30 @@ def legacy_main() -> int:
     try:
         returned_url = input("Адрес возврата ВК: ").strip()
         code = authorization_code(returned_url, state)
-        response = requests.get(
+        response = requests.post(
             OAUTH_TOKEN,
-            params={
+            data={
                 "client_id": client_id,
                 "client_secret": client_secret,
                 "redirect_uri": REDIRECT_URI,
                 "code": code,
+                "v": auth.API_VERSION,
             },
             timeout=30,
         )
-        response.raise_for_status()
         result = response.json()
-        if result.get("error"):
-            raise RuntimeError(
-                str(result.get("error_description") or result.get("error"))
-            )
+        if not isinstance(result, dict) or response.status_code >= 400 or result.get("error"):
+            error = result.get("error") if isinstance(result, dict) else None
+            safe_code = error if isinstance(error, str) and error.replace("_", "").isalnum() and len(error) <= 60 else ""
+            raise RuntimeError("ВК не выдал ключ через этот способ входа" +
+                               (f" ({safe_code})" if safe_code else "") + ".")
         access_token = str(result.get("access_token") or "").strip()
         if not access_token:
             raise RuntimeError("ВК не вернул пользовательский токен.")
+        print("Проверяю чтение предложки «Голоса» и «Жести» без изменений в группах…", flush=True)
+        auth.validate_suggestions(access_token, [
+            VK_GROUPS["omskgolos"]["screen_name"], VK_GROUPS["ghest_omska"]["screen_name"],
+        ])
         if TOKEN_FILE.exists() and TOKEN_FILE.read_text(encoding="utf-8").strip():
             confirmation = input(
                 "В файле уже есть токен. Для замены введи REPLACE: "
@@ -108,12 +136,12 @@ def legacy_main() -> int:
             if confirmation != "REPLACE":
                 print("Существующий токен оставлен без изменений.", flush=True)
                 return 1
-        TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
-        temporary = TOKEN_FILE.with_suffix(".tmp")
-        temporary.write_text(access_token + "\n", encoding="utf-8")
-        temporary.replace(TOKEN_FILE)
-    except (requests.RequestException, OSError, ValueError, RuntimeError, EOFError):
-        print("Не удалось получить токен ВК. Проверь вход и настройки приложения.", flush=True)
+        save_legacy_token(access_token)
+    except (requests.RequestException, ValueError):
+        print("Не удалось прочитать ответ ВК. Прежний ключ сохранён.", flush=True)
+        return 1
+    except (OSError, RuntimeError, EOFError) as exc:
+        print(f"Не удалось подключить ВК: {exc} Прежний ключ сохранён.", flush=True)
         return 1
 
     print(f"✅ Пользовательский токен сохранён в {TOKEN_FILE}", flush=True)
@@ -124,13 +152,12 @@ def legacy_main() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Подключение администратора ВК")
-    parser.add_argument("--legacy", action="store_true", help="Старый вход без обновления ключа")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--legacy", action="store_true", help="Вход существующего приложения VK")
+    mode.add_argument("--vk-id", action="store_true", help="Вход через отдельное приложение VK ID")
     parser.add_argument("--redirect-uri", default=os.getenv("VK_ID_REDIRECT_URI", auth.DEFAULT_REDIRECT))
     args = parser.parse_args()
-    if args.legacy:
-        if auth.OAUTH_FILE.exists():
-            print("Уже настроено обновление VK ID. Старый вход не заменяет эти данные.", flush=True)
-            return 1
+    if not args.vk_id:
         return legacy_main()
     try:
         if os.getenv("VK_INBOX_USER_TOKEN", "").strip():

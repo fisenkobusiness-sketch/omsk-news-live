@@ -284,7 +284,10 @@ def validate_suggestions(access_token: str, group_names: list[str]) -> None:
         if not isinstance(payload, dict) or response.status_code >= 400 or payload.get("error"):
             error = payload.get("error") if isinstance(payload, dict) else None
             code = error.get("error_code") if isinstance(error, dict) else None
-            raise VKAuthError(f"ВК не разрешил проверку {method}" + (f" (код {int(code)})." if isinstance(code, int) else "."))
+            hints = {5: "ключ недействителен или истёк", 15: "нет доступа к сообществу или методу",
+                     27: "ключ сообщества не подходит", 1051: "тип ключа не поддерживается"}
+            detail = f" (код {code}: {hints.get(code, 'отказ API')})" if isinstance(code, int) else ""
+            raise VKAuthError(f"ВК не разрешил проверку {method}{detail}.")
         if "response" not in payload:
             raise VKAuthError("Неожиданный ответ ВК при проверке предложек.")
         return payload["response"]
@@ -297,4 +300,7 @@ def validate_suggestions(access_token: str, group_names: list[str]) -> None:
         group_id = ids.get(name.casefold())
         if not group_id:
             raise VKAuthError(f"Не найдено сообщество {name}.")
-        call("wall.get", owner_id=-group_id, filter="suggests", count=1)
+        try:
+            call("wall.get", owner_id=-group_id, filter="suggests", count=1)
+        except VKAuthError as exc:
+            raise VKAuthError(f"{name}: {exc}") from None
