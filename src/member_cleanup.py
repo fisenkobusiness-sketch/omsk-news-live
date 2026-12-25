@@ -27,6 +27,7 @@ VK_API_VERSION = "5.199"
 HTTP_TIMEOUT = 20
 PAGE_SIZE = 1000
 MAX_MESSAGES_PER_SCAN = 60
+QUICK_RECENT_MEMBERS = 200
 MAX_NICKNAME_REVIEWS_PER_SCAN = 10
 REVIEW_PAGE_SIZE = 20
 REVIEW_PAGE_TTL = 24 * 60 * 60
@@ -438,7 +439,7 @@ def _vk_reason(user: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
-def _recent_telegram_members(client: Any, entity: Any) -> dict[int, Any]:
+def _recent_telegram_members(client: Any, entity: Any, limit: int | None = None) -> dict[int, Any]:
     """Recover currently joined users from the accessible recent admin log."""
     from telethon import functions, types
 
@@ -475,12 +476,15 @@ def _recent_telegram_members(client: Any, entity: Any) -> dict[int, Any]:
                 continue
             if user_id is not None and int(user_id) not in latest:
                 latest[int(user_id)] = (joined, users.get(int(user_id)))
+        if limit and sum(joined and user is not None for joined, user in latest.values()) >= limit:
+            break
         next_id = min(int(event.id) for event in events)
         if max_id and next_id >= max_id:
             break
         max_id = next_id
-    return {user_id: user for user_id, (joined, user) in latest.items()
-            if joined and user is not None}
+    members = [(user_id, user) for user_id, (joined, user) in latest.items()
+               if joined and user is not None]
+    return dict(members[:limit] if limit else members)
 
 
 class _MemberAbsentError(RuntimeError):
@@ -506,7 +510,8 @@ def _current_telegram_participant(client: Any, entity: Any, participant: Any) ->
 
 
 def _scan_telegram(
-    group_key: str, group_name: str, details: dict[str, Any] | None = None,
+    group_key: str, group_name: str, details: dict[str, Any] | None = None, *,
+    recent_limit: int | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     try:
         from external_sources import _new_telegram_client
@@ -561,6 +566,15 @@ def _scan_telegram(
                 details["total"] = getattr(full, "participants_count", None)
             except Exception:
                 details["total"] = None
+            if recent_limit:
+                # The participant list has no guaranteed join order. Use the
+                # admin log for the quick check's most recent joins.
+                recent = _recent_telegram_members(client, entity, limit=recent_limit)
+                for user_id, user in recent.items():
+                    seen.add(user_id)
+                    details["log_count"] += 1
+                    inspect_user(user)
+                return found, len(seen)
             try:
                 for user in client.iter_participants(entity, limit=None):
                     user_id = int(getattr(user, "id", 0) or 0)
@@ -712,8 +726,9 @@ def member_cleanup_menu() -> dict[str, Any]:
     rows.append([{"text": "🔍 Глубокая проверка", "callback_data": "mc:deep"}])
     return {
         "text": (
-            "Выбери Telegram-сообщество. Проверю удалённые аккаунты и сочетание "
-            "аватарки, варианта ника и ссылки. Кандидатов покажу для ручного решения."
+            "Выбери Telegram-сообщество. Проверю удалённые аккаунты и подозрительных "
+            "пользователей среди 200 последних вступивших, доступных в журнале. "
+            "Кандидатов покажу для ручного решения."
         ),
         "reply_markup": {"inline_keyboard": rows},
     }
@@ -722,7 +737,7 @@ def member_cleanup_menu() -> dict[str, Any]:
 def _scan_group(platform: str, group_key: str, details: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], int]:
     if platform == "Telegram":
         group_name = TELEGRAM_TARGETS[group_key]
-        return _scan_telegram(group_key, group_name, details)
+        return _scan_telegram(group_key, group_name, details, recent_limit=QUICK_RECENT_MEMBERS)
     if platform == "VK":
         raise RuntimeError("Очистка участников ВК отключена: нет рабочего API-доступа.")
     raise RuntimeError("Неизвестная площадка.")
@@ -1218,7 +1233,9 @@ def _review_page_sent_count(page_key: str) -> int:
 def _deep_menu() -> dict[str, Any]:
     buttons = [{"text": label, "callback_data": f"mc:di:{key}"}
                for key, label in TELEGRAM_TARGETS.items()]
-    return {"text": "Выбери канал для глубокой проверки. Поиск идёт по именам через Telegram API.",
+    return {"text": ("Выбери канал для глубокой проверки. Поиск идёт путём перебора символов "
+                     "в именах, поэтому он дольше обычного. Так можно найти подписчиков, "
+                     "которых нет в обычной выдаче Telegram."),
             "reply_markup": {"inline_keyboard": [buttons[i:i + 2] for i in range(0, len(buttons), 2)]}}
 
 
