@@ -188,6 +188,18 @@ class ExportStoreTests(unittest.TestCase):
         field.evaluate.assert_called_once()
         calendar.assert_not_called()
 
+    def test_date_types_digits_before_other_methods(self):
+        page, field = MagicMock(), MagicMock()
+        field.get_attribute.return_value = "text"
+        field.is_editable.return_value = True
+        field.input_value.side_effect = ["19.12.2026", "26.11.2026"]
+        with patch("vk_export_automation._date_field", return_value=field), \
+             patch("vk_export_automation._calendar_set_date") as calendar:
+            _set_export_date(page, "Дата начала", date(2026, 11, 26))
+        field.press_sequentially.assert_called_once_with("26112026", delay=100, timeout=6000)
+        field.fill.assert_not_called()
+        calendar.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
