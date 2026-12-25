@@ -32,6 +32,21 @@ class DeepControlTests(unittest.TestCase):
             self.assertNotIn("mc:dv:test", buttons)
             self.assertIn("🟢 Выполняется", text)
 
+    def test_live_totals_include_new_candidates_without_marking_them_checked(self):
+        cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "completed",
+                  "offset": 270, "total": 270, "sent": 0}
+        stats = {**self.stats, "review_total": 275, "review_checked": 270, "review_remaining": 5}
+        text, markup = cleanup._deep_control_payload("test", stats, None, cursor)
+        self.assertIn("Проверено записей: 270 из 275", text)
+        self.assertIn("Осталось: 5", text)
+        self.assertIn("mc:dv:test", str(markup))
+
+    def test_total_is_visible_before_first_review(self):
+        stats = {**self.stats, "review_total": 3, "review_checked": 0, "review_remaining": 3}
+        text, _ = cleanup._deep_control_payload("test", stats, "running", {})
+        self.assertIn("Проверено записей: 0 из 3", text)
+        self.assertIn("Осталось: 3", text)
+
     def test_completed_review_can_run_again_when_collection_grows(self):
         cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "completed", "source_profiles": 100, "offset": 5, "total": 5}
         _, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
