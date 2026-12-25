@@ -439,18 +439,29 @@ def _vk_reason(user: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
-def _recent_telegram_members(client: Any, entity: Any, limit: int | None = None) -> dict[int, Any]:
-    """Recover currently joined users from the accessible recent admin log."""
+def _recent_telegram_members(
+    client: Any, entity: Any, limit: int | None = None, *,
+    current_only: bool = False, details: dict[str, Any] | None = None,
+) -> dict[int, Any]:
+    """Read recent joins, optionally confirming each current membership."""
     from telethon import functions, types
 
     latest: dict[int, tuple[bool, Any]] = {}
+    details = details if details is not None else {}
+    confirmed = 0
     max_id = 0
     while True:
-        result = client(functions.channels.GetAdminLogRequest(
-            channel=entity, q="",
-            events_filter=types.ChannelAdminLogEventsFilter(join=True, invite=True, leave=True),
-            max_id=max_id, min_id=0, limit=100,
-        ))
+        try:
+            result = client(functions.channels.GetAdminLogRequest(
+                channel=entity, q="",
+                events_filter=types.ChannelAdminLogEventsFilter(join=True, invite=True, leave=True),
+                max_id=max_id, min_id=0, limit=100,
+            ))
+        except Exception as exc:
+            if not current_only:
+                raise
+            details["log_warning"] = f"Чтение журнала прервано ({type(exc).__name__})."
+            break
         events = result.events
         if not events:
             break
@@ -475,7 +486,33 @@ def _recent_telegram_members(client: Any, entity: Any, limit: int | None = None)
             else:
                 continue
             if user_id is not None and int(user_id) not in latest:
-                latest[int(user_id)] = (joined, users.get(int(user_id)))
+                user_id = int(user_id)
+                user = users.get(user_id)
+                if current_only and joined and user is not None:
+                    try:
+                        joined = _current_telegram_participant(client, entity, user) is not None
+                    except Exception as exc:
+                        if isinstance(exc, ValueError) or type(exc).__name__ in {
+                            "UserIdInvalidError", "PeerIdInvalidError", "UserPrivacyRestrictedError",
+                        }:
+                            details["quick_unconfirmed"] = int(details.get("quick_unconfirmed") or 0) + 1
+                            latest[user_id] = (False, None)
+                            continue
+                        details["log_warning"] = (
+                            f"Не удалось подтвердить членство ({type(exc).__name__})."
+                        )
+                        break
+                    finally:
+                        time.sleep(0.5)
+                latest[user_id] = (joined, user)
+                if joined and user is not None:
+                    confirmed += 1
+                    if current_only and confirmed % 10 == 0 and details.get("_progress"):
+                        details["_progress"]("collecting", {"found": confirmed, "total": limit})
+                    if current_only and limit and confirmed >= limit:
+                        break
+        if details.get("log_warning") and current_only:
+            break
         if limit and sum(joined and user is not None for joined, user in latest.values()) >= limit:
             break
         next_id = min(int(event.id) for event in events)
@@ -503,7 +540,8 @@ def _current_telegram_participant(client: Any, entity: Any, participant: Any) ->
             return None
         raise
     if isinstance(current, types.ChannelParticipantLeft) or (
-        isinstance(current, types.ChannelParticipantBanned) and current.left
+        isinstance(current, types.ChannelParticipantBanned) and
+        (current.left or getattr(getattr(current, "banned_rights", None), "view_messages", False))
     ):
         return None
     return current
@@ -569,7 +607,10 @@ def _scan_telegram(
             if recent_limit:
                 # The participant list has no guaranteed join order. Use the
                 # admin log for the quick check's most recent joins.
-                recent = _recent_telegram_members(client, entity, limit=recent_limit)
+                client.flood_sleep_threshold = 0
+                recent = _recent_telegram_members(
+                    client, entity, limit=recent_limit, current_only=True, details=details,
+                )
                 for user_id, user in recent.items():
                     seen.add(user_id)
                     details["log_count"] += 1
@@ -1773,13 +1814,21 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
         suspicious = [candidate for candidate in current_pending
                       if candidate.get("reason_code") not in {"deleted", "nickname_review"}]
         result_status = "на паузе" if profile_stats.get("deferred") or profile_stats.get("unavailable") else "завершена"
+        if details.get("log_warning"):
+            result_status = "завершена частично"
+        population = (f"Подтверждено действующих участников: {scanned} из {QUICK_RECENT_MEMBERS}."
+                      if platform == "Telegram" else f"Найдено профилей: {scanned}.")
         summary_text = (
             f"Проверка «{group_name}» {result_status}.\n"
-            f"Найдено профилей: {scanned}.\n"
+            f"{population}\n"
             f"Удалённых аккаунтов: {len(deleted)}.\n"
             f"Кандидатов на проверку: {len(suspicious)}."
         )
         if platform == "Telegram":
+            if scanned < QUICK_RECENT_MEMBERS and not details.get("log_warning"):
+                summary_text += "\nВ доступном журнале меньше 200 подтверждённых участников."
+            if details.get("quick_unconfirmed"):
+                summary_text += f"\nНе удалось подтвердить отдельные профили: {details['quick_unconfirmed']}."
             summary_text += f"\nПроверено профилей: {int(profile_stats.get('checked') or 0)}."
             if profile_stats.get("deferred"):
                 summary_text += f"\n⏸ Осталось проверить: {int(profile_stats['deferred'])}."
@@ -1787,7 +1836,9 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str, *,
                 summary_text += f"\nЧасть профилей недоступна для проверки: {profile_stats['unavailable']}."
             if profile_stats.get("deferred"):
                 summary_text += "\nЕсть ещё профили для проверки."
-            if any(details.get(key) for key in ("list_warning", "log_warning", "search_warning")):
+            if details.get("log_warning"):
+                summary_text += "\n⚠️ " + str(details["log_warning"])
+            elif any(details.get(key) for key in ("list_warning", "search_warning")):
                 summary_text += "\n⚠️ Часть источников участников недоступна."
             try:
                 _record_coverage(group_key, details)
