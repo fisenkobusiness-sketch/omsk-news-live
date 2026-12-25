@@ -1,0 +1,281 @@
+"""Read accessible Telegram profile evidence for manual review of explicit adult promotion."""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+import re
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE_FILE = ROOT / "runtime" / "profile_evidence_v6.sqlite3"
+CACHE_TTL = 6 * 60 * 60
+PARTIAL_TTL = 15 * 60
+MAX_PROFILES_PER_RUN = 80
+SESSION_BATCH = 20
+REQUEST_GAP = 1.2
+
+URL = re.compile(r"(?:https?://|tg://|www\.|(?:t|telegram)\.me/)[^\s]+", re.I)
+ADULT = re.compile(r"🔞|18\s*\+|\b(?:порно\w*|porn\w*|onlyfans|эротик\w*|интим\w*|нюдс\w*|nude\w*|запретн\w*)", re.I)
+INVITATION = re.compile(r"\b(?:тут|здесь|перейд\w*|найд[её]ш\w*|ссылк\w*|подпис\w*|смотр\w*|получ\w*|бесплатн\w*)\b", re.I)
+LIMITED_ERRORS = {"UserPrivacyRestrictedError", "ChannelPrivateError", "ChannelInvalidError",
+                  "MsgIdInvalidError", "PeerIdInvalidError", "UserIdInvalidError",
+                  "UsernameNotOccupiedError", "StoriesNeverCreatedError"}
+
+
+def _links(obj: Any) -> list[str]:
+    links = []
+    for field in ("entities", "media_areas"):
+        for item in getattr(obj, field, None) or ():
+            url = getattr(item, "url", None)
+            if isinstance(url, str) and URL.search(url):
+                links.append(url)
+    markup = getattr(obj, "reply_markup", None)
+    for row in getattr(markup, "rows", None) or ():
+        for button in getattr(row, "buttons", None) or ():
+            url = getattr(button, "url", None)
+            if isinstance(url, str) and URL.search(url):
+                links.append(url)
+    return links
+
+
+def _promotion(text: str, links: list[str] | None = None) -> bool:
+    # A link, a name, a photo or an age label alone never establishes a match.
+    return bool((URL.search(text) or links) and ADULT.search(text) and INVITATION.search(text))
+
+
+def profile_signal(full_result: Any, stories: Any = None, weak_nickname: bool = False,
+                   photo_visible: bool = False, channel_message: Any = None) -> str | None:
+    """Require a visible photo and an explicit adult invitation with a link in one source."""
+    full = getattr(full_result, "full_user", None)
+    if full is None or not photo_visible:
+        return None
+    if _promotion(str(getattr(full, "about", "") or "")):
+        return "В био есть приглашение к взрослому контенту и ссылка. Проверьте вручную."
+    if channel_message is not None and _promotion(
+        str(getattr(channel_message, "message", "") or ""), _links(channel_message)
+    ):
+        return "В публикации привязанного канала есть приглашение к взрослому контенту и ссылка. Проверьте вручную."
+    story_list = stories if stories is not None else getattr(full, "stories", None)
+    for story in getattr(story_list, "stories", None) or ():
+        if _promotion(str(getattr(story, "caption", "") or ""), _links(story)):
+            return "В активной сторис есть приглашение к взрослому контенту и ссылка. Проверьте вручную."
+    return None
+
+
+def _cache_db(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=30)
+    db.execute("""CREATE TABLE IF NOT EXISTS evidence (
+        user_id TEXT PRIMARY KEY, at INTEGER NOT NULL, status TEXT NOT NULL, signal TEXT
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS evidence_age ON evidence(at)")
+    db.execute("DELETE FROM evidence WHERE at < ?", (int(time.time()) - CACHE_TTL,))
+    db.commit()
+    return db
+
+
+def _read_cache(path: Path, user_ids: list[int]) -> dict[str, Any]:
+    with closing(_cache_db(path)) as db:
+        result = {}
+        for user_id in set(user_ids):
+            row = db.execute("SELECT at,status,signal FROM evidence WHERE user_id=?", (str(user_id),)).fetchone()
+            if row:
+                result[str(user_id)] = {"at": row[0], "status": row[1], "signal": row[2]}
+        return result
+
+
+def _write_cache(path: Path, cache: dict[str, Any]) -> None:
+    with closing(_cache_db(path)) as db:
+        with db:
+            db.executemany("""INSERT INTO evidence(user_id,at,status,signal) VALUES (?,?,?,?)
+                ON CONFLICT(user_id) DO UPDATE SET at=excluded.at,status=excluded.status,signal=excluded.signal""",
+                ((key, entry["at"], entry["status"], entry.get("signal")) for key, entry in cache.items()))
+
+def _photo_visible(user: Any) -> bool | None:
+    if user is None:
+        return None
+    photo = getattr(user, "photo", None)
+    if photo is not None:
+        return type(photo).__name__ not in {"UserProfilePhotoEmpty", "PhotoEmpty"}
+    return None if getattr(user, "min", False) else False
+
+
+class _Interrupted(Exception):
+    pass
+
+
+def enrich_candidates(
+    candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
+    session_lock: Callable[[], Any], cache_path: Path = CACHE_FILE, *,
+    stop_event: Any = None,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Inspect accessible sources in bounded sessions. Never ban or fetch external URLs."""
+    from telethon import functions, types
+
+    cache = _read_cache(cache_path, [int(item["user_id"]) for item in candidates])
+    now = int(time.time())
+    cache = {key: value for key, value in cache.items()
+             if isinstance(value, dict) and now - int(value.get("at") or 0) < CACHE_TTL}
+
+    def eligible(item: dict[str, Any]) -> bool:
+        return (item.get("reason_code") in {"nickname_review", "profile_probe", "suspicious"}
+                and item.get("target_nickname")
+                and item.get("photo_visible") is not False)
+
+    targets = [item for item in candidates if eligible(item)]
+    waiting = []
+    for item in targets:
+        entry = cache.get(str(item["user_id"]))
+        ttl = CACHE_TTL if entry and entry.get("status") == "checked" else PARTIAL_TTL
+        if not entry or now - int(entry.get("at") or 0) >= ttl:
+            waiting.append(item)
+
+    halted = False
+    failed = False
+    retry_after = 0
+
+    def stopping() -> bool:
+        return stop_event is not None and stop_event.is_set()
+
+    def request(client: Any, req: Any) -> Any:
+        if stopping():
+            raise _Interrupted()
+        try:
+            return client(req)
+        finally:
+            if stop_event is None:
+                time.sleep(REQUEST_GAP)
+            else:
+                stop_event.wait(REQUEST_GAP)
+
+    def channel_message(client: Any, full_result: Any) -> tuple[Any, bool]:
+        full = full_result.full_user
+        channel_id = getattr(full, "personal_channel_id", None)
+        message_id = getattr(full, "personal_channel_message", None)
+        if not channel_id:
+            return None, False
+        if not message_id:
+            return None, True
+        chat = next((c for c in getattr(full_result, "chats", ()) or ()
+                     if getattr(c, "id", None) == channel_id), None)
+        access_hash = getattr(chat, "access_hash", None)
+        if access_hash is None:
+            return None, True
+        channel = types.InputChannel(channel_id=channel_id, access_hash=access_hash)
+        try:
+            result = request(client, functions.channels.GetMessagesRequest(
+                channel=channel, id=[types.InputMessageID(id=message_id)]))
+        except Exception as exc:
+            if type(exc).__name__ in LIMITED_ERRORS:
+                return None, True
+            raise
+        messages = getattr(result, "messages", ()) or ()
+        return next((m for m in messages if getattr(m, "id", None) == message_id), None), not bool(messages)
+
+    for start in range(0, min(len(waiting), MAX_PROFILES_PER_RUN), SESSION_BATCH):
+        if halted or stopping():
+            break
+        batch = waiting[start:min(start + SESSION_BATCH, MAX_PROFILES_PER_RUN)]
+        with session_lock():
+            client = client_factory()
+            try:
+                client.flood_sleep_threshold = 0
+                client.connect()
+                if not client.is_user_authorized():
+                    raise RuntimeError("Telegram-сессия не авторизована.")
+                for item in batch:
+                    if stopping():
+                        break
+                    user_id = int(item["user_id"])
+                    signal = None
+                    status = "checked"
+                    try:
+                        access_hash = item.get("access_hash")
+                        if access_hash is not None:
+                            peer = types.InputPeerUser(user_id=user_id, access_hash=int(access_hash))
+                        else:
+                            try:
+                                peer = client.get_input_entity(user_id)
+                            except ValueError:
+                                peer = None
+                        if peer is None:
+                            status = "limited"
+                            cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": None}
+                            continue
+                        result = request(client, functions.users.GetFullUserRequest(id=peer))
+                        visible = item.get("photo_visible")
+                        user = next((u for u in getattr(result, "users", ()) or ()
+                                     if getattr(u, "id", None) == user_id), None)
+                        current_visible = _photo_visible(user)
+                        if current_visible is not None:
+                            visible = current_visible
+                        if visible is None:
+                            status = "limited"
+                        elif visible:
+                            signal = profile_signal(result, photo_visible=True)
+                            if not signal:
+                                message, limited = channel_message(client, result)
+                                if limited:
+                                    status = "limited"
+                                signal = profile_signal(result, photo_visible=True, channel_message=message)
+                            if not signal:
+                                stories = getattr(result.full_user, "stories", None)
+                                if stories is None:
+                                    try:
+                                        stories = request(client, functions.stories.GetPeerStoriesRequest(peer=peer)).stories
+                                    except Exception as exc:
+                                        if type(exc).__name__ in LIMITED_ERRORS:
+                                            status = "limited"
+                                        else:
+                                            raise
+                                signal = profile_signal(result, stories, photo_visible=True)
+                            if signal:
+                                status = "checked"
+                    except _Interrupted:
+                        halted = True
+                        break
+                    except Exception as exc:
+                        if type(exc).__name__ == "FloodWaitError":
+                            retry_after = max(1, int(getattr(exc, "seconds", 60)))
+                            halted = True
+                            break
+                        if type(exc).__name__ in LIMITED_ERRORS:
+                            status = "limited"
+                        else:
+                            failed = True
+                            halted = True
+                            break
+                    cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": signal}
+            finally:
+                if client.is_connected():
+                    client.disconnect()
+        _write_cache(cache_path, cache)
+
+    enriched = []
+    stats = {"checked": 0, "unconfirmed": 0, "unavailable": 0, "deferred": 0, "limited": 0}
+    if failed:
+        stats["unavailable"] = 1
+    if retry_after:
+        stats["retry_after"] = retry_after
+    for candidate in candidates:
+        item = dict(candidate)
+        if eligible(item):
+            entry = cache.get(str(item["user_id"]))
+            if not entry:
+                stats["deferred"] += 1
+                stats["unconfirmed"] += 1
+            else:
+                if entry.get("status") == "checked":
+                    stats["checked"] += 1
+                else:
+                    stats["limited"] += 1
+                if entry.get("signal"):
+                    item["reason_code"] = "profile_evidence"
+                    item["reason"] = entry["signal"]
+                else:
+                    stats["unconfirmed"] += 1
+        if item.get("reason_code") != "profile_probe":
+            enriched.append(item)
+    return enriched, stats

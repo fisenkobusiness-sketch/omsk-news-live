@@ -7,7 +7,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 import requests
-from ml_model import train as train_engagement_model
+from ml_model import evaluate_views as evaluate_views_model, train as train_engagement_model, train_views as train_views_model, train_metric
+from measurement_timing import HORIZONS, TOLERANCE_SECONDS, migrate_measurements, publication_timestamp
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src"
@@ -17,7 +18,10 @@ DB_PATH = RUNTIME / "smm_poiskovik_engagement.sqlite3"
 LOG_PATH = RUNTIME / "smm_poiskovik_engagement.log"
 VK_VERSION = "5.199"
 POLL_SECONDS = 60
-CHECKPOINTS_HOURS = (1, 3)
+CHECKPOINTS_HOURS = HORIZONS
+TRAIN_INTERVAL_SECONDS = 15 * 60
+_LAST_STATS_ERROR = float("-inf")
+_LAST_STATS_CALL = 0.0
 POSTS_PER_GROUP = 100
 VK_TIMEOUT = 20
 AUDIENCES = {
@@ -49,13 +53,16 @@ def read_secret(filename: str, env_name: str) -> str:
 
 def vk_call(token: str, method: str, **params: Any) -> Any:
     params.update(access_token=token, v=VK_VERSION)
-    response = requests.get(
-        f"https://api.vk.com/method/{method}",
-        params=params,
-        timeout=VK_TIMEOUT,
-    )
-    response.raise_for_status()
-    data = response.json()
+    try:
+        response = requests.get(
+            f"https://api.vk.com/method/{method}",
+            params=params,
+            timeout=VK_TIMEOUT,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except requests.exceptions.RequestException as exc:
+        raise RuntimeError(f"VK API {method}: {str(exc).replace(token, '[скрыт]')}") from None
     if not isinstance(data, dict):
         raise RuntimeError(
             f"VK API {method}: ожидался JSON-объект, получен {type(data).__name__}"
@@ -119,6 +126,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
             notified_1h INTEGER NOT NULL DEFAULT 0, notified_3h INTEGER NOT NULL DEFAULT 0,
             created_at INTEGER NOT NULL)""")
         db.execute("CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        migrate_measurements(db)
         db.commit()
 
 @contextmanager
@@ -178,34 +186,57 @@ def isolated_prediction(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return data.get("topics", [])
 
 def store_observations(db_path: Path, audience: str, topics: list[dict[str, Any]]) -> int:
+    """Store one observation per publication so each checkpoint has one publication time."""
     stored = 0
     with db_connect(db_path) as db:
         for topic in topics:
             prediction = topic.get("prediction") or {}
-            members = topic.get("members") or []
-            member_ids = sorted({int(m.get("id")) for m in members
-                                 if isinstance(m, dict) and str(m.get("id", "")).isdigit()})
-            if not member_ids:
-                continue
-            ids_json = json.dumps(member_ids, separators=(",", ":"))
-            observation_id = hashlib.sha256(f"{audience}|{ids_json}".encode("utf-8")).hexdigest()
-            cursor = db.execute("""INSERT OR IGNORE INTO observations (
-                observation_id,audience,audience_name,member_posts_json,member_ids_json,predicted_at,score,prediction,
-                initial_views,initial_likes,initial_comments,initial_reposts,created_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (observation_id, audience, AUDIENCES[audience]["name"],
-                 json.dumps(members, ensure_ascii=False), ids_json, now_ts(),
-                 float(prediction.get("priority_score", 0) or 0),
-                 str(prediction.get("prediction", "unknown")),
-                 int(topic.get("views", 0) or 0), int(topic.get("likes", 0) or 0),
-                 int(topic.get("comments", 0) or 0), int(topic.get("reposts", 0) or 0), now_ts()))
-            stored += max(0, cursor.rowcount)
-        db.commit()
+            for member in topic.get("members") or []:
+                if not isinstance(member, dict):
+                    continue
+                post = member.get("post", member)
+                if not isinstance(post, dict):
+                    continue
+                try:
+                    post_id = int(post["id"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                published = publication_timestamp(post)
+                if post_id <= 0 or published is None:
+                    continue
+                ids_json = json.dumps([post_id], separators=(",", ":"))
+                observation_id = hashlib.sha256(f"{audience}|{ids_json}".encode("utf-8")).hexdigest()
+                cursor = db.execute("""INSERT OR IGNORE INTO observations (
+                    observation_id,audience,audience_name,member_posts_json,member_ids_json,
+                    predicted_at,published_at,score,prediction,initial_views,initial_likes,
+                    initial_comments,initial_reposts,created_at
+                    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (observation_id, audience, AUDIENCES[audience]["name"],
+                     json.dumps([post], ensure_ascii=False), ids_json, now_ts(), published,
+                     float(prediction.get("priority_score", 0) or 0),
+                     str(prediction.get("prediction", "unknown")),
+                     *(int(post.get(key, 0) or 0) for key in ("views", "likes", "comments", "reposts")),
+                     now_ts()))
+                stored += max(0, cursor.rowcount)
     return stored
 
-def fetch_post_counters(token: str, audience: str, post_ids: list[int]) -> dict[int, dict[str, int]]:
+def include_unscored_posts(posts: list[dict[str, Any]], topics: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Measure all own posts, including those rejected by editorial filtering."""
+    represented = set()
+    for topic in topics:
+        for member in topic.get("members") or []:
+            if isinstance(member, dict):
+                post = member.get("post", member)
+                if isinstance(post, dict) and post.get("id") is not None:
+                    represented.add(str(post["id"]))
+    return topics + [
+        {"members": [post], "prediction": {"prediction": "unscored"}}
+        for post in posts if str(post["id"]) not in represented
+    ]
+
+def fetch_post_counters(token: str, audience: str, post_ids: list[int]) -> dict[int, dict[str, int | None]]:
     group_id = int(AUDIENCES[audience]["group_id"])
-    result: dict[int, dict[str, int]] = {}
+    result: dict[int, dict[str, int | None]] = {}
     for offset in range(0, len(post_ids), 100):
         chunk = post_ids[offset:offset + 100]
         posts_param = ",".join(f"-{group_id}_{pid}" for pid in chunk)
@@ -217,73 +248,141 @@ def fetch_post_counters(token: str, audience: str, post_ids: list[int]) -> dict[
         for item in items:
             if not isinstance(item, dict):
                 continue
+            view_count = (item.get("views") or {}).get("count") if isinstance(item.get("views"), dict) else None
+            if not isinstance(view_count, int) or isinstance(view_count, bool) or view_count < 0:
+                continue
+            def counter(key: str) -> int | None:
+                value = item.get(key)
+                count = value.get("count") if isinstance(value, dict) else None
+                return count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
             pid = int(item.get("id", 0) or 0)
             result[pid] = {
-                "views": int((item.get("views") or {}).get("count", 0) or 0),
-                "likes": int((item.get("likes") or {}).get("count", 0) or 0),
-                "comments": int((item.get("comments") or {}).get("count", 0) or 0),
-                "reposts": int((item.get("reposts") or {}).get("count", 0) or 0),
+                key: counter(key) for key in ("views", "likes", "comments", "reposts")
             }
     return result
 
-def process_due_observations(token: str, db_path: Path = DB_PATH, now: int | None = None) -> None:
+def parse_post_reach(payload: Any, post_id: int) -> dict[str, int | None] | None:
+    """VK exposes total and subscriber reach; preserve missing values as unknown."""
+    if not isinstance(payload, list):
+        return None
+    item = next((v for v in payload if isinstance(v, dict) and str(v.get("post_id")) == str(post_id)), None)
+    if item is None:
+        return None
+
+    def count(*keys: str) -> int | None:
+        for key in keys:
+            value = item.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                return value
+        return None
+
+    total = count("reach_total", "reach_total_count")
+    subscribers = count("reach_subscribers", "reach_subscribers_count")
+    non_subscribers = total - subscribers if total is not None and subscribers is not None and total >= subscribers else None
+    return {"reach_total": total, "reach_subscribers": subscribers, "reach_non_subscribers": non_subscribers}
+
+
+def fetch_post_reach(token: str, audience: str, post_id: int) -> dict[str, int | None] | None:
+    global _LAST_STATS_CALL
+    # VK user-token calls are rate limited. Keep requests spaced apart.
+    wait = 0.35 - (time.monotonic() - _LAST_STATS_CALL)
+    if wait > 0:
+        time.sleep(wait)
+    _LAST_STATS_CALL = time.monotonic()
+    group_id = int(AUDIENCES[audience]["group_id"])
+    payload = vk_call(token, "stats.getPostReach", owner_id=-abs(group_id), post_ids=str(post_id))
+    return parse_post_reach(payload, post_id)
+
+
+def optional_stats_token() -> str:
+    value = os.getenv("VK_STATS_USER_TOKEN", "").strip()
+    path = SECRETS / "vk_stats_user_token.txt"
+    if not value and path.exists():
+        value = path.read_text(encoding="utf-8").strip()
+    return value
+
+
+def process_due_observations(token: str, db_path: Path = DB_PATH, now: int | None = None,
+                             stats_token: str | None = None) -> None:
+    global _LAST_STATS_ERROR
+    fixed_now = now
     now = now if now is not None else now_ts()
-    # A checkpoint is accepted only within a 10-minute window. If the process
-    # was stopped for longer, leave it incomplete rather than label a late value as 1h/3h.
-    tolerance_seconds = 10 * 60
     with db_connect(db_path) as db:
-        rows = db.execute("SELECT * FROM observations WHERE completed_1h=0 OR completed_3h=0 ORDER BY predicted_at").fetchall()
+        rows = db.execute("""
+            SELECT * FROM observations WHERE published_at > 0 AND (
+                (completed_1h=0 AND missed_1h=0) OR
+                (completed_3h=0 AND missed_3h=0) OR
+                (completed_24h=0 AND missed_24h=0)
+            ) ORDER BY published_at
+        """).fetchall()
     for row in rows:
-        age = now - int(row["predicted_at"])
+        now = fixed_now if fixed_now is not None else now_ts()
+        age = now - int(row["published_at"])
         due_hours = []
         for hours in CHECKPOINTS_HOURS:
             if row[f"completed_{hours}h"] or row[f"missed_{hours}h"]:
                 continue
             delta = age - hours * 3600
-            if 0 <= delta <= tolerance_seconds:
+            if 0 <= delta <= TOLERANCE_SECONDS:
                 due_hours.append(hours)
-            elif delta > tolerance_seconds:
+            elif delta > TOLERANCE_SECONDS:
                 with db_connect(db_path) as db:
                     db.execute(f"UPDATE observations SET missed_{hours}h=1 WHERE observation_id=?",
                                (row["observation_id"],))
-                    db.commit()
-                log(f"Пропущена точная точка {hours}h для {row['audience_name']} {row['member_ids_json']}: "
-                    f"возраст {age / 3600:.2f} ч. Поздний замер не засчитывается.")
+                log(f"Пропущена точка {hours}ч для {row['audience_name']} {row['member_ids_json']}: "
+                    f"возраст публикации {age / 3600:.2f} ч.")
         if not due_hours:
             continue
         audience = row["audience"]
-        counters = fetch_post_counters(token, audience, json.loads(row["member_ids_json"]))
-        expected_ids = {int(pid) for pid in json.loads(row["member_ids_json"])}
-        returned_ids = set(counters)
-        if returned_ids != expected_ids:
-            missing_ids = sorted(expected_ids - returned_ids)
-            unexpected_ids = sorted(returned_ids - expected_ids)
-            log(f"Неполный замер {row['audience_name']}: получено {len(returned_ids)}/{len(expected_ids)} постов; "
-                f"не получены ID={missing_ids[:20]}, лишние ID={unexpected_ids[:20]}. Точка не засчитывается.")
+        post_ids = json.loads(row["member_ids_json"])
+        counters = fetch_post_counters(token, audience, post_ids)
+        expected_ids = {int(pid) for pid in post_ids}
+        if set(counters) != expected_ids:
+            log(f"Неполный замер {row['audience_name']}: получено {len(counters)}/{len(expected_ids)}. Точка не засчитывается.")
             continue
-        views = sum(v["views"] for v in counters.values())
-        likes = sum(v["likes"] for v in counters.values())
-        comments = sum(v["comments"] for v in counters.values())
-        reposts = sum(v["reposts"] for v in counters.values())
-        weighted_engagement_rate = (likes + 2 * comments + 4 * reposts) / max(views, 1)
+        def total(key: str) -> int | None:
+            values = [v.get(key) for v in counters.values()]
+            return sum(values) if all(isinstance(v, int) for v in values) else None
+        views, likes, comments, reposts = (total(key) for key in ("views", "likes", "comments", "reposts"))
+        measured_at = fixed_now if fixed_now is not None else now_ts()
+        due_hours = [h for h in due_hours
+                     if 0 <= measured_at - int(row["published_at"]) - h * 3600 <= TOLERANCE_SECONDS]
+        if not due_hours:
+            continue
+        reach = None
+        if stats_token and len(expected_ids) == 1:
+            try:
+                reach = fetch_post_reach(stats_token, audience, next(iter(expected_ids)))
+            except (RuntimeError, ValueError, OSError) as exc:
+                if time.monotonic() - _LAST_STATS_ERROR > 600:
+                    log(f"Статистика охвата VK недоступна: {str(exc).replace(stats_token, '[скрыт]')}. "
+                        "Обычные замеры продолжаются.")
+                    _LAST_STATS_ERROR = time.monotonic()
+        reach = reach or {}
+        score = ((likes + 2 * comments + 4 * reposts) / views
+                 if views and all(v is not None for v in (likes, comments, reposts)) else None)
         with db_connect(db_path) as db:
             for hours in due_hours:
                 db.execute(
                     f"""UPDATE observations SET score_at_{hours}h=?,
                         views_at_{hours}h=?, likes_at_{hours}h=?, comments_at_{hours}h=?,
-                        reposts_at_{hours}h=?, measured_at_{hours}h=?, completed_{hours}h=1
-                        WHERE observation_id=?""",
-                    (weighted_engagement_rate, views, likes, comments, reposts, now, row["observation_id"]),
+                        reposts_at_{hours}h=?, measured_at_{hours}h=?, completed_{hours}h=1,
+                        reach_total_at_{hours}h=?, reach_subscribers_at_{hours}h=?,
+                        reach_non_subscribers_at_{hours}h=? WHERE observation_id=?""",
+                    (score, views, likes, comments, reposts, measured_at, reach.get("reach_total"),
+                     reach.get("reach_subscribers"), reach.get("reach_non_subscribers"), row["observation_id"]),
                 )
-            db.commit()
-        log(f"Контроль {row['audience_name']}: +{age / 3600:.2f} ч, "
-            f"просмотры={views}, лайки={likes}, комментарии={comments}, репосты={reposts}, "
-            f"вовлечённость/просмотры={weighted_engagement_rate:.5f}")
+        log(f"Контроль {row['audience_name']}: возраст публикации {age / 3600:.2f} ч., "
+            f"просмотры={views}, лайки={likes}, комментарии={comments}, репосты={reposts}")
 
 def main() -> None:
     init_db()
     vk_token = read_secret("vk_service_key.txt", "VK_SERVICE_KEY")
-    log("Трекер запущен.")
+    stats_token = optional_stats_token()
+    log("Трекер запущен. Точки от публикации: 1, 3 и 24 ч.")
+    log("Охват VK подключён." if stats_token else
+        "Охват неподписчиков не собирается: нужен VK_STATS_USER_TOKEN или .secrets/vk_stats_user_token.txt.")
+    next_training = 0.0
     while True:
         try:
             for key, audience in AUDIENCES.items():
@@ -291,21 +390,54 @@ def main() -> None:
                 posts = [normalize_post(key, p) for p in raw_posts]
                 fresh = unseen_posts(DB_PATH, key, posts)
                 if fresh:
-                    topics = isolated_prediction(fresh)
-                    added = store_observations(DB_PATH, key, topics)
+                    try:
+                        topics = isolated_prediction(fresh)
+                    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+                        log(f"Редакционная оценка недоступна: {exc}. Замеры постов продолжатся.")
+                        topics = []
+                    added = store_observations(DB_PATH, key, include_unscored_posts(fresh, topics))
                     log(f"{audience['name']}: новых постов {len(fresh)}, сохранено прогнозов {added}.")
-            process_due_observations(vk_token)
-            for horizon in (1, 3):
+            process_due_observations(vk_token, stats_token=stats_token)
+            if time.monotonic() < next_training:
+                time.sleep(POLL_SECONDS)
+                continue
+            next_training = time.monotonic() + TRAIN_INTERVAL_SECONDS
+            for horizon in HORIZONS:
                 model_update = train_engagement_model(horizon=horizon)
                 if model_update.get("trained"):
                     log(f"ML-модель вовлечённости обновлена: {model_update['samples']} завершённых замеров, горизонт {horizon} ч.")
                 for audience_key in AUDIENCES:
                     target_update = train_engagement_model(horizon=horizon, audience=audience_key)
                     if target_update.get("trained"):
-                        log(f"ML-модель {AUDIENCES[audience_key]['name']} обновлена: {target_update['samples']} замеров, горизонт {horizon} ч.")
+                        log(f"ML-модель вовлечённости {AUDIENCES[audience_key]['name']} обновлена: {target_update['samples']} замеров, горизонт {horizon} ч.")
+            for audience_key, audience in AUDIENCES.items():
+                for horizon in (3, 24):
+                    for metric in ("views", "likes", "comments", "reposts", "reach_non_subscribers"):
+                        if horizon == 3 and metric == "views":
+                            continue  # The existing 3-hour views model is trained below.
+                        update = train_metric(metric=metric, horizon=horizon, audience=audience_key)
+                        if update.get("trained"):
+                            log(f"Модель {audience['name']}: {metric}, {horizon} ч., "
+                                f"{update['samples']} замеров; "
+                                f"{'в ранжировании' if update.get('ranking_enabled') else 'наблюдение'}.")
+                views_update = train_views_model(audience=audience_key)
+                if views_update.get("trained"):
+                    mode = "включена в ранжирование" if views_update.get("ranking_enabled") else "пока в теневом режиме"
+                    log(f"ML-модель прогнозирования просмотров {audience['name']} обновлена: {views_update['samples']} замеров, горизонт 3 ч.; {mode}.")
+                    views_eval = views_update.get("validation") or evaluate_views_model(audience=audience_key)
+                    if views_eval.get("test_samples"):
+                        improvement = views_eval.get("mae_improvement_percent")
+                        correlation = views_eval.get("spearman_ml")
+                        log(
+                            f"Проверка прогноза просмотров {audience['name']}: "
+                            f"отложенных примеров {views_eval['test_samples']}, "
+                            f"отклонение от медианного прогноза улучшено на {improvement}%, "
+                            f"связь ранга с фактом Spearman={correlation}."
+                        )
         except Exception as exc:
             log(f"ОШИБКА цикла трекера: {exc}")
         time.sleep(POLL_SECONDS)
 
 if __name__ == "__main__":
     main()
+
