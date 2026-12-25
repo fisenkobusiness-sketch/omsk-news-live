@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, post_id, read_csv
-from vk_export_automation import ensure_csv, export_period, replay, safe_step, vk_url
+from vk_export_automation import ensure_csv, export_period, replay, safe_step, setup_steps, vk_url
 
 
 class ExportStoreTests(unittest.TestCase):
@@ -42,6 +42,13 @@ class ExportStoreTests(unittest.TestCase):
         self.assertTrue(safe_step("Экспортировать"))
         with self.assertRaises(ValueError):
             export_period(0)
+
+    def test_setup_stops_at_export_dialog_without_download(self):
+        icon = {"action": "open_export", "selector": "#arrow", "signature": "svg", "path": "/stats"}
+        self.assertEqual(setup_steps([{"text": "Статистика"}, icon, icon]),
+                         [{"text": "Статистика"}, icon, {"text": "Экспортировать"}])
+        with self.assertRaises(ValueError):
+            setup_steps([{"text": "Статистика"}])
 
     def test_csv_switches_from_excel_in_portal_and_is_idempotent(self):
         state = {"format": "excel", "menu": False, "clicks": 0}
