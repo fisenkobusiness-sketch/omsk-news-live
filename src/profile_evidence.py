@@ -7,10 +7,11 @@ import re
 import time
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_FILE = ROOT / "runtime" / "profile_evidence_v6.sqlite3"
-QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v2.sqlite3"
+QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v3.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
@@ -31,6 +32,8 @@ SEXUAL_BAIT = re.compile(
 EXPLICIT_CHANNEL_TITLE = re.compile(r"\bгол(?:ая|ые|ый|ое)\b[\s\W_]*.{0,30}\bбез\s+одежд\w*\b", re.I)
 GENERATION_PROMO = re.compile(r"\b(?:бесплатн\w*\s+генерац\w*|преврати\w*\s+фото\w*)\b", re.I)
 PHOTO_BAIT = re.compile(r"\b(?:преврати|раздень|разден\w*)\s+(?:\w+\s+){0,2}фото\w*\b", re.I)
+STORY_ACTION = re.compile(r"\b(?:клик\w*|открыть|открой\w*|перейд\w*|смотреть|смотри\w*)\b", re.I)
+ADULT_LINK = re.compile(r"(?:^|[./_\-])(?:onlyfans|porn(?:hub)?|porno|эротик\w*|порно\w*)(?:[./_\-]|$)", re.I)
 
 
 def _links(obj: Any) -> list[str]:
@@ -86,6 +89,24 @@ def quick_channel_signal(full_result: Any, message: Any) -> str | None:
     if ((SEXUAL_BAIT.search(title) and (PHOTO_BAIT.search(caption) or _promotion(caption, _links(message))))
             or (EXPLICIT_CHANNEL_TITLE.search(title) and GENERATION_PROMO.search(caption))):
         return "В названии связанного канала и его публикации есть признаки взрослой приманки. Проверьте вручную."
+    return None
+
+
+def quick_story_signal(stories: Any) -> str | None:
+    """Flag explicit adult destination links with a call to action for manual review."""
+    for story in getattr(stories, "stories", None) or ():
+        caption = str(getattr(story, "caption", "") or "")
+        if not STORY_ACTION.search(caption):
+            continue
+        links = _links(story) + URL.findall(caption)
+        for link in links:
+            try:
+                parsed = urlsplit(link if "://" in link else "https://" + link)
+                destination = unquote((parsed.hostname or "") + parsed.path)
+            except ValueError:
+                continue
+            if ADULT_LINK.search(destination):
+                return "В сторис есть призыв открыть ссылку с признаками взрослого контента. Проверьте вручную."
     return None
 
 
@@ -247,9 +268,7 @@ def enrich_candidates(
                                 if limited:
                                     status = "limited"
                                 signal = profile_signal(result, photo_visible=True, channel_message=message)
-                                if quick and not signal:
-                                    signal = quick_channel_signal(result, message)
-                                elif quick and message is not None:
+                                if quick and not signal and message is not None:
                                     signal = (profile_signal(result, photo_visible=True, channel_message=message)
                                               or quick_channel_signal(result, message))
                             if not signal:
@@ -263,6 +282,8 @@ def enrich_candidates(
                                         else:
                                             raise
                                 signal = profile_signal(result, stories, photo_visible=True)
+                                if quick and not signal:
+                                    signal = quick_story_signal(stories)
                             if signal:
                                 status = "checked"
                     except _Interrupted:
