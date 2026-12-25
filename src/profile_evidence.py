@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE_FILE = ROOT / "runtime" / "profile_evidence_v6.sqlite3"
-QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v1.sqlite3"
+QUICK_CACHE_FILE = ROOT / "runtime" / "profile_evidence_quick_v2.sqlite3"
 CACHE_TTL = 6 * 60 * 60
 PARTIAL_TTL = 15 * 60
 MAX_PROFILES_PER_RUN = 80
@@ -28,6 +28,8 @@ SEXUAL_BAIT = re.compile(
     r"\b(?:сними|снять|снима\w*|раздень|разден\w*)\s+(?:\w+\s+){0,2}"
     r"(?:трусик\w*|бель[её]\w*|одежд\w*)\b", re.I,
 )
+EXPLICIT_CHANNEL_TITLE = re.compile(r"\bгол(?:ая|ые|ый|ое)\b[\s\W_]*.{0,30}\bбез\s+одежд\w*\b", re.I)
+GENERATION_PROMO = re.compile(r"\b(?:бесплатн\w*\s+генерац\w*|преврати\w*\s+фото\w*)\b", re.I)
 PHOTO_BAIT = re.compile(r"\b(?:преврати|раздень|разден\w*)\s+(?:\w+\s+){0,2}фото\w*\b", re.I)
 
 
@@ -81,7 +83,8 @@ def quick_channel_signal(full_result: Any, message: Any) -> str | None:
                     if getattr(c, "id", None) == channel_id), None)
     title = str(getattr(channel, "title", "") or "")
     caption = str(getattr(message, "message", "") or "")
-    if SEXUAL_BAIT.search(title) and (PHOTO_BAIT.search(caption) or _promotion(caption, _links(message))):
+    if ((SEXUAL_BAIT.search(title) and (PHOTO_BAIT.search(caption) or _promotion(caption, _links(message))))
+            or (EXPLICIT_CHANNEL_TITLE.search(title) and GENERATION_PROMO.search(caption))):
         return "В названии связанного канала и его публикации есть признаки взрослой приманки. Проверьте вручную."
     return None
 
@@ -246,6 +249,9 @@ def enrich_candidates(
                                 signal = profile_signal(result, photo_visible=True, channel_message=message)
                                 if quick and not signal:
                                     signal = quick_channel_signal(result, message)
+                                elif quick and message is not None:
+                                    signal = (profile_signal(result, photo_visible=True, channel_message=message)
+                                              or quick_channel_signal(result, message))
                             if not signal:
                                 stories = getattr(result.full_user, "stories", None)
                                 if stories is None:
