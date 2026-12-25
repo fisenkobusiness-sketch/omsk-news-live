@@ -10,12 +10,40 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from vk_export_store import import_csv, post_id, read_csv
 from vk_export_automation import (
-    _calendar_set_date, _choose_option, _open_date_calendar, _set_export_checkbox, _set_export_date,
+    _calendar_set_date, _choose_option, _error_detail, _open_date_calendar, _set_export_checkbox, _set_export_date,
+    _wait_for_download,
     ensure_csv, export_period, replay, safe_step, setup_steps, vk_url,
 )
 
 
 class ExportStoreTests(unittest.TestCase):
+    def test_error_detail_keeps_reason_without_tokens(self):
+        detail = _error_detail(RuntimeError("Download.save_as: canceled https://example.org/?token=abc token=secret\nCall log"))
+        self.assertIn("Download.save_as: canceled", detail)
+        self.assertNotIn("example.org", detail)
+        self.assertNotIn("secret", detail)
+        self.assertNotIn("Call log", detail)
+
+    def test_download_wait_retries_transient_error(self):
+        page, downloads = MagicMock(), []
+        page.is_closed.return_value = False
+        def wait(_):
+            if not getattr(wait, "retried", False):
+                wait.retried = True
+                raise RuntimeError("temporary")
+            downloads.append("file")
+        page.wait_for_timeout.side_effect = wait
+        with patch("vk_export_automation.time.sleep"):
+            _wait_for_download(page, downloads)
+        self.assertEqual(downloads, ["file"])
+
+    def test_download_wait_reports_closed_page(self):
+        page = MagicMock()
+        page.is_closed.return_value = True
+        page.wait_for_timeout.side_effect = RuntimeError("closed")
+        with self.assertRaisesRegex(RuntimeError, "Страница Edge закрыта"):
+            _wait_for_download(page, [])
+
     def test_csv_and_group_link(self):
         data = "ID публикации;Охват\n42;100\n".encode("cp1251")
         self.assertEqual(read_csv(data)[0]["Охват"], "100")
