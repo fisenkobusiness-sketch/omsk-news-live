@@ -541,7 +541,8 @@ def _scan_telegram(
             ) or (f"@{username}" if username else f"ID {user_id}"),
             "profile_url": profile_url, "reason": reason, "reason_code": reason_code,
             "access_hash": getattr(user, "access_hash", None),
-            "photo_visible": photo is not None and type(photo).__name__ not in {"UserProfilePhotoEmpty", "PhotoEmpty"},
+            "photo_visible": (None if photo is None and getattr(user, "min", False) else
+                              photo is not None and type(photo).__name__ not in {"UserProfilePhotoEmpty", "PhotoEmpty"}),
         }
         if classification:
             found.append(candidate)
@@ -1477,7 +1478,7 @@ def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
 
 def _enrich_profile_candidates(
     found: list[dict[str, Any]], probes: list[dict[str, Any]] | None = None, *,
-    stop_event: Any = None,
+    stop_event: Any = None, quick: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     found = [dict(item) for item in found]
     probes = [dict(item) for item in (probes or [])]
@@ -1485,10 +1486,10 @@ def _enrich_profile_candidates(
         if item.get("reason_code") == "suspicious":
             item["reason_code"] = "nickname_review"
         item["target_nickname"] = _target_nickname(str(item.get("display_name") or ""))
-    probes = [item for item in probes if item["target_nickname"]
+    probes = [item for item in probes if (quick or item["target_nickname"])
               and item.get("photo_visible") is not False]
     targets = sum(item.get("reason_code") in {"nickname_review", "profile_probe"}
-                  and item["target_nickname"] and item.get("photo_visible") is not False
+                  and (quick or item["target_nickname"]) and item.get("photo_visible") is not False
                   for item in found + probes)
     if not targets:
         return found, {"checked": 0, "unavailable": 0, "deferred": 0}
@@ -1498,7 +1499,7 @@ def _enrich_profile_candidates(
         from profile_evidence import enrich_candidates
 
         return enrich_candidates(found + probes, _new_telegram_client, telegram_user_session_lock,
-                                 stop_event=stop_event)
+                                 stop_event=stop_event, quick=quick)
     except Exception as exc:
         print(f"[Member cleanup] Проверка профилей недоступна: {type(exc).__name__}", flush=True)
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
@@ -1675,7 +1676,7 @@ def _scan_and_report(token: str, chat_id: str, platform: str, group_key: str) ->
             probes = details.pop("_profile_pool", [])
             if probes or any(item.get("reason_code") == "nickname_review" for item in found):
                 _bot_message(token, chat_id, "🔎 Проверяю доступные био, связанные каналы и активные сторис. Это может занять несколько минут.")
-                found, profile_stats = _enrich_profile_candidates(found, probes)
+                found, profile_stats = _enrich_profile_candidates(found, probes, quick=True)
         if platform == "Telegram":
             found = [item for item in found if item.get("reason_code") in {"deleted", "profile_evidence"}]
         _, current_pending = _store_candidates(found)
