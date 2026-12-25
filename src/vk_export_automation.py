@@ -16,6 +16,7 @@ RUNTIME = ROOT / "runtime" / "vk_exports"
 FLOWS = RUNTIME / "flows.json"
 PROFILE = ROOT / ".secrets" / "vk_export_browser"
 DB = ROOT / "runtime" / "smm_poiskovik_engagement.sqlite3"
+DOWNLOAD_WAIT_SECONDS = 600
 FORBIDDEN = re.compile(r"удал|опубликов|отправ|заблок|выйти|вступ|покин|сохранить пароль|войти|разрешить|delete|publish|send|log out|sign in", re.I)
 ALLOWED_STEP = re.compile(
     r"^(?:управление|статистика|публикации|посты|контент|общее|аудитория|"
@@ -807,11 +808,18 @@ def collect_once() -> bool:
                     print("[VK export] Открываю статистику и выставляю параметры.", flush=True)
                     replay(page, flow)
                     print("[VK export] Экспорт запрошен. Ожидаю CSV.", flush=True)
-                    deadline = time.monotonic() + 60
+                    started = time.monotonic()
+                    deadline = started + DOWNLOAD_WAIT_SECONDS
+                    next_notice = started + 30
                     while not downloads and time.monotonic() < deadline:
                         page.wait_for_timeout(500)
+                        now = time.monotonic()
+                        if not downloads and now >= next_notice:
+                            print(f"[VK export] VK готовит CSV, ждём {int(now - started)} из "
+                                  f"{DOWNLOAD_WAIT_SECONDS} сек.", flush=True)
+                            next_notice = now + 30
                     if not downloads:
-                        raise TimeoutError("VK не передал файл в течение 60 секунд")
+                        raise TimeoutError(f"VK не передал файл в течение {DOWNLOAD_WAIT_SECONDS} секунд")
                     save_download(downloads[0], int(flow["group_id"]), flow["kind"])
                 except Exception as exc:
                     success = False
