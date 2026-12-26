@@ -76,6 +76,8 @@ _CONTROL_LOCK = threading.RLock()
 _LIVE_MODERATION_CARDS: dict[tuple[str, str, str], tuple[int, str, dict[str, Any]]] = {}
 _DEEP_REVIEW_STOP = threading.Event()
 _DEEP_REVIEW_GROUP: str | None = None
+_QUICK_STOP = threading.Event()
+_QUICK_ACTIVE_GROUP: str | None = None
 
 
 def _secret(filename: str, env_name: str) -> str:
@@ -706,12 +708,16 @@ def _scan_telegram(
                 client.flood_sleep_threshold = 0
                 try:
                     for user in client.iter_participants(entity, limit=recent_limit):
+                        if details.get("_stop") and details["_stop"].is_set():
+                            break
                         user_id = int(getattr(user, "id", 0) or 0)
                         if not user_id or user_id in seen:
                             continue
                         seen.add(user_id)
                         details["list_count"] += 1
                         inspect_user(user)
+                        if len(seen) % 10 == 0 and details.get("_checkpoint"):
+                            details["_checkpoint"](found + profile_pool, len(seen))
                         if len(seen) % 10 == 0 and details.get("_progress"):
                             details["_progress"]("collecting", {"found": len(seen), "total": recent_limit})
                         if len(seen) >= recent_limit:
@@ -1457,34 +1463,104 @@ def _control_key(chat_id: str, group_key: str) -> str:
     return f"{chat_id}:{group_key}"
 
 
-def _control_message_id(chat_id: str, group_key: str) -> int:
+def _control_message_id(chat_id: str, group_key: str, mode: str = "deep") -> int:
     with _STATE_LOCK:
-        cards = _load_state().get("deep_control_cards") or {}
+        cards = _load_state().get(f"{mode}_control_cards") or {}
         return int(cards.get(_control_key(chat_id, group_key)) or 0)
 
 
-def _save_control_message_id(chat_id: str, group_key: str, message_id: int) -> None:
+def _save_control_message_id(chat_id: str, group_key: str, message_id: int, mode: str = "deep") -> None:
     with _STATE_LOCK:
         state = _load_state()
-        state.setdefault("deep_control_cards", {})[_control_key(chat_id, group_key)] = message_id
+        state.setdefault(f"{mode}_control_cards", {})[_control_key(chat_id, group_key)] = message_id
         _save_state(state)
 
 
+def _quick_collection(group_key: str) -> dict[str, Any]:
+    with _STATE_LOCK:
+        return dict((_load_state().get("quick_collections") or {}).get(group_key) or {})
+
+
+def _save_quick_collection(group_key: str, collection: dict[str, Any]) -> None:
+    with _STATE_LOCK:
+        state = _load_state()
+        state.setdefault("quick_collections", {})[group_key] = collection
+        _save_state(state)
+
+
+def _review_sources(group_key: str) -> tuple[list[dict[str, Any]], set[int]]:
+    """Combine the two collections without counting a profile twice."""
+    from deep_member_scan import get_candidates
+    with _STATE_LOCK:
+        state = _load_state()
+        quick = list(((state.get("quick_collections") or {}).get(group_key) or {}).get("items") or [])
+    deep = get_candidates(group_key, TELEGRAM_TARGETS[group_key], include_photo_probes=True)
+    by_id = {int(item["user_id"]): item for item in deep}
+    for item in quick:
+        by_id.setdefault(int(item["user_id"]), item)
+    items = list(by_id.values())
+    ids = {int(item["user_id"]) for item in items
+           if item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
+           and item.get("photo_visible") is not False}
+    return items, ids
+
+
+def _review_ids(group_key: str) -> set[int]:
+    from deep_member_scan import review_name_rows
+    ids = {int(uid) for uid, _ in review_name_rows(group_key)}
+    for item in _quick_collection(group_key).get("items", []):
+        if (item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
+                and item.get("photo_visible") is not False):
+            ids.add(int(item["user_id"]))
+    return ids
+
+
+def _control_views(token: str, group_key: str) -> None:
+    """Update the latest cards for this group as either worker progresses."""
+    with _STATE_LOCK:
+        state = _load_state()
+        views = [(mode, key.rsplit(":", 1)[0], int(mid))
+                 for mode in ("quick", "deep")
+                 for key, mid in (state.get(f"{mode}_control_cards") or {}).items()
+                 if key.endswith(":" + group_key) and mid]
+    for mode, chat, mid in views:
+        try:
+            _deep_status_message(token, chat, group_key, edit_message_id=mid, mode=mode)
+        except Exception as exc:
+            print(f"[Member cleanup] Не удалось обновить управление: {type(exc).__name__}", flush=True)
+
+
 def _deep_control_payload(group_key: str, stats: dict[str, Any],
-                          scan_phase: str | None, cursor: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+                          scan_phase: str | None, cursor: dict[str, Any],
+                          mode: str = "deep") -> tuple[str, dict[str, Any]]:
     if cursor and cursor.get("version") != DEEP_REVIEW_VERSION:
         cursor = {}
-    text, _ = _deep_status_payload(group_key, stats, scan_phase)
-    text = text.replace(f"🔍 {TELEGRAM_TARGETS[group_key]} · ",
-                        f"🔍 {TELEGRAM_TARGETS[group_key]} · Сбор участников · ", 1)
+    collection = stats.get("quick_collection") or {} if mode == "quick" else stats
+    phase = scan_phase
+    if mode == "quick":
+        phase = ("stopping" if _QUICK_STOP.is_set() else "running") if _QUICK_ACTIVE_GROUP == group_key else None
+    collection_status = str(collection.get("status") or "new")
+    if collection_status == "running" and not phase:
+        collection_status = "paused"
+    labels = {"new": "🆕 Не запускался", "starting": "🟡 Запускается", "running": "🟢 Выполняется",
+              "stopping": "🟠 Останавливается", "paused": "⏸️ На паузе",
+              "completed": "✅ Завершён", "rate_limited": "⚠️ Ограничение Telegram",
+              "limit": "⚠️ Достигнут предел", "error": "⚠️ Прерван"}
+    collection_label = labels.get(phase or collection_status, "⚠️ Неизвестный статус")
+    if mode == "quick" and phase == "running":
+        collection_label = "🟢 Проверка профилей"
+    found = int(collection.get("found" if mode == "quick" else "profiles") or 0)
+    total = collection.get("total" if mode == "quick" else "member_total")
+    heading = "Сбор участников · " if mode == "deep" else ""
+    text = f"🔍 {TELEGRAM_TARGETS[group_key]} · {heading}{collection_label}\n"
+    if total is not None and int(total) >= found and int(total) > 0:
+        total = int(total)
+        text += (f"Проверено профилей: {found:,} из {total:,} ({100 * found / total:.1f}%).\n"
+                 f"Осталось: {total - found:,}.").replace(",", " ")
+    else:
+        text += f"Проверено профилей: {found:,}.".replace(",", " ")
     remaining = max(0, int(stats.get("review_remaining") or 0))
-    text = text.replace("\n🚫 Заблокировано:",
-                        f"\n📋 Кандидатов на проверку: {remaining:,}.".replace(",", " ")
-                        + "\n🚫 Заблокировано:", 1)
-    mode_labels = {"active": "постранично", "complete": "постраничный сбор завершён",
-                   "partial": "поиск по именам"}
-    if stats.get("page_state") in mode_labels:
-        text += "\nСпособ сбора: " + mode_labels[stats["page_state"]]
+    text += f"\n📋 Кандидатов на проверку: {remaining:,}.".replace(",", " ")
     status = str(cursor.get("status") or "new")
     if _DEEP_REVIEW_GROUP == group_key:
         status = "stopping" if _DEEP_REVIEW_STOP.is_set() else "running"
@@ -1495,17 +1571,18 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
         int(stats.get("profiles") or 0) > int(cursor.get("source_profiles") or 0)
     ):
         status = "new"
-    labels = {"new": "🆕 Не запускалась", "running": "🟢 Выполняется",
-              "stopping": "🟠 Останавливается", "paused": "⏸ На паузе",
-              "completed": "✅ Завершена", "error": "⚠️ Прервана"}
-    text += "\n\n📋 Проверка кандидатов · " + labels.get(status, "⚠️ Неизвестный статус")
+    review_labels = {"new": "🆕 Не запускалась", "running": "🟢 Выполняется",
+                     "stopping": "🟠 Останавливается", "paused": "⏸️ На паузе",
+                     "completed": "✅ Завершена", "error": "⚠️ Прервана"}
+    text += "\n\n📋 Проверка кандидатов · " + review_labels.get(status, "⚠️ Неизвестный статус")
     retry_until = int(cursor.get("retry_until") or 0)
     if retry_until > int(time.time()):
         text += f"\nTelegram попросил подождать ещё {retry_until - int(time.time())} сек."
     if cursor or "review_total" in stats:
         offset = int(stats.get("review_checked", cursor.get("offset") or 0))
         total = int(stats.get("review_total", cursor.get("total") or 0))
-        text += (f"\nПроверено записей: {offset:,} из {total:,}.".replace(",", " ")
+        percent = min(100, 100 * offset / total) if total else 0
+        text += (f"\nПроверено записей: {offset:,} из {total:,} ({percent:.1f}%).".replace(",", " ")
                  + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
                  + f"\n🟠 Требуют решения: {int(stats.get('awaiting_decisions') or 0):,}.".replace(",", " ")
                  + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
@@ -1513,25 +1590,26 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
             text += f"\nЧасть данных недоступна: {int(cursor['limited']):,}.".replace(",", " ")
         if cursor.get("error"):
             text += "\nЧасть профилей не удалось проверить. Можно продолжить позже."
+    text += "\n\n" + _moderation_lines(stats.get("moderation_totals") or {})
     rows = []
-    if scan_phase:
-        if scan_phase != "stopping":
-            rows.append([{"text": "⏸ Остановить сбор", "callback_data": f"mc:dp:{group_key}"}])
-    elif (stats["status"] in {"new", "paused", "rate_limited", "running", "error", "limit"}
-          or (stats["status"] == "completed" and stats.get("page_state") == "new")):
-        rows.append([{"text": "▶️ Запустить / продолжить сбор", "callback_data": f"mc:ds:{group_key}"}])
-    if status == "running":
+    start_action, stop_action = ("qs", "qp") if mode == "quick" else ("ds", "dp")
+    rows.append([{"text": "⏸ Остановить сбор" if phase else "▶️ Запустить / продолжить сбор",
+                  "callback_data": f"mc:{stop_action if phase else start_action}:{group_key}"}])
+    if status in {"running", "stopping"}:
         rows.append([{"text": "⏸ Остановить проверку кандидатов", "callback_data": f"mc:dx:{group_key}"}])
-    elif status != "stopping" and stats.get("profiles") and status != "completed":
+    else:
         rows.append([{"text": "▶️ Проверить кандидатов", "callback_data": f"mc:dv:{group_key}"}])
-    if not scan_phase and status not in {"running", "stopping"} and stats["status"] != "new":
-        rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:dr:{group_key}"}])
+    if not (_DEEP_ACTIVE_GROUP == group_key or _QUICK_ACTIVE_GROUP == group_key
+            or status in {"running", "stopping"}):
+        reset_action = "qr" if mode == "quick" else "dr"
+        rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:{reset_action}:{group_key}"}])
     return text, {"inline_keyboard": rows}
 
 
 def _deep_status_message(token: str, chat_id: str, group_key: str, *,
                          stats: dict[str, Any] | None = None, edit_message_id: int = 0,
-                         final: bool = False, status_override: str | None = None) -> int:
+                         final: bool = False, status_override: str | None = None,
+                         mode: str = "deep") -> int:
     global _DEEP_CARD
     if stats is None:
         from deep_member_scan import scan_stats
@@ -1546,45 +1624,46 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
             state = _load_state()
             cursor = dict((state.get("deep_review") or {}).get(group_key) or {})
             awaiting = _pending_decision_count(state, group_key)
-        from deep_member_scan import review_name_rows
-        live_ids = {user_id for user_id, _ in review_name_rows(group_key)}
+            quick_collection = dict((state.get("quick_collections") or {}).get(group_key) or {})
+        live_ids = _review_ids(group_key)
         if cursor.get("version") == DEEP_REVIEW_VERSION:
             checked = len(live_ids.intersection(cursor.get("reviewed_ids") or []))
         else:
             checked = 0
         stats = {**stats, "review_total": len(live_ids), "review_checked": checked,
-                 "review_remaining": len(live_ids) - checked, "awaiting_decisions": awaiting}
+                 "review_remaining": len(live_ids) - checked, "awaiting_decisions": awaiting,
+                 "quick_collection": quick_collection}
         stats = {**stats, "moderation_totals": _moderation_totals(group_key)}
-        text, markup = _deep_control_payload(group_key, stats, phase, cursor)
-        old_id = _control_message_id(chat_id, group_key) or edit_message_id
+        text, markup = _deep_control_payload(group_key, stats, phase, cursor, mode)
+        old_id = _control_message_id(chat_id, group_key, mode) or edit_message_id
         if old_id and not final:
             try:
                 _bot_call(token, "editMessageText", {
                     "chat_id": str(chat_id), "message_id": old_id, "text": text,
                     "disable_web_page_preview": True, "reply_markup": markup,
                 })
-                _remember_moderation_card("deep", chat_id, group_key, old_id, text, markup)
-                if phase:
+                _remember_moderation_card(mode, chat_id, group_key, old_id, text, markup)
+                if phase and mode == "deep":
                     _DEEP_CARD = (str(chat_id), old_id)
                 return old_id
             except Exception as exc:
                 if isinstance(exc, TelegramAPIError) and exc.code == 400 and "message is not modified" in exc.description.lower():
-                    _remember_moderation_card("deep", chat_id, group_key, old_id, text, markup)
-                    if phase:
+                    _remember_moderation_card(mode, chat_id, group_key, old_id, text, markup)
+                    if phase and mode == "deep":
                         _DEEP_CARD = (str(chat_id), old_id)
                     return old_id
                 # A failed edit may simply mean the text has not changed.
                 print(f"[Deep scan] Не удалось обновить карточку: {type(exc).__name__}", flush=True)
                 if not (isinstance(exc, TelegramAPIError) and exc.code == 400
                         and "message to edit not found" in exc.description.lower()):
-                    if phase:
+                    if phase and mode == "deep":
                         _DEEP_CARD = (str(chat_id), old_id)
                     return old_id
         sent = _bot_message(token, chat_id, text, markup)
         message_id = int(sent.get("message_id") or 0)
         if message_id:
-            _save_control_message_id(chat_id, group_key, message_id)
-            _remember_moderation_card("deep", chat_id, group_key, message_id, text, markup)
+            _save_control_message_id(chat_id, group_key, message_id, mode)
+            _remember_moderation_card(mode, chat_id, group_key, message_id, text, markup)
             if old_id and old_id != message_id:
                 try:
                     _bot_call(token, "editMessageReplyMarkup", {
@@ -1593,7 +1672,7 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
                     })
                 except Exception as exc:
                     print(f"[Deep scan] Не удалось отключить старые кнопки: {type(exc).__name__}", flush=True)
-            if phase:
+            if phase and mode == "deep":
                 _DEEP_CARD = (str(chat_id), message_id)
         return message_id
 
@@ -1612,6 +1691,65 @@ def _request_deep_stop(token: str, chat_id: str, group_key: str) -> None:
         _update_deep_card(token, group_key)
     else:
         _deep_status_message(token, chat_id, group_key)
+
+
+def _start_quick_collection(token: str, chat_id: str, group_key: str) -> None:
+    global _QUICK_ACTIVE_GROUP
+    if not _SCAN_LOCK.acquire(blocking=False):
+        _bot_message(token, chat_id, "Другой сбор уже выполняется. Дождись его остановки.")
+        return
+    _QUICK_ACTIVE_GROUP = group_key
+    _QUICK_STOP.clear()
+    collection = _quick_collection(group_key)
+    collection["status"] = "running"
+    collection.setdefault("items", [])
+    collection["total"] = QUICK_RECENT_MEMBERS
+    _save_quick_collection(group_key, collection)
+
+    def worker() -> None:
+        global _QUICK_ACTIVE_GROUP
+        last_update = 0.0
+        previous = {int(item["user_id"]): item for item in collection["items"]}
+
+        def checkpoint(items: list[dict[str, Any]], found: int) -> None:
+            nonlocal last_update
+            merged = dict(previous)
+            merged.update({int(item["user_id"]): item for item in items})
+            member_total = details.get("total")
+            if member_total is not None and int(member_total) > 0:
+                collection["total"] = min(QUICK_RECENT_MEMBERS, int(member_total))
+            collection.update(items=list(merged.values()), found=max(int(collection.get("found") or 0), found))
+            _save_quick_collection(group_key, collection)
+            if time.monotonic() - last_update >= 10:
+                last_update = time.monotonic()
+                _control_views(token, group_key)
+
+        try:
+            details = {"_stop": _QUICK_STOP, "_checkpoint": checkpoint}
+            found, scanned = _scan_group("Telegram", group_key, details)
+            checkpoint(found + details.get("_profile_pool", []), scanned)
+            if _QUICK_STOP.is_set() or details.get("list_warning"):
+                collection["status"] = "paused"
+            else:
+                collection["status"] = "completed"
+                collection["total"] = scanned
+        except Exception as exc:
+            collection["status"] = "error"
+            print(f"[Member cleanup] Быстрый сбор прерван: {type(exc).__name__}", flush=True)
+        finally:
+            _save_quick_collection(group_key, collection)
+            _QUICK_ACTIVE_GROUP = None
+            _SCAN_LOCK.release()
+            _control_views(token, group_key)
+
+    try:
+        _deep_status_message(token, chat_id, group_key, mode="quick")
+        _control_views(token, group_key)
+        threading.Thread(target=worker, name="member-cleanup-quick-collect", daemon=True).start()
+    except Exception:
+        _QUICK_ACTIVE_GROUP = None
+        _SCAN_LOCK.release()
+        raise
 
 
 def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
@@ -1633,7 +1771,7 @@ def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
             global _DEEP_PHASE
             if not _DEEP_STOP.is_set():
                 _DEEP_PHASE = "running"
-            _update_deep_card(token, group_key, stats)
+            _control_views(token, group_key)
 
         try:
             from deep_member_scan import run_scan
@@ -1656,7 +1794,8 @@ def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
             try:
                 target_chat, message_id = card if card else (chat_id, 0)
                 _deep_status_message(token, target_chat, group_key, stats=result, edit_message_id=message_id,
-                                     final=True, status_override="error" if failed else None)
+                                     status_override="error" if failed else None)
+                _control_views(token, group_key)
             except Exception as exc:
                 print(f"[Member cleanup] Не удалось показать статус: {type(exc).__name__}", flush=True)
             finally:
@@ -1745,7 +1884,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             return
         last_update = now
         try:
-            _deep_status_message(token, chat_id, group_key, final=final)
+            _control_views(token, group_key)
         except Exception as exc:
             print(f"[Member cleanup] Не удалось обновить управление: {type(exc).__name__}", flush=True)
 
@@ -1755,7 +1894,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             source_profiles = int(scan_stats(group_key).get("profiles") or 0)
         except Exception:
             source_profiles = 0
-        found = get_candidates(group_key, label, include_photo_probes=True)
+        found, _ = _review_sources(group_key)
         deleted = [item for item in found if item.get("reason_code") == "deleted"]
         names = sorted(
             (item for item in found
@@ -1820,7 +1959,22 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
 
         paused = False
         position = 0
-        while position < len(pending_names) and not _DEEP_REVIEW_STOP.is_set():
+        while not _DEEP_REVIEW_STOP.is_set():
+            if position >= len(pending_names):
+                if _DEEP_ACTIVE_GROUP != group_key and _QUICK_ACTIVE_GROUP != group_key:
+                    break
+                if _DEEP_REVIEW_STOP.wait(2):
+                    break
+                latest, _ = _review_sources(group_key)
+                known_ids = {int(item["user_id"]) for item in names}
+                extra = [item for item in latest
+                         if item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
+                         and item.get("photo_visible") is not False and int(item["user_id"]) not in known_ids]
+                names.extend(extra)
+                pending_names.extend(extra)
+                cursor["total"] = len(names)
+                update_control()
+                continue
             chunk = pending_names[position:position + DEEP_REVIEW_BATCH]
             eligible = [item for item in chunk if still_pending(item, skip_notified=True)]
             enriched, stats = _enrich_profile_candidates(eligible, stop_event=_DEEP_REVIEW_STOP, review_all=True)
@@ -1853,7 +2007,8 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             cursor["offset"] = offset
             _save_deep_review_cursor(group_key, cursor)
             update_control()
-        cursor["status"] = "paused" if paused or offset < len(names) or not cursor.get("deleted_offered") else "completed"
+        cursor["status"] = "paused" if (paused or _DEEP_REVIEW_STOP.is_set() or offset < len(names)
+                                         or not cursor.get("deleted_offered")) else "completed"
         _save_deep_review_cursor(group_key, cursor)
     except Exception as exc:
         if cursor is not None:
@@ -2224,6 +2379,9 @@ def handle_member_cleanup_callback(
         if group_key not in TELEGRAM_TARGETS:
             _answer_callback(token, callback_id, "Неизвестный канал.", True)
             return True
+        if _SCAN_LOCK.locked() or _DEEP_REVIEW_LOCK.locked():
+            _answer_callback(token, callback_id, "Сначала останови сбор и проверку кандидатов.", True)
+            return True
         _answer_callback(token, callback_id, "Открываю новую проверку.")
         control_key = _control_key(chat_id, group_key)
         if action == "qr":
@@ -2243,11 +2401,26 @@ def handle_member_cleanup_callback(
             if not expected or int(message.get("message_id") or 0) != expected:
                 _bot_message(token, chat_id, "Подтверждение устарело. Открой новую проверку.")
                 return True
-        if start_member_cleanup_scan(token, chat_id, "Telegram", group_key, fresh=True):
+        if not _SCAN_LOCK.acquire(blocking=False):
+            _bot_message(token, chat_id, "Сначала останови сбор.")
+            return True
+        if not _DEEP_REVIEW_LOCK.acquire(blocking=False):
+            _SCAN_LOCK.release()
+            _bot_message(token, chat_id, "Сначала останови проверку кандидатов.")
+            return True
+        try:
+            from profile_evidence import invalidate_evidence
             with _STATE_LOCK:
                 state = _load_state()
+                old = (state.get("quick_collections") or {}).pop(group_key, {})
+                ids = {int(item["user_id"]) for item in old.get("items", [])}
+                cursor = (state.get("deep_review") or {}).get(group_key)
+                if isinstance(cursor, dict):
+                    cursor["reviewed_ids"] = [uid for uid in cursor.get("reviewed_ids", []) if int(uid) not in ids]
+                    cursor["status"] = "paused"
                 state.get("quick_reset_confirmations", {}).pop(control_key, None)
                 _save_state(state)
+            invalidate_evidence(list(ids), quick_only=True)
             try:
                 _bot_call(token, "editMessageReplyMarkup", {
                     "chat_id": chat_id, "message_id": expected,
@@ -2255,17 +2428,23 @@ def handle_member_cleanup_callback(
                 })
             except Exception:
                 pass
+        finally:
+            _DEEP_REVIEW_LOCK.release()
+            _SCAN_LOCK.release()
+        _deep_status_message(token, chat_id, group_key, mode="quick")
+        _control_views(token, group_key)
         return True
 
-    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "dv", "dx", "dr", "dc"}:
+    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "qs", "qp", "dv", "dx", "dr", "dc"}:
         action, group_key = parts[1], parts[2]
         if group_key not in TELEGRAM_TARGETS:
             _answer_callback(token, callback_id, "Неизвестный канал.", True)
             return True
-        if action in {"ds", "dp", "dv", "dx", "dr"}:
-            current_id = _control_message_id(chat_id, group_key)
+        if action in {"ds", "dp", "qs", "qp", "dv", "dx", "dr"}:
+            valid_modes = ("quick",) if action in {"qs", "qp"} else ("deep",) if action in {"ds", "dp", "dr"} else ("quick", "deep")
+            current_ids = {_control_message_id(chat_id, group_key, mode) for mode in valid_modes}
             clicked_id = int(message.get("message_id") or 0)
-            if current_id and clicked_id and current_id != clicked_id:
+            if any(current_ids) and clicked_id and clicked_id not in current_ids:
                 _answer_callback(token, callback_id, "Эта карточка устарела. Открой актуальное меню.", True)
                 try:
                     _bot_call(token, "editMessageReplyMarkup", {
@@ -2280,15 +2459,22 @@ def handle_member_cleanup_callback(
             _deep_status_message(token, chat_id, group_key, final=True)
         elif action == "ds":
             _start_deep_scan(token, chat_id, group_key)
+        elif action == "qs":
+            _start_quick_collection(token, chat_id, group_key)
+        elif action == "qp":
+            if _QUICK_ACTIVE_GROUP == group_key:
+                _QUICK_STOP.set()
+            _control_views(token, group_key)
         elif action == "dp":
             if _DEEP_ACTIVE_GROUP == group_key:
                 _request_deep_stop(token, chat_id, group_key)
             else:
                 _deep_status_message(token, chat_id, group_key)
+            _control_views(token, group_key)
         elif action == "dx":
             if _DEEP_REVIEW_GROUP == group_key:
                 _DEEP_REVIEW_STOP.set()
-                _deep_status_message(token, chat_id, group_key)
+                _control_views(token, group_key)
             else:
                 _deep_status_message(token, chat_id, group_key)
         elif action == "dv":
@@ -2300,6 +2486,9 @@ def handle_member_cleanup_callback(
                     _bot_message(token, chat_id, f"Не удалось показать кандидатов: {reason}")
             threading.Thread(target=show_deep, name="member-cleanup-deep-review", daemon=True).start()
         elif action == "dr":
+            if _SCAN_LOCK.locked() or _DEEP_REVIEW_LOCK.locked():
+                _bot_message(token, chat_id, "Сначала останови сбор и проверку кандидатов.")
+                return True
             confirmation = _bot_message(token, chat_id, "Сбросить найденные профили и результаты проверки этого сообщества? Следующий сбор проверит их заново. Решения «Оставить» и история блокировок сохранятся.",
                          {"inline_keyboard": [[{"text": "🔄 Подтвердить сброс", "callback_data": f"mc:dc:{group_key}"}]]})
             with _STATE_LOCK:
@@ -2321,11 +2510,18 @@ def handle_member_cleanup_callback(
                 _bot_message(token, chat_id, "Сначала дождись показа кандидатов.")
                 return True
             try:
-                from deep_member_scan import reset_scan
+                from deep_member_scan import reset_scan, review_name_rows
+                deep_ids = {int(uid) for uid, _ in review_name_rows(group_key)}
                 reset_scan(group_key, clear_evidence=True)
                 with _STATE_LOCK:
                     state = _load_state()
-                    state.get("deep_review", {}).pop(group_key, None)
+                    cursor = (state.get("deep_review") or {}).get(group_key)
+                    if isinstance(cursor, dict):
+                        cursor["reviewed_ids"] = [uid for uid in cursor.get("reviewed_ids", [])
+                                                  if int(uid) not in deep_ids]
+                        cursor["status"] = "paused"
+                        cursor.pop("retry_until", None)
+                        cursor.pop("error", None)
                     state.get("deep_reset_confirmations", {}).pop(_control_key(chat_id, group_key), None)
                     _save_state(state)
                 try:
@@ -2338,7 +2534,8 @@ def handle_member_cleanup_callback(
             finally:
                 _DEEP_REVIEW_LOCK.release()
                 _SCAN_LOCK.release()
-            _deep_status_message(token, chat_id, group_key, final=True)
+            _deep_status_message(token, chat_id, group_key)
+            _control_views(token, group_key)
         return True
 
     if len(parts) == 4 and parts[1] == "s":
@@ -2351,8 +2548,9 @@ def handle_member_cleanup_callback(
         if platform is None or group_key not in targets:
             _answer_callback(token, callback_id, "Не удалось определить сообщество.", True)
             return True
-        _answer_callback(token, callback_id, "Начинаю проверку участников.")
-        start_member_cleanup_scan(token, chat_id, platform, group_key)
+        _answer_callback(token, callback_id, "Открываю быструю проверку.")
+        if group_key in TELEGRAM_TARGETS:
+            _deep_status_message(token, chat_id, group_key, mode="quick")
         return True
 
     if len(parts) == 3 and parts[1] == "n":

@@ -57,18 +57,45 @@ class DeepControlTests(unittest.TestCase):
              patch.object(cleanup, "_save_state"), patch.object(cleanup, "_answer_callback"), \
              patch.object(cleanup, "_bot_message", return_value={"message_id": 11}), \
              patch.object(cleanup, "_bot_call"), \
-             patch.object(cleanup, "start_member_cleanup_scan", return_value=True) as start:
+             patch.object(cleanup, "_deep_status_message"), \
+             patch.object(cleanup, "_control_views"), \
+             patch("profile_evidence.invalidate_evidence") as invalidate:
             cleanup.handle_member_cleanup_callback(update("qr", 10), "token", {"42"}, "7")
-            start.assert_not_called()
+            invalidate.assert_not_called()
             cleanup.handle_member_cleanup_callback(update("qc", 11), "token", {"42"}, "7")
-            start.assert_called_once_with("token", "42", "Telegram", "test", fresh=True)
+            invalidate.assert_called_once_with([], quick_only=True)
 
     def test_completed_review_can_run_again_when_collection_grows(self):
         cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "completed", "source_profiles": 100, "offset": 5, "total": 5}
         _, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
         self.assertIn("mc:dv:test", str(markup))
         _, markup = cleanup._deep_control_payload("test", {**self.stats, "profiles": 100}, None, cursor)
-        self.assertNotIn("mc:dv:test", str(markup))
+        self.assertIn("mc:dv:test", str(markup))
+
+    def test_quick_and_deep_hide_reset_until_both_workers_stop(self):
+        stats = {**self.stats, "quick_collection": {"found": 99, "total": 118, "status": "paused"},
+                 "review_total": 10, "review_checked": 4, "review_remaining": 6}
+        for mode, start, stop, reset in (("quick", "qs", "qp", "qr"), ("deep", "ds", "dp", "dr")):
+            with self.subTest(mode=mode):
+                _, markup = cleanup._deep_control_payload("test", stats, None, {}, mode)
+                self.assertIn(f"mc:{start}:test", str(markup))
+                self.assertIn(f"mc:{reset}:test", str(markup))
+                with patch.object(cleanup, "_QUICK_ACTIVE_GROUP", "test"), \
+                     patch.object(cleanup, "_DEEP_ACTIVE_GROUP", "test"), \
+                     patch.object(cleanup, "_DEEP_REVIEW_GROUP", "test"):
+                    _, markup = cleanup._deep_control_payload("test", stats, "running", {}, mode)
+                    self.assertIn(f"mc:{stop}:test", str(markup))
+                    self.assertIn("mc:dx:test", str(markup))
+                    self.assertNotIn(f"mc:{reset}:test", str(markup))
+
+    def test_quick_and_deep_share_unique_review_ids(self):
+        state = {"quick_collections": {"test": {"items": [
+            {"user_id": 1, "reason_code": "profile_probe"},
+            {"user_id": 2, "reason_code": "nickname_review", "photo_visible": False},
+            {"user_id": 3, "reason_code": "nickname_review"}]}}}
+        with patch.object(cleanup, "_load_state", return_value=state), \
+             patch("deep_member_scan.review_name_rows", return_value=[(1, "А"), (4, "Б")]):
+            self.assertEqual(cleanup._review_ids("test"), {1, 3, 4})
 
     def test_control_card_omits_error_details(self):
         cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "error", "offset": 4, "total": 10,
