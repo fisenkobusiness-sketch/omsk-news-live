@@ -103,6 +103,31 @@ class ModerationTotalsTests(unittest.TestCase):
         cleanup._save_state(state)
         self.assertEqual(cleanup._pending_decision_count(cleanup._load_state(), "one"), 0)
 
+    def test_legacy_nickname_matches_are_not_awaiting_decision(self):
+        base = {"platform": "Telegram", "group_key": "one", "status": "pending", "notified_at": 1}
+        state = {"candidates": {
+            "a": {**base, "key": "a", "user_id": 1, "reason_code": "nickname_review"},
+            "b": {**base, "key": "b", "user_id": 2, "reason_code": "profile_evidence"},
+            "c": {**base, "key": "c", "user_id": 3, "reason_code": "suspicious"},
+        }}
+        self.assertEqual(cleanup._pending_decision_count(state, "one", {1, 2, 3}), 1)
+        self.assertEqual([x["key"] for x in cleanup._pending_review_cards(state, "one", {1, 2, 3})], ["b"])
+
+    def test_reopening_replaces_old_buttons_without_deciding(self):
+        candidate = {"key": "a", "platform": "Telegram", "group_key": "one", "user_id": 2,
+                     "status": "pending", "reason_code": "profile_evidence", "notified_at": 1,
+                     "telegram_chat_id": "42", "telegram_message_id": 10}
+        cleanup._save_state({"candidates": {"a": candidate}})
+        page = cleanup._create_review_page("42", [candidate], replace_existing=True)
+        with patch.object(cleanup, "_candidate_message", return_value=20), \
+             patch.object(cleanup, "_bot_call") as edit, \
+             patch.object(cleanup, "_refresh_moderation_cards"), patch.object(cleanup.time, "sleep"):
+            self.assertTrue(cleanup._send_review_page("token", "42", page))
+        saved = cleanup._load_state()["candidates"]["a"]
+        self.assertEqual(saved["status"], "pending")
+        self.assertEqual(saved["telegram_message_id"], 20)
+        self.assertEqual(edit.call_args.args[2]["message_id"], 10)
+
     def test_deep_card_shows_pending_separately_from_sent(self):
         with patch.dict(cleanup.TELEGRAM_TARGETS, {"one": "Канал"}):
             text, _ = cleanup._deep_control_payload("one", {

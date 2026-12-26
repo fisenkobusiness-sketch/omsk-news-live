@@ -260,9 +260,17 @@ def _pending_decision_count(state: dict[str, Any], group_key: str, user_ids: set
         1 for candidate in state.get("candidates", {}).values()
         if isinstance(candidate, dict) and candidate.get("platform") == "Telegram"
         and candidate.get("group_key") == group_key and candidate.get("status") == "pending"
-        and candidate.get("notified_at")
+        and candidate.get("notified_at") and not _is_weak_telegram_candidate(candidate)
         and (user_ids is None or candidate.get("user_id") is not None and int(candidate["user_id"]) in user_ids)
     )
+
+
+def _pending_review_cards(state: dict[str, Any], group_key: str, user_ids: set[int]) -> list[dict[str, Any]]:
+    return [dict(candidate) for candidate in state.get("candidates", {}).values()
+            if isinstance(candidate, dict) and candidate.get("platform") == "Telegram"
+            and candidate.get("group_key") == group_key and candidate.get("status") == "pending"
+            and candidate.get("notified_at") and not _is_weak_telegram_candidate(candidate)
+            and candidate.get("user_id") is not None and int(candidate["user_id"]) in user_ids]
 
 
 def _remember_moderation_card(mode: str, chat_id: str, group_key: str, message_id: int,
@@ -1305,7 +1313,7 @@ def _process_deleted_batch(
 
 
 def _create_review_page(chat_id: str, candidates: list[dict[str, Any]], *,
-                        skip_notified: bool = False) -> str:
+                        skip_notified: bool = False, replace_existing: bool = False) -> str:
     """Snapshot pending candidate keys for a resumable, owner-only review."""
     page_key = uuid.uuid4().hex[:12]
     now = int(time.time())
@@ -1320,7 +1328,8 @@ def _create_review_page(chat_id: str, candidates: list[dict[str, Any]], *,
                 pages.pop(key, None)
         pages[page_key] = {
             "chat_id": str(chat_id), "keys": [str(item["key"]) for item in candidates],
-            "offset": 0, "sent": 0, "skip_notified": skip_notified, "created_at": now,
+            "offset": 0, "sent": 0, "skip_notified": skip_notified,
+            "replace_existing": replace_existing, "created_at": now,
         }
         _save_state(state)
     return page_key
@@ -1359,6 +1368,7 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> bool:
                     _save_state(state)
                     continue
                 candidate = dict(candidate)
+                replace_existing = bool(page.get("replace_existing"))
             message_id = _candidate_message(token, chat_id, candidate)
             with _STATE_LOCK:
                 state = _load_state()
@@ -1373,6 +1383,14 @@ def _send_review_page(token: str, chat_id: str, page_key: str) -> bool:
                     stored["telegram_chat_id"] = str(chat_id)
                     stored["telegram_message_id"] = message_id
                 _save_state(state)
+            if replace_existing and candidate.get("telegram_message_id") and candidate.get("telegram_chat_id"):
+                try:
+                    _bot_call(token, "editMessageReplyMarkup", {
+                        "chat_id": candidate["telegram_chat_id"], "message_id": candidate["telegram_message_id"],
+                        "reply_markup": {"inline_keyboard": []},
+                    })
+                except Exception:
+                    pass  # The old message may have been deleted.
             if candidate.get("platform") == "Telegram":
                 _refresh_moderation_cards(token, str(candidate["group_key"]))
             sent_count += 1
@@ -1600,6 +1618,10 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
         rows.append([{"text": "⏸ Остановить проверку кандидатов", "callback_data": f"mc:{'qx' if mode == 'quick' else 'dx'}:{group_key}"}])
     else:
         rows.append([{"text": "▶️ Проверить кандидатов", "callback_data": f"mc:{'qv' if mode == 'quick' else 'dv'}:{group_key}"}])
+    awaiting = int(stats.get("awaiting_decisions") or 0)
+    if awaiting:
+        rows.append([{"text": f"📨 Открыть нерешённые ({awaiting})",
+                      "callback_data": f"mc:{'qu' if mode == 'quick' else 'du'}:{group_key}"}])
     if not (_DEEP_ACTIVE_GROUP == group_key or _QUICK_ACTIVE_GROUP == group_key or _DEEP_REVIEW_GROUP == group_key
             or status in {"running", "stopping"}):
         reset_action = "qr" if mode == "quick" else "dr"
@@ -2467,7 +2489,7 @@ def handle_member_cleanup_callback(
         _control_views(token, group_key)
         return True
 
-    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "qs", "qp", "qv", "qx", "dv", "dx", "dr", "dc"}:
+    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "qs", "qp", "qv", "qx", "dv", "dx", "dr", "dc", "qu", "du"}:
         action, group_key = parts[1], parts[2]
         if group_key not in TELEGRAM_TARGETS:
             _answer_callback(token, callback_id, "Неизвестный канал.", True)
@@ -2475,8 +2497,8 @@ def handle_member_cleanup_callback(
         # Cards sent before the split used dv/dx for both modes.
         if action in {"dv", "dx"} and int(message.get("message_id") or 0) == _control_message_id(chat_id, group_key, "quick"):
             action = "qv" if action == "dv" else "qx"
-        if action in {"ds", "dp", "qs", "qp", "qv", "qx", "dv", "dx", "dr"}:
-            valid_modes = ("quick",) if action in {"qs", "qp", "qv", "qx"} else ("deep",)
+        if action in {"ds", "dp", "qs", "qp", "qv", "qx", "dv", "dx", "dr", "qu", "du"}:
+            valid_modes = ("quick",) if action in {"qs", "qp", "qv", "qx", "qu"} else ("deep",)
             current_ids = {_control_message_id(chat_id, group_key, mode) for mode in valid_modes}
             clicked_id = int(message.get("message_id") or 0)
             if any(current_ids) and clicked_id and clicked_id not in current_ids:
@@ -2490,7 +2512,23 @@ def handle_member_cleanup_callback(
                     pass
                 return True
         _answer_callback(token, callback_id, "Открываю проверку.")
-        if action == "di":
+        if action in {"qu", "du"}:
+            mode = "quick" if action == "qu" else "deep"
+            def reopen_pending() -> None:
+                try:
+                    with _STATE_LOCK:
+                        pending = _pending_review_cards(_load_state(), group_key, _review_ids(group_key, mode))
+                        page = _create_review_page(chat_id, pending, replace_existing=True) if pending else None
+                    if not page:
+                        _bot_message(token, chat_id, "Нерешённых карточек больше нет.")
+                        _control_views(token, group_key)
+                        return
+                    _send_review_page(token, chat_id, page)
+                except Exception as exc:
+                    reason = str(exc) if isinstance(exc, TelegramAPIError) else type(exc).__name__
+                    _bot_message(token, chat_id, f"Не удалось открыть нерешённые карточки: {reason}")
+            threading.Thread(target=reopen_pending, name="member-cleanup-reopen", daemon=True).start()
+        elif action == "di":
             _deep_status_message(token, chat_id, group_key, final=True)
         elif action == "ds":
             _start_deep_scan(token, chat_id, group_key)
