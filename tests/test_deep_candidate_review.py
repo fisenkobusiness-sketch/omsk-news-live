@@ -48,6 +48,22 @@ class DeepReviewTests(unittest.TestCase):
         self.assertEqual(checked, [1, 2, 4])
         self.assertEqual(self.state["deep_review"]["test"]["total"], 3)
 
+    def test_quick_review_never_reads_deep_candidates_or_cursor(self):
+        self.state["quick_collections"] = {"test": {"items": [name(1), name(2)]}}
+        self.state["deep_review"] = {"test": {"version": cleanup.DEEP_REVIEW_VERSION,
+                                               "reviewed_ids": [1, 2, 3]}}
+        checked = []
+        def enrich(items, **kwargs):
+            checked.extend(item["user_id"] for item in items)
+            return [], {}
+        with patch("deep_member_scan.get_candidates", side_effect=AssertionError("deep queue used")), \
+             patch.object(cleanup, "_control_views"), \
+             patch.object(cleanup, "_enrich_profile_candidates", side_effect=enrich):
+            cleanup._show_deep_candidates("token", "123", "test", "quick")
+        self.assertEqual(checked, [1, 2])
+        self.assertEqual(self.state["quick_review"]["test"]["reviewed_ids"], [1, 2])
+        self.assertEqual(self.state["deep_review"]["test"]["reviewed_ids"], [1, 2, 3])
+
     def test_old_review_is_rechecked_with_new_rules(self):
         self.state["deep_review"] = {"test": {"version": 4, "status": "completed",
                                             "reviewed_ids": [1], "offset": 1}}

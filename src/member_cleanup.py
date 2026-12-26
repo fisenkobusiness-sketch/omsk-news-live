@@ -76,6 +76,7 @@ _CONTROL_LOCK = threading.RLock()
 _LIVE_MODERATION_CARDS: dict[tuple[str, str, str], tuple[int, str, dict[str, Any]]] = {}
 _DEEP_REVIEW_STOP = threading.Event()
 _DEEP_REVIEW_GROUP: str | None = None
+_DEEP_REVIEW_MODE: str | None = None
 _QUICK_STOP = threading.Event()
 _QUICK_ACTIVE_GROUP: str | None = None
 
@@ -251,13 +252,14 @@ def _moderation_lines(totals: dict[str, Any]) -> str:
     return f"🚫 Заблокировано: {blocked}\n🕊 Амнистировано: {amnestied}"
 
 
-def _pending_decision_count(state: dict[str, Any], group_key: str) -> int:
+def _pending_decision_count(state: dict[str, Any], group_key: str, user_ids: set[int] | None = None) -> int:
     """Count unique sent profile cards still awaiting a moderator decision."""
     return sum(
         1 for candidate in state.get("candidates", {}).values()
         if isinstance(candidate, dict) and candidate.get("platform") == "Telegram"
         and candidate.get("group_key") == group_key and candidate.get("status") == "pending"
         and candidate.get("notified_at")
+        and (user_ids is None or candidate.get("user_id") is not None and int(candidate["user_id"]) in user_ids)
     )
 
 
@@ -275,10 +277,11 @@ def _refresh_moderation_cards(token: str, group_key: str) -> None:
     with _CONTROL_LOCK:
         lines = _moderation_lines(_moderation_totals(group_key))
         with _STATE_LOCK:
-            awaiting = _pending_decision_count(_load_state(), group_key)
+            state = _load_state()
         for key, (message_id, text, markup) in list(_LIVE_MODERATION_CARDS.items()):
             if key[2] != group_key:
                 continue
+            awaiting = _pending_decision_count(state, group_key, _review_ids(group_key, key[0]))
             updated = re.sub(r"🚫 Заблокировано: [\d ]+\n🕊 Амнистировано: [\d ]+",
                              lambda _: lines, text, count=1)
             updated = re.sub(r"🟠 Требуют решения: [\d ]+\.",
@@ -1488,16 +1491,14 @@ def _save_quick_collection(group_key: str, collection: dict[str, Any]) -> None:
         _save_state(state)
 
 
-def _review_sources(group_key: str) -> tuple[list[dict[str, Any]], set[int]]:
-    """Combine the two collections without counting a profile twice."""
+def _review_sources(group_key: str, mode: str = "deep") -> tuple[list[dict[str, Any]], set[int]]:
+    """Read candidates from the selected collection only."""
     from deep_member_scan import get_candidates
-    with _STATE_LOCK:
-        state = _load_state()
-        quick = list(((state.get("quick_collections") or {}).get(group_key) or {}).get("items") or [])
-    deep = get_candidates(group_key, TELEGRAM_TARGETS[group_key], include_photo_probes=True)
-    by_id = {int(item["user_id"]): item for item in deep}
-    for item in quick:
-        by_id.setdefault(int(item["user_id"]), item)
+    if mode == "quick":
+        items = _quick_collection(group_key).get("items") or []
+    else:
+        items = get_candidates(group_key, TELEGRAM_TARGETS[group_key], include_photo_probes=True)
+    by_id = {int(item["user_id"]): item for item in items}
     items = list(by_id.values())
     ids = {int(item["user_id"]) for item in items
            if item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
@@ -1505,14 +1506,13 @@ def _review_sources(group_key: str) -> tuple[list[dict[str, Any]], set[int]]:
     return items, ids
 
 
-def _review_ids(group_key: str) -> set[int]:
+def _review_ids(group_key: str, mode: str = "deep") -> set[int]:
     from deep_member_scan import review_name_rows
-    ids = {int(uid) for uid, _ in review_name_rows(group_key)}
-    for item in _quick_collection(group_key).get("items", []):
-        if (item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
-                and item.get("photo_visible") is not False):
-            ids.add(int(item["user_id"]))
-    return ids
+    if mode == "deep":
+        return {int(uid) for uid, _ in review_name_rows(group_key)}
+    return {int(item["user_id"]) for item in _quick_collection(group_key).get("items", [])
+            if item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
+            and item.get("photo_visible") is not False}
 
 
 def _control_views(token: str, group_key: str) -> None:
@@ -1562,7 +1562,7 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     remaining = max(0, int(stats.get("review_remaining") or 0))
     text += f"\n📋 Кандидатов на проверку: {remaining:,}.".replace(",", " ")
     status = str(cursor.get("status") or "new")
-    if _DEEP_REVIEW_GROUP == group_key:
+    if _DEEP_REVIEW_GROUP == group_key and _DEEP_REVIEW_MODE == mode:
         status = "stopping" if _DEEP_REVIEW_STOP.is_set() else "running"
     elif status == "running":
         status = "paused"
@@ -1596,10 +1596,10 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     rows.append([{"text": "⏸ Остановить сбор" if phase else "▶️ Запустить / продолжить сбор",
                   "callback_data": f"mc:{stop_action if phase else start_action}:{group_key}"}])
     if status in {"running", "stopping"}:
-        rows.append([{"text": "⏸ Остановить проверку кандидатов", "callback_data": f"mc:dx:{group_key}"}])
+        rows.append([{"text": "⏸ Остановить проверку кандидатов", "callback_data": f"mc:{'qx' if mode == 'quick' else 'dx'}:{group_key}"}])
     else:
-        rows.append([{"text": "▶️ Проверить кандидатов", "callback_data": f"mc:dv:{group_key}"}])
-    if not (_DEEP_ACTIVE_GROUP == group_key or _QUICK_ACTIVE_GROUP == group_key
+        rows.append([{"text": "▶️ Проверить кандидатов", "callback_data": f"mc:{'qv' if mode == 'quick' else 'dv'}:{group_key}"}])
+    if not (_DEEP_ACTIVE_GROUP == group_key or _QUICK_ACTIVE_GROUP == group_key or _DEEP_REVIEW_GROUP == group_key
             or status in {"running", "stopping"}):
         reset_action = "qr" if mode == "quick" else "dr"
         rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:{reset_action}:{group_key}"}])
@@ -1611,6 +1611,8 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
                          final: bool = False, status_override: str | None = None,
                          mode: str = "deep") -> int:
     global _DEEP_CARD
+    if stats is None and mode == "quick":
+        stats = {}
     if stats is None:
         from deep_member_scan import scan_stats
         stats = scan_stats(group_key)
@@ -1622,10 +1624,10 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
     with _CONTROL_LOCK:
         with _STATE_LOCK:
             state = _load_state()
-            cursor = dict((state.get("deep_review") or {}).get(group_key) or {})
-            awaiting = _pending_decision_count(state, group_key)
+            cursor = dict((state.get(f"{mode}_review") or {}).get(group_key) or {})
             quick_collection = dict((state.get("quick_collections") or {}).get(group_key) or {})
-        live_ids = _review_ids(group_key)
+        live_ids = _review_ids(group_key, mode)
+        awaiting = _pending_decision_count(state, group_key, live_ids)
         if cursor.get("version") == DEEP_REVIEW_VERSION:
             checked = len(live_ids.intersection(cursor.get("reviewed_ids") or []))
         else:
@@ -1841,12 +1843,12 @@ def _enrich_profile_candidates(
         print(f"[Member cleanup] Проверка профилей недоступна: {type(exc).__name__}", flush=True)
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
 
-def _deep_review_cursor(group_key: str, signature: str, names: list[dict[str, Any]]) -> dict[str, Any]:
+def _deep_review_cursor(group_key: str, signature: str, names: list[dict[str, Any]], mode: str = "deep") -> dict[str, Any]:
     with _STATE_LOCK:
         state = _load_state()
-        cursors = state.setdefault("deep_review", {})
+        cursors = state.setdefault(f"{mode}_review", {})
         if not isinstance(cursors, dict):
-            cursors = state["deep_review"] = {}
+            cursors = state[f"{mode}_review"] = {}
         cursor = cursors.get(group_key)
         if not isinstance(cursor, dict) or cursor.get("version") != DEEP_REVIEW_VERSION:
             cursor = cursors[group_key] = {
@@ -1858,21 +1860,22 @@ def _deep_review_cursor(group_key: str, signature: str, names: list[dict[str, An
         return dict(cursor)
 
 
-def _save_deep_review_cursor(group_key: str, cursor: dict[str, Any]) -> None:
+def _save_deep_review_cursor(group_key: str, cursor: dict[str, Any], mode: str = "deep") -> None:
     with _STATE_LOCK:
         state = _load_state()
-        state.setdefault("deep_review", {})[group_key] = dict(cursor)
+        state.setdefault(f"{mode}_review", {})[group_key] = dict(cursor)
         _save_state(state)
 
 
-def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
-    global _DEEP_REVIEW_GROUP
-    from deep_member_scan import get_candidates, scan_stats
+def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = "deep") -> None:
+    global _DEEP_REVIEW_GROUP, _DEEP_REVIEW_MODE
+    from deep_member_scan import scan_stats
 
     if not _DEEP_REVIEW_LOCK.acquire(blocking=False):
         _bot_message(token, chat_id, "Проверка кандидатов уже выполняется в другом окне.")
         return
     _DEEP_REVIEW_GROUP = group_key
+    _DEEP_REVIEW_MODE = mode
     _DEEP_REVIEW_STOP.clear()
     cursor: dict[str, Any] | None = None
     last_update = 0.0
@@ -1891,10 +1894,11 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
     try:
         label = TELEGRAM_TARGETS[group_key]
         try:
-            source_profiles = int(scan_stats(group_key).get("profiles") or 0)
+            source_profiles = int((_quick_collection(group_key).get("found") if mode == "quick"
+                                   else scan_stats(group_key).get("profiles")) or 0)
         except Exception:
             source_profiles = 0
-        found, _ = _review_sources(group_key)
+        found, _ = _review_sources(group_key, mode)
         deleted = [item for item in found if item.get("reason_code") == "deleted"]
         names = sorted(
             (item for item in found
@@ -1906,9 +1910,9 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             [(item["user_id"], item.get("reason_code"), item.get("display_name")) for item in deleted + names],
             ensure_ascii=False, sort_keys=True,
         ).encode("utf-8")).hexdigest()
-        cursor = _deep_review_cursor(group_key, signature, names)
+        cursor = _deep_review_cursor(group_key, signature, names, mode)
         if int(cursor.get("retry_until") or 0) > int(time.time()):
-            _deep_status_message(token, chat_id, group_key)
+            _deep_status_message(token, chat_id, group_key, mode=mode)
             return
         cursor.pop("retry_until", None)
         reviewed = {int(value) for value in cursor.get("reviewed_ids") or []}
@@ -1919,7 +1923,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
         cursor.setdefault("sent", 0)
         cursor.setdefault("limited", 0)
         cursor["source_profiles"] = source_profiles
-        _save_deep_review_cursor(group_key, cursor)
+        _save_deep_review_cursor(group_key, cursor, mode)
         update_control()
         with _STATE_LOCK:
             known = _load_state()["candidates"]
@@ -1955,17 +1959,17 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
                             stored["deep_deleted_offered"] = True
                     _save_state(state)
             cursor["deleted_offered"] = True
-            _save_deep_review_cursor(group_key, cursor)
+            _save_deep_review_cursor(group_key, cursor, mode)
 
         paused = False
         position = 0
         while not _DEEP_REVIEW_STOP.is_set():
             if position >= len(pending_names):
-                if _DEEP_ACTIVE_GROUP != group_key and _QUICK_ACTIVE_GROUP != group_key:
+                if (_QUICK_ACTIVE_GROUP if mode == "quick" else _DEEP_ACTIVE_GROUP) != group_key:
                     break
                 if _DEEP_REVIEW_STOP.wait(2):
                     break
-                latest, _ = _review_sources(group_key)
+                latest, _ = _review_sources(group_key, mode)
                 known_ids = {int(item["user_id"]) for item in names}
                 extra = [item for item in latest
                          if item.get("reason_code") in {"nickname_review", "suspicious", "profile_probe"}
@@ -1987,7 +1991,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
                     page_done = _send_review_page(token, chat_id, page_key)
                 finally:
                     cursor["sent"] = int(cursor.get("sent") or 0) + _review_page_sent_count(page_key)
-                    _save_deep_review_cursor(group_key, cursor)
+                    _save_deep_review_cursor(group_key, cursor, mode)
                 if not page_done:
                     paused = True
                     break
@@ -2005,19 +2009,20 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
             position += len(chunk)
             offset += len(chunk)
             cursor["offset"] = offset
-            _save_deep_review_cursor(group_key, cursor)
+            _save_deep_review_cursor(group_key, cursor, mode)
             update_control()
         cursor["status"] = "paused" if (paused or _DEEP_REVIEW_STOP.is_set() or offset < len(names)
                                          or not cursor.get("deleted_offered")) else "completed"
-        _save_deep_review_cursor(group_key, cursor)
+        _save_deep_review_cursor(group_key, cursor, mode)
     except Exception as exc:
         if cursor is not None:
             cursor["status"] = "error"
             cursor["error"] = str(exc) if isinstance(exc, TelegramAPIError) else type(exc).__name__
-            _save_deep_review_cursor(group_key, cursor)
+            _save_deep_review_cursor(group_key, cursor, mode)
         raise
     finally:
         _DEEP_REVIEW_GROUP = None
+        _DEEP_REVIEW_MODE = None
         try:
             update_control(final=True)
         finally:
@@ -2414,13 +2419,10 @@ def handle_member_cleanup_callback(
                 state = _load_state()
                 old = (state.get("quick_collections") or {}).pop(group_key, {})
                 ids = {int(item["user_id"]) for item in old.get("items", [])}
-                cursor = (state.get("deep_review") or {}).get(group_key)
-                if isinstance(cursor, dict):
-                    cursor["reviewed_ids"] = [uid for uid in cursor.get("reviewed_ids", []) if int(uid) not in ids]
-                    cursor["status"] = "paused"
+                (state.get("quick_review") or {}).pop(group_key, None)
                 state.get("quick_reset_confirmations", {}).pop(control_key, None)
                 _save_state(state)
-            invalidate_evidence(list(ids), quick_only=True)
+            invalidate_evidence(list(ids))
             try:
                 _bot_call(token, "editMessageReplyMarkup", {
                     "chat_id": chat_id, "message_id": expected,
@@ -2435,13 +2437,16 @@ def handle_member_cleanup_callback(
         _control_views(token, group_key)
         return True
 
-    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "qs", "qp", "dv", "dx", "dr", "dc"}:
+    if len(parts) == 3 and parts[1] in {"di", "ds", "dp", "qs", "qp", "qv", "qx", "dv", "dx", "dr", "dc"}:
         action, group_key = parts[1], parts[2]
         if group_key not in TELEGRAM_TARGETS:
             _answer_callback(token, callback_id, "Неизвестный канал.", True)
             return True
-        if action in {"ds", "dp", "qs", "qp", "dv", "dx", "dr"}:
-            valid_modes = ("quick",) if action in {"qs", "qp"} else ("deep",) if action in {"ds", "dp", "dr"} else ("quick", "deep")
+        # Cards sent before the split used dv/dx for both modes.
+        if action in {"dv", "dx"} and int(message.get("message_id") or 0) == _control_message_id(chat_id, group_key, "quick"):
+            action = "qv" if action == "dv" else "qx"
+        if action in {"ds", "dp", "qs", "qp", "qv", "qx", "dv", "dx", "dr"}:
+            valid_modes = ("quick",) if action in {"qs", "qp", "qv", "qx"} else ("deep",)
             current_ids = {_control_message_id(chat_id, group_key, mode) for mode in valid_modes}
             clicked_id = int(message.get("message_id") or 0)
             if any(current_ids) and clicked_id and clicked_id not in current_ids:
@@ -2471,16 +2476,18 @@ def handle_member_cleanup_callback(
             else:
                 _deep_status_message(token, chat_id, group_key)
             _control_views(token, group_key)
-        elif action == "dx":
-            if _DEEP_REVIEW_GROUP == group_key:
+        elif action in {"dx", "qx"}:
+            mode = "quick" if action == "qx" else "deep"
+            if _DEEP_REVIEW_GROUP == group_key and _DEEP_REVIEW_MODE == mode:
                 _DEEP_REVIEW_STOP.set()
                 _control_views(token, group_key)
             else:
-                _deep_status_message(token, chat_id, group_key)
-        elif action == "dv":
+                _deep_status_message(token, chat_id, group_key, mode=mode)
+        elif action in {"dv", "qv"}:
+            mode = "quick" if action == "qv" else "deep"
             def show_deep() -> None:
                 try:
-                    _show_deep_candidates(token, chat_id, group_key)
+                    _show_deep_candidates(token, chat_id, group_key, mode)
                 except Exception as exc:
                     reason = str(exc) if isinstance(exc, TelegramAPIError) else type(exc).__name__
                     _bot_message(token, chat_id, f"Не удалось показать кандидатов: {reason}")
@@ -2510,18 +2517,11 @@ def handle_member_cleanup_callback(
                 _bot_message(token, chat_id, "Сначала дождись показа кандидатов.")
                 return True
             try:
-                from deep_member_scan import reset_scan, review_name_rows
-                deep_ids = {int(uid) for uid, _ in review_name_rows(group_key)}
+                from deep_member_scan import reset_scan
                 reset_scan(group_key, clear_evidence=True)
                 with _STATE_LOCK:
                     state = _load_state()
-                    cursor = (state.get("deep_review") or {}).get(group_key)
-                    if isinstance(cursor, dict):
-                        cursor["reviewed_ids"] = [uid for uid in cursor.get("reviewed_ids", [])
-                                                  if int(uid) not in deep_ids]
-                        cursor["status"] = "paused"
-                        cursor.pop("retry_until", None)
-                        cursor.pop("error", None)
+                    (state.get("deep_review") or {}).pop(group_key, None)
                     state.get("deep_reset_confirmations", {}).pop(_control_key(chat_id, group_key), None)
                     _save_state(state)
                 try:

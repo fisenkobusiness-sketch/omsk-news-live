@@ -23,6 +23,7 @@ class DeepControlTests(unittest.TestCase):
         self.assertIn("mc:ds:test", buttons)
         self.assertIn("mc:dv:test", buttons)
         with patch.object(cleanup, "_DEEP_REVIEW_GROUP", "test"), \
+             patch.object(cleanup, "_DEEP_REVIEW_MODE", "deep"), \
              patch.object(cleanup, "_DEEP_REVIEW_STOP") as stop:
             stop.is_set.return_value = False
             text, markup = cleanup._deep_control_payload("test", self.stats, "running", cursor)
@@ -63,7 +64,7 @@ class DeepControlTests(unittest.TestCase):
             cleanup.handle_member_cleanup_callback(update("qr", 10), "token", {"42"}, "7")
             invalidate.assert_not_called()
             cleanup.handle_member_cleanup_callback(update("qc", 11), "token", {"42"}, "7")
-            invalidate.assert_called_once_with([], quick_only=True)
+            invalidate.assert_called_once_with([])
 
     def test_completed_review_can_run_again_when_collection_grows(self):
         cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "completed", "source_profiles": 100, "offset": 5, "total": 5}
@@ -82,20 +83,47 @@ class DeepControlTests(unittest.TestCase):
                 self.assertIn(f"mc:{reset}:test", str(markup))
                 with patch.object(cleanup, "_QUICK_ACTIVE_GROUP", "test"), \
                      patch.object(cleanup, "_DEEP_ACTIVE_GROUP", "test"), \
-                     patch.object(cleanup, "_DEEP_REVIEW_GROUP", "test"):
+                     patch.object(cleanup, "_DEEP_REVIEW_GROUP", "test"), \
+                     patch.object(cleanup, "_DEEP_REVIEW_MODE", mode):
                     _, markup = cleanup._deep_control_payload("test", stats, "running", {}, mode)
                     self.assertIn(f"mc:{stop}:test", str(markup))
-                    self.assertIn("mc:dx:test", str(markup))
+                    self.assertIn(f"mc:{'qx' if mode == 'quick' else 'dx'}:test", str(markup))
                     self.assertNotIn(f"mc:{reset}:test", str(markup))
 
-    def test_quick_and_deep_share_unique_review_ids(self):
+    def test_quick_and_deep_have_separate_review_ids(self):
         state = {"quick_collections": {"test": {"items": [
             {"user_id": 1, "reason_code": "profile_probe"},
             {"user_id": 2, "reason_code": "nickname_review", "photo_visible": False},
             {"user_id": 3, "reason_code": "nickname_review"}]}}}
         with patch.object(cleanup, "_load_state", return_value=state), \
              patch("deep_member_scan.review_name_rows", return_value=[(1, "А"), (4, "Б")]):
-            self.assertEqual(cleanup._review_ids("test"), {1, 3, 4})
+            self.assertEqual(cleanup._review_ids("test", "quick"), {1, 3})
+            self.assertEqual(cleanup._review_ids("test", "deep"), {1, 4})
+
+    def test_quick_card_uses_only_quick_queue_and_cursor(self):
+        state = {
+            "quick_collections": {"test": {"found": 200, "total": 200, "status": "completed",
+                "items": [{"user_id": n, "reason_code": "profile_probe"} for n in (1, 2, 3)]}},
+            "quick_review": {"test": {"version": cleanup.DEEP_REVIEW_VERSION,
+                "status": "paused", "reviewed_ids": [1], "sent": 1}},
+            "deep_review": {"test": {"version": cleanup.DEEP_REVIEW_VERSION,
+                "status": "completed", "reviewed_ids": list(range(1000)), "sent": 99}},
+            "candidates": {},
+        }
+        with patch.object(cleanup, "_load_state", return_value=state), \
+             patch("deep_member_scan.scan_stats", side_effect=AssertionError("deep stats used")), \
+             patch("deep_member_scan.review_name_rows", side_effect=AssertionError("deep queue used")), \
+             patch.object(cleanup, "_moderation_totals", return_value={"blocked": 50, "amnestied": 98}), \
+             patch.object(cleanup, "_control_message_id", return_value=0), \
+             patch.object(cleanup, "_save_control_message_id"), \
+             patch.object(cleanup, "_bot_message", return_value={"message_id": 9}) as send:
+            cleanup._deep_status_message("token", "42", "test", mode="quick")
+        text = send.call_args.args[2]
+        self.assertIn("Кандидатов на проверку: 2.", text)
+        self.assertIn("Проверено записей: 1 из 3", text)
+        self.assertIn("Карточек отправлено: 1.", text)
+        self.assertIn("Заблокировано: 50", text)
+        self.assertIn("mc:qv:test", str(send.call_args.args[3]))
 
     def test_control_card_omits_error_details(self):
         cursor = {"version": cleanup.DEEP_REVIEW_VERSION, "status": "error", "offset": 4, "total": 10,

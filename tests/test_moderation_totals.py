@@ -117,11 +117,12 @@ class ModerationTotalsTests(unittest.TestCase):
         cleanup._LIVE_MODERATION_CARDS.clear()
         self.addCleanup(cleanup._LIVE_MODERATION_CARDS.clear)
         cleanup._save_state({"candidates": {
-            "a": {"platform": "Telegram", "group_key": "one", "status": "pending", "notified_at": 1}
+            "a": {"platform": "Telegram", "group_key": "one", "user_id": 123, "status": "pending", "notified_at": 1}
         }})
         cleanup._remember_moderation_card("deep", "chat", "one", 12,
             cleanup._moderation_lines({}) + "\n🟠 Требуют решения: 0.")
-        with patch.object(cleanup, "_bot_call") as call:
+        with patch.object(cleanup, "_bot_call") as call, \
+             patch.object(cleanup, "_review_ids", return_value={123}):
             cleanup._refresh_moderation_cards("token", "one")
         self.assertIn("🟠 Требуют решения: 1.", call.call_args.args[2]["text"])
 
