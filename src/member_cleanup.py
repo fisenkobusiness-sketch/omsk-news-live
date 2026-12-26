@@ -222,6 +222,12 @@ def _transition_candidate(state: dict[str, Any], candidate: dict[str, Any], stat
     candidate["status"] = status
     if status in {"removed", "excluded", "absent"}:
         candidate["handled_at"] = int(time.time())
+    if status == "excluded" and previous == "pending" and candidate.get("platform") == "Telegram":
+        candidate.setdefault("amnesty_history", []).append({
+            "at": candidate["handled_at"],
+            "fingerprint": list(candidate.get("review_fingerprint") or []),
+        })
+        candidate.pop("reopened_after_amnesty", None)
 
 
 def _moderation_totals(group_key: str) -> dict[str, int]:
@@ -354,6 +360,7 @@ def _upsert_candidate(
     reason: str,
     reason_code: str,
     access_hash: int | None = None,
+    review_fingerprint: list[str] | None = None,
 ) -> tuple[dict[str, Any], bool]:
     _ensure_moderation_totals(state)
     key = _candidate_key(platform, group_key, user_id)
@@ -361,8 +368,25 @@ def _upsert_candidate(
     candidate = candidates.get(key)
     new_for_review = False
 
-    if isinstance(candidate, dict) and candidate.get("status") == "excluded":
+    if isinstance(candidate, dict) and platform == "Telegram" and candidate.get("status") == "removed":
         return candidate, False
+    if isinstance(candidate, dict) and candidate.get("status") == "excluded":
+        current = set(review_fingerprint or [])
+        previous = set(candidate.get("review_fingerprint") or [])
+        if (platform != "Telegram" or reason_code != "profile_evidence"
+                or not current or not current.difference(previous)):
+            return candidate, False
+        if not candidate.get("amnesty_history"):
+            candidate["amnesty_history"] = [{
+                "at": int(candidate.get("handled_at") or 0),
+                "fingerprint": sorted(previous),
+            }]
+        candidate["status"] = "pending"
+        candidate["reopened_after_amnesty"] = True
+        candidate.pop("notified_at", None)
+        candidate.pop("telegram_message_id", None)
+        candidate.pop("deep_deleted_offered", None)
+        new_for_review = True
     if isinstance(candidate, dict) and candidate.get("status") == "removed":
         candidate["status"] = "pending"
         candidate.pop("notified_at", None)
@@ -397,6 +421,10 @@ def _upsert_candidate(
     )
     if access_hash is not None:
         candidate["access_hash"] = int(access_hash)
+    if review_fingerprint is not None:
+        candidate["review_fingerprint"] = list(review_fingerprint)
+    if candidate.get("reopened_after_amnesty") and candidate.get("status") == "pending":
+        candidate["reason"] = "Ранее оставлен. Появились новые признаки. " + str(candidate["reason"])
     if candidate.get("status") not in {"pending", "deleting"}:
         candidate["status"] = "pending"
     if candidate.get("status") == "pending" and not candidate.get("notified_at"):
@@ -944,6 +972,7 @@ def _store_candidates(
                 reason=str(item.get("reason") or ""),
                 reason_code=str(item.get("reason_code") or "suspicious"),
                 access_hash=item.get("access_hash"),
+                review_fingerprint=item.get("review_fingerprint"),
             )
             if candidate.get("status") != "pending":
                 continue
@@ -1759,6 +1788,9 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str) -> None:
         def still_pending(item: dict[str, Any], *, skip_notified: bool) -> bool:
             key = _candidate_key("Telegram", group_key, item["user_id"])
             previous = known.get(key)
+            if isinstance(previous, dict) and previous.get("status") == "excluded":
+                # Reinspect the profile; _upsert_candidate only reopens it for new evidence.
+                return item.get("reason_code") != "deleted"
             return (not isinstance(previous, dict) or
                     (previous.get("status") == "pending" and
                      not previous.get("deep_deleted_offered") and

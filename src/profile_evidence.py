@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import unquote, urlsplit
 import json
+import hashlib
 
 from profile_links import extract_links, link_facts, repeated_signals
 from story_ocr import StoryOCR
@@ -115,6 +116,41 @@ def quick_linked_channel_review(full_result: Any) -> str | None:
     if getattr(getattr(full_result, "full_user", None), "personal_channel_id", None):
         return "К профилю привязан канал. Проверьте вручную."
     return None
+
+
+def review_fingerprint(full_result: Any, stories: Any = None, channel_message: Any = None,
+                       *, photo_visible: bool = False) -> list[str]:
+    """Keep hashes of meaningful review signals, never names, raw bios or URLs."""
+    if not photo_visible:
+        return []
+    full = getattr(full_result, "full_user", None)
+    if full is None:
+        return []
+    found = set()
+
+    def add(kind: str, obj: Any, links: list[str], qualifies: bool) -> None:
+        if not qualifies or not links:
+            return
+        destinations = link_facts([obj])["links"]
+        for destination in destinations:
+            found.add(hashlib.sha256(f"{kind}:{destination}".encode()).hexdigest())
+
+    bio = str(getattr(full, "about", "") or "")
+    bio_links = _links(full)
+    add("bio", full, bio_links, bool(ADULT.search(bio) or INVITATION.search(bio)))
+    story_list = stories if stories is not None else getattr(full, "stories", None)
+    for story in getattr(story_list, "stories", None) or ():
+        caption = str(getattr(story, "caption", "") or "")
+        links = _links(story)
+        add("story", story, links,
+            bool(STORY_ACTION.search(caption) or ADULT.search(caption) or INVITATION.search(caption)))
+    if channel_message is not None:
+        caption = str(getattr(channel_message, "message", "") or "")
+        links = _links(channel_message)
+        add("channel", channel_message, links,
+            bool(ADULT.search(caption) or INVITATION.search(caption) or STORY_ACTION.search(caption)
+                 or quick_channel_signal(full_result, channel_message)))
+    return sorted(found)
 
 
 def single_story_signal(story: Any, image_text: str = "") -> str | None:
@@ -315,6 +351,10 @@ def _enrich_candidates(
                     user_id = int(item["user_id"])
                     signal = None
                     sources = []
+                    stories = None
+                    message = None
+                    result = None
+                    visible = False
                     diagnostics = dict.fromkeys(("stories", "linked_stories", "ocr_read", "ocr_unavailable",
                                                  "ocr_failed", "download_failed", "media_skipped"), 0)
                     status = "checked"
@@ -413,6 +453,9 @@ def _enrich_candidates(
                     facts = link_facts(sources) if broad else {}
                     if broad:
                         facts["diagnostics"] = diagnostics
+                        facts["review_fingerprint"] = review_fingerprint(
+                            result, stories, message, photo_visible=bool(visible)
+                        )
                     cache[str(user_id)] = {"at": int(time.time()), "status": status, "signal": signal,
                                            "facts": facts}
                     processed += 1
@@ -452,6 +495,7 @@ def _enrich_candidates(
                 if signal:
                     item["reason_code"] = "profile_evidence"
                     item["reason"] = signal
+                    item["review_fingerprint"] = list((entry.get("facts") or {}).get("review_fingerprint") or [])
                 else:
                     stats["unconfirmed"] += 1
         if item.get("reason_code") != "profile_probe":
