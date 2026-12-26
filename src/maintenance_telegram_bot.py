@@ -7,7 +7,7 @@ import time
 from typing import Any
 
 from maintenance_config import ROOT, load_maintenance_config
-from member_cleanup import handle_member_cleanup_callback, member_cleanup_menu
+from member_cleanup import handle_member_cleanup_callback, member_cleanup_menu, restore_quick_waits
 from promo_audit import (
     bind_batch_message, handle_promo_callback, parse_direct_command,
     parse_selection_callback, promo_selection_menu, release_batch, run_promo_audit,
@@ -306,6 +306,7 @@ def main() -> int:
         print("Бот проверок не настроен: нужен maintenance_telegram_bot_token.txt.", flush=True)
         return 1
     offset = load_offset()
+    restore_quick_waits(config.token, set(config.admin_ids) | {config.chat_id, config.owner_id})
     menu_registered = False
     next_menu_attempt = 0.0
     print("Telegram-бот проверок запущен.", flush=True)
