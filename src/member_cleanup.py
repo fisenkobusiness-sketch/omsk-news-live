@@ -81,6 +81,8 @@ _DEEP_REVIEW_MODE: str | None = None
 _DEEP_REVIEW_PROGRESS: tuple[str, str, int] | None = None
 _QUICK_STOP = threading.Event()
 _QUICK_ACTIVE_GROUP: str | None = None
+_QUICK_TIMERS_LOCK = threading.RLock()
+_QUICK_TIMERS: dict[str, threading.Timer] = {}
 
 
 def _secret(filename: str, env_name: str) -> str:
@@ -706,6 +708,8 @@ def _scan_telegram(
     with telegram_user_session_lock():
         client = _new_telegram_client()
         try:
+            if recent_limit:
+                client.flood_sleep_threshold = 0
             client.connect()
             if not client.is_user_authorized():
                 raise RuntimeError("пользовательская Telegram-сессия не авторизована")
@@ -713,12 +717,13 @@ def _scan_telegram(
             try:
                 full = client(functions.channels.GetFullChannelRequest(entity)).full_chat
                 details["total"] = getattr(full, "participants_count", None)
-            except Exception:
+            except Exception as exc:
+                if type(exc).__name__ == "FloodWaitError":
+                    raise
                 details["total"] = None
             if recent_limit:
                 # Use exactly the participant list returned by Telegram.
                 # Its order is controlled by Telegram and is not join order.
-                client.flood_sleep_threshold = 0
                 try:
                     for user in client.iter_participants(entity, limit=recent_limit):
                         if details.get("_stop") and details["_stop"].is_set():
@@ -737,6 +742,8 @@ def _scan_telegram(
                             break
                 except Exception as exc:
                     details["list_warning"] = f"Чтение списка Telegram прервано ({type(exc).__name__})."
+                    if type(exc).__name__ == "FloodWaitError" and getattr(exc, "seconds", None):
+                        details["retry_after"] = int(exc.seconds)
                 return found, len(seen)
             try:
                 for user in client.iter_participants(entity, limit=None):
@@ -1573,6 +1580,14 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     total = collection.get("total" if mode == "quick" else "member_total")
     heading = "Сбор участников · " if mode == "deep" else ""
     text = f"🔍 {TELEGRAM_TARGETS[group_key]} · {heading}{collection_label}\n"
+    if mode == "quick" and collection_status == "rate_limited":
+        until = int(collection.get("retry_until") or 0)
+        if until:
+            remaining_seconds = max(0, until - int(time.time()))
+            deadline = time.strftime("%d.%m %H:%M", time.localtime(until))
+            text += f"⏳ Telegram попросил подождать до {deadline}.\n"
+            text += f"Осталось ждать: {remaining_seconds // 60} мин {remaining_seconds % 60} сек.\n"
+            text += "Сбор продолжится автоматически.\n"
     if total is not None and int(total) >= found and int(total) > 0:
         total = int(total)
         text += (f"Проверено профилей: {found:,} из {total:,} ({100 * found / total:.1f}%).\n"
@@ -1612,8 +1627,9 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     text += "\n\n" + _moderation_lines(stats.get("moderation_totals") or {})
     rows = []
     start_action, stop_action = ("qs", "qp") if mode == "quick" else ("ds", "dp")
-    rows.append([{"text": "⏸ Остановить сбор" if phase else "▶️ Запустить / продолжить сбор",
-                  "callback_data": f"mc:{stop_action if phase else start_action}:{group_key}"}])
+    waiting = mode == "quick" and collection_status == "rate_limited"
+    rows.append([{"text": "⏸ Остановить сбор" if phase or waiting else "▶️ Запустить / продолжить сбор",
+                  "callback_data": f"mc:{stop_action if phase or waiting else start_action}:{group_key}"}])
     if status in {"running", "stopping"}:
         rows.append([{"text": "⏸ Остановить проверку кандидатов", "callback_data": f"mc:{'qx' if mode == 'quick' else 'dx'}:{group_key}"}])
     else:
@@ -1622,7 +1638,7 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
     if awaiting:
         rows.append([{"text": f"📨 Открыть нерешённые ({awaiting})",
                       "callback_data": f"mc:{'qu' if mode == 'quick' else 'du'}:{group_key}"}])
-    if not (_DEEP_ACTIVE_GROUP == group_key or _QUICK_ACTIVE_GROUP == group_key or _DEEP_REVIEW_GROUP == group_key
+    if not (waiting or _DEEP_ACTIVE_GROUP == group_key or _QUICK_ACTIVE_GROUP == group_key or _DEEP_REVIEW_GROUP == group_key
             or status in {"running", "stopping"}):
         reset_action = "qr" if mode == "quick" else "dr"
         rows.append([{"text": "🔄 Новая проверка", "callback_data": f"mc:{reset_action}:{group_key}"}])
@@ -1720,14 +1736,75 @@ def _request_deep_stop(token: str, chat_id: str, group_key: str) -> None:
         _deep_status_message(token, chat_id, group_key)
 
 
-def _start_quick_collection(token: str, chat_id: str, group_key: str) -> None:
+def _cancel_quick_wait(group_key: str) -> None:
+    with _QUICK_TIMERS_LOCK:
+        timer = _QUICK_TIMERS.pop(group_key, None)
+        if timer:
+            timer.cancel()
+
+
+def _schedule_quick_wait(token: str, chat_id: str, group_key: str, delay: float | None = None) -> None:
+    """Wait outside the scan lock so other work and the stop button remain available."""
+    with _QUICK_TIMERS_LOCK:
+        _cancel_quick_wait(group_key)
+        collection = _quick_collection(group_key)
+        if collection.get("status") != "rate_limited":
+            return
+        until = int(collection.get("retry_until") or 0)
+        if not until:
+            return
+        seconds = max(0.0, until - time.time()) if delay is None else delay
+
+        def resume() -> None:
+            with _QUICK_TIMERS_LOCK:
+                if _QUICK_TIMERS.get(group_key) is not timer:
+                    return
+                _QUICK_TIMERS.pop(group_key, None)
+                current = _quick_collection(group_key)
+                if current.get("status") != "rate_limited":
+                    return
+                if int(current.get("retry_until") or 0) > time.time():
+                    _schedule_quick_wait(token, chat_id, group_key)
+                    return
+                if not _start_quick_collection(token, chat_id, group_key, automatic=True):
+                    _schedule_quick_wait(token, chat_id, group_key, delay=10)
+
+        timer = threading.Timer(seconds, resume)
+        timer.daemon = True
+        _QUICK_TIMERS[group_key] = timer
+        timer.start()
+
+
+def restore_quick_waits(token: str, allowed_chats: set[str]) -> None:
+    """Restore only waits belonging to a still-authorized chat after a restart."""
+    with _STATE_LOCK:
+        collections = dict(_load_state().get("quick_collections") or {})
+    for group_key, collection in collections.items():
+        chat_id = str(collection.get("wait_chat_id") or "")
+        if (group_key in TELEGRAM_TARGETS and chat_id in allowed_chats
+                and collection.get("status") == "rate_limited" and collection.get("retry_until")):
+            _schedule_quick_wait(token, chat_id, group_key)
+
+
+def _start_quick_collection(token: str, chat_id: str, group_key: str, *, automatic: bool = False) -> bool:
     global _QUICK_ACTIVE_GROUP
+    collection = _quick_collection(group_key)
+    if int(collection.get("retry_until") or 0) > time.time():
+        if not automatic:
+            collection["status"] = "rate_limited"
+            _save_quick_collection(group_key, collection)
+            _deep_status_message(token, chat_id, group_key, mode="quick")
+            _schedule_quick_wait(token, chat_id, group_key)
+        return False
     if not _SCAN_LOCK.acquire(blocking=False):
-        _bot_message(token, chat_id, "Другой сбор уже выполняется. Дождись его остановки.")
-        return
+        if not automatic:
+            _bot_message(token, chat_id, "Другой сбор уже выполняется. Дождись его остановки.")
+        return False
+    _cancel_quick_wait(group_key)
     _QUICK_ACTIVE_GROUP = group_key
     _QUICK_STOP.clear()
-    collection = _quick_collection(group_key)
+    collection.pop("retry_until", None)
+    collection.pop("wait_chat_id", None)
     collection["status"] = "running"
     collection.setdefault("items", [])
     collection["total"] = QUICK_RECENT_MEMBERS
@@ -1755,18 +1832,29 @@ def _start_quick_collection(token: str, chat_id: str, group_key: str) -> None:
             details = {"_stop": _QUICK_STOP, "_checkpoint": checkpoint}
             found, scanned = _scan_group("Telegram", group_key, details)
             checkpoint(found + details.get("_profile_pool", []), scanned)
-            if _QUICK_STOP.is_set() or details.get("list_warning"):
+            if details.get("retry_after") and not _QUICK_STOP.is_set():
+                collection["status"] = "rate_limited"
+                collection["retry_until"] = int(time.time()) + int(details["retry_after"])
+                collection["wait_chat_id"] = str(chat_id)
+            elif _QUICK_STOP.is_set() or details.get("list_warning"):
                 collection["status"] = "paused"
             else:
                 collection["status"] = "completed"
                 collection["total"] = scanned
         except Exception as exc:
-            collection["status"] = "error"
+            if type(exc).__name__ == "FloodWaitError" and getattr(exc, "seconds", None) and not _QUICK_STOP.is_set():
+                collection["status"] = "rate_limited"
+                collection["retry_until"] = int(time.time()) + int(exc.seconds)
+                collection["wait_chat_id"] = str(chat_id)
+            else:
+                collection["status"] = "error"
             print(f"[Member cleanup] Быстрый сбор прерван: {type(exc).__name__}", flush=True)
         finally:
             _save_quick_collection(group_key, collection)
             _QUICK_ACTIVE_GROUP = None
             _SCAN_LOCK.release()
+            if collection.get("status") == "rate_limited":
+                _schedule_quick_wait(token, chat_id, group_key)
             _control_views(token, group_key)
 
     try:
@@ -1777,6 +1865,7 @@ def _start_quick_collection(token: str, chat_id: str, group_key: str) -> None:
         _QUICK_ACTIVE_GROUP = None
         _SCAN_LOCK.release()
         raise
+    return True
 
 
 def _start_deep_scan(token: str, chat_id: str, group_key: str) -> None:
@@ -2537,6 +2626,13 @@ def handle_member_cleanup_callback(
         elif action == "qp":
             if _QUICK_ACTIVE_GROUP == group_key:
                 _QUICK_STOP.set()
+            else:
+                with _QUICK_TIMERS_LOCK:
+                    collection = _quick_collection(group_key)
+                    if collection.get("status") == "rate_limited":
+                        _cancel_quick_wait(group_key)
+                        collection["status"] = "paused"
+                        _save_quick_collection(group_key, collection)
             _control_views(token, group_key)
         elif action == "dp":
             if _DEEP_ACTIVE_GROUP == group_key:
