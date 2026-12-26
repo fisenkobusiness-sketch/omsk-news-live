@@ -159,6 +159,15 @@ class DeepControlTests(unittest.TestCase):
         self.assertEqual(call.call_args.args[1], "editMessageReplyMarkup")
         self.assertEqual(call.call_args.args[2]["message_id"], 10)
 
+    def test_selecting_quick_group_posts_a_fresh_card(self):
+        for group in ("ghest_omska", "golosomska"):
+            with self.subTest(group=group), patch.object(cleanup, "_answer_callback"), \
+                 patch.object(cleanup, "_deep_status_message") as card:
+                update = {"callback_query": {"id": "cb", "from": {"id": 7},
+                    "data": f"mc:s:tg:{group}", "message": {"message_id": 10, "chat": {"id": 42}}}}
+                self.assertTrue(cleanup.handle_member_cleanup_callback(update, "token", {"42"}, "7"))
+                card.assert_called_once_with("token", "42", group, mode="quick", final=True)
+
 
 if __name__ == "__main__":
     unittest.main()

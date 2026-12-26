@@ -2550,7 +2550,9 @@ def handle_member_cleanup_callback(
             return True
         _answer_callback(token, callback_id, "Открываю быструю проверку.")
         if group_key in TELEGRAM_TARGETS:
-            _deep_status_message(token, chat_id, group_key, mode="quick")
+            # Opening the menu must put the card at the bottom of the chat.
+            # Editing a previous card can leave it far above the current menu.
+            _deep_status_message(token, chat_id, group_key, mode="quick", final=True)
         return True
 
     if len(parts) == 3 and parts[1] == "n":
