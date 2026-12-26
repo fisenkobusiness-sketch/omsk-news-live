@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing
+from contextlib import closing, ExitStack, nullcontext
 import re
 import time
 from pathlib import Path
@@ -243,12 +243,58 @@ class _Interrupted(Exception):
     pass
 
 
+class EvidenceSession:
+    """Reuse OCR and a lazily opened Telegram connection during one review."""
+
+    def __init__(self, client_factory: Callable[[], Any], session_lock: Callable[[], Any]):
+        self.client_factory = client_factory
+        self.session_lock = session_lock
+        self.stack = ExitStack()
+        self.connection = ExitStack()
+        self.client = None
+
+    def __enter__(self):
+        self.ocr = self.stack.enter_context(StoryOCR())
+        return self
+
+    def get_client(self):
+        if self.client is None:
+            try:
+                self.connection.enter_context(self.session_lock())
+                client = self.client_factory()
+                self.connection.callback(lambda: client.disconnect() if client.is_connected() else None)
+                client.flood_sleep_threshold = 0
+                client.connect()
+                if not client.is_user_authorized():
+                    raise RuntimeError("Telegram-сессия не авторизована.")
+                self.client = client
+            except BaseException:
+                self.release_client()
+                raise
+        return self.client
+
+    def release_client(self):
+        self.client = None
+        self.connection.close()
+
+    def __exit__(self, *exc):
+        try:
+            self.release_client()
+        finally:
+            self.stack.close()
+
+
 def enrich_candidates(
     candidates: list[dict[str, Any]], client_factory: Callable[[], Any],
     session_lock: Callable[[], Any], cache_path: Path | None = None, *,
     stop_event: Any = None, quick: bool = False, review_all: bool = False,
     progress: Callable[[dict[str, int]], None] | None = None,
+    session: EvidenceSession | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    if session is not None:
+        return _enrich_candidates(candidates, client_factory, session_lock, cache_path,
+                                  stop_event=stop_event, quick=quick, review_all=review_all,
+                                  progress=progress, ocr=session.ocr, session=session)
     with StoryOCR() as ocr:
         return _enrich_candidates(candidates, client_factory, session_lock, cache_path,
                                   stop_event=stop_event, quick=quick, review_all=review_all,
@@ -260,6 +306,7 @@ def _enrich_candidates(
     session_lock: Callable[[], Any], cache_path: Path | None = None, *,
     stop_event: Any = None, quick: bool = False, review_all: bool = False,
     progress: Callable[[dict[str, int]], None] | None = None, ocr: StoryOCR,
+    session: EvidenceSession | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Inspect accessible sources in bounded sessions. Never ban or fetch external URLs."""
     from telethon import functions, types
@@ -338,13 +385,14 @@ def _enrich_candidates(
         if halted or stopping():
             break
         batch = waiting[start:min(start + SESSION_BATCH, max_profiles)]
-        with session_lock():
-            client = client_factory()
+        with (nullcontext() if session is not None else session_lock()):
+            client = session.get_client() if session is not None else client_factory()
             try:
-                client.flood_sleep_threshold = 0
-                client.connect()
-                if not client.is_user_authorized():
-                    raise RuntimeError("Telegram-сессия не авторизована.")
+                if session is None:
+                    client.flood_sleep_threshold = 0
+                    client.connect()
+                    if not client.is_user_authorized():
+                        raise RuntimeError("Telegram-сессия не авторизована.")
                 for item in batch:
                     if stopping():
                         break
@@ -461,7 +509,7 @@ def _enrich_candidates(
                     processed += 1
                     report()
             finally:
-                if client.is_connected():
+                if session is None and client.is_connected():
                     client.disconnect()
         _write_cache(cache_path, cache)
 

@@ -10,6 +10,7 @@ import threading
 import time
 import unicodedata
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any, Callable
 
@@ -77,6 +78,7 @@ _LIVE_MODERATION_CARDS: dict[tuple[str, str, str], tuple[int, str, dict[str, Any
 _DEEP_REVIEW_STOP = threading.Event()
 _DEEP_REVIEW_GROUP: str | None = None
 _DEEP_REVIEW_MODE: str | None = None
+_DEEP_REVIEW_PROGRESS: tuple[str, str, int] | None = None
 _QUICK_STOP = threading.Event()
 _QUICK_ACTIVE_GROUP: str | None = None
 
@@ -1583,8 +1585,7 @@ def _deep_control_payload(group_key: str, stats: dict[str, Any],
         total = int(stats.get("review_total", cursor.get("total") or 0))
         percent = min(100, 100 * offset / total) if total else 0
         text += (f"\nПроверено записей: {offset:,} из {total:,} ({percent:.1f}%).".replace(",", " ")
-                 + f"\nОсталось: {max(0, total - offset):,}.".replace(",", " ")
-                 + f"\n🟠 Требуют решения: {int(stats.get('awaiting_decisions') or 0):,}.".replace(",", " ")
+                 + f"\n\n🟠 Требуют решения: {int(stats.get('awaiting_decisions') or 0):,}.".replace(",", " ")
                  + f"\nКарточек отправлено: {int(cursor.get('sent') or 0):,}.".replace(",", " "))
         if cursor.get("limited"):
             text += f"\nЧасть данных недоступна: {int(cursor['limited']):,}.".replace(",", " ")
@@ -1632,6 +1633,8 @@ def _deep_status_message(token: str, chat_id: str, group_key: str, *,
             checked = len(live_ids.intersection(cursor.get("reviewed_ids") or []))
         else:
             checked = 0
+        if _DEEP_REVIEW_PROGRESS and _DEEP_REVIEW_PROGRESS[:2] == (group_key, mode):
+            checked = min(len(live_ids), checked + _DEEP_REVIEW_PROGRESS[2])
         stats = {**stats, "review_total": len(live_ids), "review_checked": checked,
                  "review_remaining": len(live_ids) - checked, "awaiting_decisions": awaiting,
                  "quick_collection": quick_collection}
@@ -1818,6 +1821,7 @@ def _enrich_profile_candidates(
     found: list[dict[str, Any]], probes: list[dict[str, Any]] | None = None, *,
     stop_event: Any = None, quick: bool = False, review_all: bool = False,
     progress: Callable[[dict[str, int]], None] | None = None,
+    session: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     found = [dict(item) for item in found]
     probes = [dict(item) for item in (probes or [])]
@@ -1838,7 +1842,8 @@ def _enrich_profile_candidates(
         from profile_evidence import enrich_candidates
 
         return enrich_candidates(found + probes, _new_telegram_client, telegram_user_session_lock,
-                                 stop_event=stop_event, quick=quick, review_all=review_all, progress=progress)
+                                 stop_event=stop_event, quick=quick, review_all=review_all, progress=progress,
+                                 session=session)
     except Exception as exc:
         print(f"[Member cleanup] Проверка профилей недоступна: {type(exc).__name__}", flush=True)
         return found, {"checked": 0, "unavailable": 1, "deferred": targets}
@@ -1868,7 +1873,7 @@ def _save_deep_review_cursor(group_key: str, cursor: dict[str, Any], mode: str =
 
 
 def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = "deep") -> None:
-    global _DEEP_REVIEW_GROUP, _DEEP_REVIEW_MODE
+    global _DEEP_REVIEW_GROUP, _DEEP_REVIEW_MODE, _DEEP_REVIEW_PROGRESS
     from deep_member_scan import scan_stats
 
     if not _DEEP_REVIEW_LOCK.acquire(blocking=False):
@@ -1879,11 +1884,12 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = 
     _DEEP_REVIEW_STOP.clear()
     cursor: dict[str, Any] | None = None
     last_update = 0.0
+    resources = ExitStack()
 
     def update_control(*, final: bool = False) -> None:
         nonlocal last_update
         now = time.monotonic()
-        if not final and last_update and now - last_update < 20:
+        if not final and last_update and now - last_update < 8:
             return
         last_update = now
         try:
@@ -1892,6 +1898,12 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = 
             print(f"[Member cleanup] Не удалось обновить управление: {type(exc).__name__}", flush=True)
 
     try:
+        from external_sources import _new_telegram_client
+        from profile_evidence import EvidenceSession
+        from telegram_session_lock import telegram_user_session_lock, telegram_session_has_waiters
+
+        session = resources.enter_context(EvidenceSession(
+            _new_telegram_client, lambda: telegram_user_session_lock(stop_event=_DEEP_REVIEW_STOP)))
         label = TELEGRAM_TARGETS[group_key]
         try:
             source_profiles = int((_quick_collection(group_key).get("found") if mode == "quick"
@@ -1965,6 +1977,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = 
         position = 0
         while not _DEEP_REVIEW_STOP.is_set():
             if position >= len(pending_names):
+                session.release_client()
                 if (_QUICK_ACTIVE_GROUP if mode == "quick" else _DEEP_ACTIVE_GROUP) != group_key:
                     break
                 if _DEEP_REVIEW_STOP.wait(2):
@@ -1981,7 +1994,19 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = 
                 continue
             chunk = pending_names[position:position + DEEP_REVIEW_BATCH]
             eligible = [item for item in chunk if still_pending(item, skip_notified=True)]
-            enriched, stats = _enrich_profile_candidates(eligible, stop_event=_DEEP_REVIEW_STOP, review_all=True)
+            skipped = len(chunk) - len(eligible)
+
+            def progress(info: dict[str, int]) -> None:
+                global _DEEP_REVIEW_PROGRESS
+                _DEEP_REVIEW_PROGRESS = (group_key, mode, skipped + int(info.get("processed") or 0))
+                update_control()
+
+            enriched, stats = _enrich_profile_candidates(
+                eligible, stop_event=_DEEP_REVIEW_STOP, review_all=True, progress=progress, session=session)
+            # The shared session file must remain available to an active collector.
+            if _QUICK_ACTIVE_GROUP or _DEEP_ACTIVE_GROUP or telegram_session_has_waiters():
+                session.release_client()
+                _DEEP_REVIEW_STOP.wait(0.3)
             matches = [item for item in enriched if item.get("reason_code") == "profile_evidence"]
             _, pending = _store_candidates(matches)
             cards = [item for item in pending if not item.get("notified_at")]
@@ -2010,6 +2035,7 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = 
             offset += len(chunk)
             cursor["offset"] = offset
             _save_deep_review_cursor(group_key, cursor, mode)
+            _DEEP_REVIEW_PROGRESS = None
             update_control()
         cursor["status"] = "paused" if (paused or _DEEP_REVIEW_STOP.is_set() or offset < len(names)
                                          or not cursor.get("deleted_offered")) else "completed"
@@ -2023,8 +2049,12 @@ def _show_deep_candidates(token: str, chat_id: str, group_key: str, mode: str = 
     finally:
         _DEEP_REVIEW_GROUP = None
         _DEEP_REVIEW_MODE = None
+        _DEEP_REVIEW_PROGRESS = None
         try:
-            update_control(final=True)
+            try:
+                resources.close()
+            finally:
+                update_control(final=True)
         finally:
             _DEEP_REVIEW_LOCK.release()
 

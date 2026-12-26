@@ -19,7 +19,8 @@ class DeepControlTests(unittest.TestCase):
         text, markup = cleanup._deep_control_payload("test", self.stats, None, cursor)
         buttons = [button["callback_data"] for row in markup["inline_keyboard"] for button in row]
         self.assertIn("Проверено записей: 4 из 10", text)
-        self.assertIn("Осталось: 6", text)
+        self.assertNotIn("Осталось: 6.", text)
+        self.assertEqual(text.count("Осталось:"), 1)
         self.assertIn("mc:ds:test", buttons)
         self.assertIn("mc:dv:test", buttons)
         with patch.object(cleanup, "_DEEP_REVIEW_GROUP", "test"), \
@@ -39,14 +40,14 @@ class DeepControlTests(unittest.TestCase):
         stats = {**self.stats, "review_total": 275, "review_checked": 270, "review_remaining": 5}
         text, markup = cleanup._deep_control_payload("test", stats, None, cursor)
         self.assertIn("Проверено записей: 270 из 275", text)
-        self.assertIn("Осталось: 5", text)
+        self.assertNotIn("Осталось: 5.", text)
         self.assertIn("mc:dv:test", str(markup))
 
     def test_total_is_visible_before_first_review(self):
         stats = {**self.stats, "review_total": 3, "review_checked": 0, "review_remaining": 3}
         text, _ = cleanup._deep_control_payload("test", stats, "running", {})
         self.assertIn("Проверено записей: 0 из 3", text)
-        self.assertIn("Осталось: 3", text)
+        self.assertNotIn("Осталось: 3.", text)
 
     def test_quick_new_check_requires_confirmation_and_starts_fresh(self):
         state = {}

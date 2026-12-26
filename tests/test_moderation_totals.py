@@ -87,7 +87,7 @@ class ModerationTotalsTests(unittest.TestCase):
                          "review_remaining": remaining}
                 text, _ = cleanup._deep_control_payload("one", stats, None, {})
                 self.assertIn(f"📋 Кандидатов на проверку: {remaining}.", text)
-                self.assertIn(f"Осталось: {remaining}.", text)
+                self.assertEqual(text.count("Осталось:"), 1)
 
     def test_pending_decisions_count_only_sent_unique_profiles_in_group(self):
         state = {"candidates": {

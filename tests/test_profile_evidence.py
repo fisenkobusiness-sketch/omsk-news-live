@@ -42,6 +42,35 @@ def candidate(i, **kwargs):
 
 
 class ProfileEvidenceTests(unittest.TestCase):
+    def test_review_session_reuses_connection_across_batches(self):
+        client = Mock()
+        client.is_user_authorized.return_value = client.is_connected.return_value = True
+        client.side_effect = lambda req: full("Порно смотри тут https://example.org")
+        factory = Mock(return_value=client)
+        lock = Mock(side_effect=nullcontext)
+        with tempfile.TemporaryDirectory() as temp, patch.dict(sys.modules, {"telethon": fake_telethon()}), \
+             patch.object(evidence.time, "sleep"):
+            path = Path(temp) / "cache.sqlite3"
+            with evidence.EvidenceSession(factory, lock) as session:
+                for uid in (1, 2):
+                    result, stats = evidence.enrich_candidates(
+                        [candidate(uid)], factory, lock, path, review_all=True, session=session)
+                    self.assertEqual(stats["checked"], 1)
+                client.disconnect.assert_not_called()
+            factory.assert_called_once()
+            lock.assert_called_once()
+            client.connect.assert_called_once()
+            client.disconnect.assert_called_once()
+
+    def test_review_session_releases_failed_connection(self):
+        client = Mock()
+        client.is_connected.return_value = True
+        client.is_user_authorized.return_value = False
+        with evidence.EvidenceSession(lambda: client, nullcontext) as session:
+            with self.assertRaises(RuntimeError):
+                session.get_client()
+            client.disconnect.assert_called_once()
+
     def test_deep_review_all_names_uses_links_and_channels_without_photo_downloads(self):
         client = Mock()
         client.is_user_authorized.return_value = client.is_connected.return_value = True
