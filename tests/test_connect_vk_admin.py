@@ -80,6 +80,38 @@ class ConnectVKAdminTests(unittest.TestCase):
         validate.assert_not_called()
         self.assertEqual(connect.TOKEN_FILE.read_text(), "old")
 
+    def test_vk_id_uses_separate_application_id(self):
+        path = connect.APP_ID_FILE.with_name("vk-id")
+        path.write_text("98765")
+        with patch.object(connect, "VK_ID_CLIENT_ID_FILE", path), \
+             patch.dict(os.environ, {"VK_ID_CLIENT_ID": ""}):
+            self.assertEqual(connect.vk_id_client_id(), "98765")
+            self.assertEqual(connect.vk_id_client_id("12345"), "12345")
+            with self.assertRaises(RuntimeError):
+                connect.vk_id_client_id("invalid")
+
+    def test_vk_id_does_not_fall_back_to_legacy_id(self):
+        with patch.object(connect, "VK_ID_CLIENT_ID_FILE", connect.APP_ID_FILE.with_name("missing")), \
+             patch.dict(os.environ, {"VK_ID_CLIENT_ID": ""}):
+            with self.assertRaises(RuntimeError):
+                connect.vk_id_client_id()
+
+    def test_check_reports_denial_without_replacing_credentials(self):
+        with patch.object(connect.auth, "get_vk_inbox_token", return_value="secret"), \
+             patch.object(connect.auth, "validate_suggestions",
+                          side_effect=connect.auth.VKAccessCheckError("expired", 5)), \
+             patch.object(connect.auth, "OAUTH_FILE", connect.APP_ID_FILE.with_name("missing")):
+            self.assertEqual(connect.check_current_access(), 1)
+        self.assertEqual(connect.TOKEN_FILE.read_text(), "old")
+
+    def test_check_refreshes_oauth_once_on_auth_error(self):
+        with patch.object(connect.auth, "get_vk_inbox_token", side_effect=["old", "new"]) as get, \
+             patch.object(connect.auth, "validate_suggestions",
+                          side_effect=[connect.auth.VKAccessCheckError("expired", 5), None]), \
+             patch.object(connect.auth, "OAUTH_FILE", connect.APP_ID_FILE):
+            self.assertEqual(connect.check_current_access(), 0)
+            get.assert_called_with(force_refresh=True, rejected_token="old")
+
 
 if __name__ == "__main__":
     unittest.main()
