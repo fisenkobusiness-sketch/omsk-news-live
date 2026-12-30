@@ -37,6 +37,12 @@ class VKAuthError(RuntimeError):
     """A safe-to-display authorization error."""
 
 
+class VKAccessCheckError(VKAuthError):
+    def __init__(self, message: str, code: int | None):
+        self.vk_error_code = code
+        super().__init__(message)
+
+
 class VKAPIError(RuntimeError):
     def __init__(self, method: str, code: int, message: str):
         self.vk_error_code = code
@@ -230,7 +236,11 @@ def with_vk_inbox_token(operation: Callable[[str], T]) -> T:
     except VKAPIError as exc:
         if exc.vk_error_code != 5:
             raise
-    renewed = get_vk_inbox_token(force_refresh=True, rejected_token=token)
+        rejection = str(exc).replace(token, "[скрыто]")[:240]
+    try:
+        renewed = get_vk_inbox_token(force_refresh=True, rejected_token=token)
+    except VKAuthError as exc:
+        raise VKAuthError(f"{exc} Ответ API: {rejection}") from None
     try:
         return operation(renewed)
     except VKAPIError as exc:
@@ -245,7 +255,7 @@ def authorization_url(client_id: str, redirect_uri: str, state: str, verifier: s
 
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     return AUTHORIZE_URL + "?" + urlencode({
-        "client_id": client_id, "app_id": client_id, "redirect_uri": redirect_uri,
+        "client_id": client_id, "redirect_uri": redirect_uri,
         "response_type": "code", "scope": "wall", "state": state,
         "code_challenge": challenge, "code_challenge_method": "s256", "sdk_type": "vkid",
     })
@@ -287,7 +297,10 @@ def validate_suggestions(access_token: str, group_names: list[str]) -> None:
             hints = {5: "ключ недействителен или истёк", 15: "нет доступа к сообществу или методу",
                      27: "ключ сообщества не подходит", 1051: "тип ключа не поддерживается"}
             detail = f" (код {code}: {hints.get(code, 'отказ API')})" if isinstance(code, int) else ""
-            raise VKAuthError(f"ВК не разрешил проверку {method}{detail}.")
+            message = str(error.get("error_msg") or "").replace(access_token, "[скрыто]")[:180] if isinstance(error, dict) else ""
+            suffix = f" Ответ API: {message}" if message else ""
+            raise VKAccessCheckError(f"ВК не разрешил проверку {method}{detail}.{suffix}",
+                                     code if isinstance(code, int) else None)
         if "response" not in payload:
             raise VKAuthError("Неожиданный ответ ВК при проверке предложек.")
         return payload["response"]
