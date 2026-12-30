@@ -6,7 +6,7 @@ from typing import Any
 from vk_history_rank import historical_hints
 from media_review import city_photo_topic
 
-AUDIENCE_POLICY_VERSION = "shared_v2"
+AUDIENCE_POLICY_VERSION = "shared_v4"
 _TRAFFIC_LEAD = re.compile(
     r"\b(?:пробк\w*|затор\w*|перекры(?:ли|т\w*|вают)\s+(?:движени\w*|мост\w*|дорог\w*|улиц\w*)|"
     r"(?:движени\w*|мост\w*|дорог\w*)\s+(?:перекры\w*|огранич\w*))\b", re.I
@@ -50,6 +50,102 @@ def local_life_evidence(topic: dict[str, Any]) -> bool:
     text = title + " " + body
     return bool(_LOCAL_LIFE_PLACE.search(text) and _LOCAL_LIFE_ACTIVITY.search(text)
                 and _LOCAL_LIFE_DETAIL.search(text))
+
+
+_ANIMAL = re.compile(
+    r"\b(?:птиц\w*|животн\w*|ястреб\w*|сокол\w*|сов[аыуеой]\w*|совят\w*|"
+    r"лебед\w*|утк\w*|аист\w*|стриж\w*|зайц\w*|зайч\w*|лис[аыуеой]\w*|"
+    r"лис[её]нок\w*|ёж\w*|ежа\w*|ежик\w*|кот[аыуеой]\w*|кошк\w*|кот[её]н\w*|"
+    r"собак\w*|щен\w*|косул\w*|лос[ьяею]\w*|лось|бобр\w*|нерп\w*)\b", re.I
+)
+_ANIMAL_RESCUE = re.compile(
+    r"\b(?:спасли|спасал\w*|спасти|спасен\w*|спасён\w*|спасли\w*|"
+    r"вызволил\w*|вызволить|освободил\w*|освободить|выпустил\w*|"
+    r"вытащил\w*|вытащить|вылечил\w*|выпущен\w*)\b", re.I
+)
+_PET_ADOPTION = re.compile(r"\b(?:пристро\w*|отдам\w*|ищет дом|ищут дом|в добрые руки)\b", re.I)
+_HUMAN_RESCUE = re.compile(r"\b(?:от|из-за|от нападения|человек\w*|ребенк\w*|людей|мальчик\w*|девочк\w*)\b", re.I)
+_FAILED_RESCUE = re.compile(r"\b(?:не удалось|не смогли|не смог|не смогла)\s+(?:спасти|освободить|вытащить)\b", re.I)
+
+
+def animal_rescue_evidence(topic: dict[str, Any]) -> bool:
+    """Local rescue with visual evidence, suitable for manual editorial review."""
+    title, body = _text_parts(topic)
+    text = title + " " + body
+    if not _LOCAL_LIFE_PLACE.search(text) or _PET_ADOPTION.search(text) or _FAILED_RESCUE.search(text):
+        return False
+    animals, rescues = list(_ANIMAL.finditer(text)), list(_ANIMAL_RESCUE.finditer(text))
+    def related(animal: re.Match[str], rescue: re.Match[str]) -> bool:
+        if abs(animal.start() - rescue.start()) > 100:
+            return False
+        if re.search(r"\bот\s+$", text[max(0, animal.start() - 12):animal.start()]):
+            return False
+        between = text[min(animal.end(), rescue.end()):max(animal.start(), rescue.start())]
+        return not _HUMAN_RESCUE.search(between)
+    if not any(related(a, r) for a in animals for r in rescues):
+        return False
+    for member in topic.get("members") or []:
+        if not isinstance(member, dict):
+            continue
+        post = member.get("post") if isinstance(member.get("post"), dict) else member
+        if str(post.get("media_type") or "").casefold() in ("photo", "image", "video"):
+            return True
+    return str(topic.get("media_type") or "").casefold() in ("photo", "image", "video")
+
+
+_LOCAL_INCIDENT = re.compile(
+    r"\b(?:пожар(?:а|е|ом|ы|ов|у)?|загорел\w*|сгорел\w*|горел\w*|горит|"
+    r"возгор\w*|дтп|столкнул\w*|авари(?:я|и|ю|ей|й)|наехал\w*|"
+    r"взорвал\w*|взрыв(?:а|е|ом|ы|ов)?|обрушил\w*|обрушени\w*|затопил\w*)\b", re.I
+)
+_INCIDENT_DETAIL = re.compile(
+    r"\b(?:улиц\w*|проспект\w*|трасс\w*|дорог\w*|перекр[её]ст\w*|"
+    r"дом(?:а|е|ов|ом)?|здани\w*|кафе|магазин\w*|склад\w*|цех\w*|"
+    r"автомобил\w*|машин\w*|автобус\w*|пострад\w*|погиб\w*|эвакуир\w*|"
+    r"квартир\w*|подъезд\w*|лес\w*|водител\w*|пассажир\w*)\b", re.I
+)
+_NON_EVENT = re.compile(
+    r"\b(?:учени[ея]\w*|тренировочн\w*|съ[её]мк\w*|в фильме|в сериале|в игре|"
+    r"пожар скидок|не было пожара|не произошло дтп|пожарные учения)\b", re.I
+)
+_EYEWITNESS = re.compile(
+    r"\b(?:очевидц\w*|свидетел\w*|читател\w*|подписчик\w*|"
+    r"местн\w* жител\w*|жител\w* (?:снял\w*|прислал\w*|поделил\w*)|"
+    r"сняли на видео|снял\w* на видео)\b", re.I
+)
+_CIVIC_SCENE = re.compile(
+    r"\b(?:очеред\w*|толп\w*|скоплени\w*|наводнен\w*|затоп\w*|"
+    r"сугроб\w*|голол[её]д\w*|пробк\w*|затор\w*|отключ\w*|"
+    r"бросились в магазины|размыло|провалил\w*|не убира\w*)\b", re.I
+)
+
+
+def _has_visual_media(topic: dict[str, Any]) -> bool:
+    if str(topic.get("media_type") or "").casefold() in ("photo", "image", "video"):
+        return True
+    for member in topic.get("members") or []:
+        if isinstance(member, dict):
+            post = member.get("post") if isinstance(member.get("post"), dict) else member
+            if str(post.get("media_type") or "").casefold() in ("photo", "image", "video"):
+                return True
+    return False
+
+
+def local_incident_evidence(topic: dict[str, Any]) -> bool:
+    """A concrete local incident merits review even with a weak forecast."""
+    title, body = _text_parts(topic)
+    text = title + " " + body
+    return bool(_LOCAL_LIFE_PLACE.search(text) and _LOCAL_INCIDENT.search(text)
+                and _INCIDENT_DETAIL.search(text) and not _NON_EVENT.search(text))
+
+
+def eyewitness_media_evidence(topic: dict[str, Any]) -> bool:
+    """Local visual reporting of a concrete public scene from eyewitnesses."""
+    title, body = _text_parts(topic)
+    text = title + " " + body
+    return bool(_has_visual_media(topic) and _LOCAL_LIFE_PLACE.search(text)
+                and _EYEWITNESS.search(text) and (_CIVIC_SCENE.search(text) or local_incident_evidence(topic))
+                and not _NON_EVENT.search(text))
 
 
 # Each expression describes a kind of story. Repeated words do not add points.
@@ -160,7 +256,14 @@ def classify_editorial_audience(
     else:
         audience = "unknown"
     primary = _primary_event_audience(title)
-    if city_photo_topic(topic):
+    if local_incident_evidence(topic) and not primary:
+        audience, reason = "zhest", "Конкретное местное происшествие."
+    elif animal_rescue_evidence(topic):
+        audience, reason = "golos", "Местная история о спасении животного с фото или видео."
+        golos = max(golos, 65.0)
+    elif eyewitness_media_evidence(topic) and not primary:
+        audience, reason = "golos", "Местная история с фото или видео очевидцев."
+    elif city_photo_topic(topic):
         audience, reason = "golos", "Фотографии Омска для ручного отбора в «Голос Омска»."
         golos = max(golos, 65.0)
     elif primary:

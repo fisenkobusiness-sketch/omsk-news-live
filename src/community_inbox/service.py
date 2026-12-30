@@ -727,24 +727,11 @@ def _poll_ok(
         )
 
 
-def _warn_vk_auth_once(state: dict[str, Any], telegram_token: str, chat_id: str, message: str) -> None:
-    # Keep one notification per outage, even after a restart.
+def _log_vk_auth_failure(message: str) -> None:
+    # Authorization failures are operational diagnostics, never chat messages.
     if "vk:auth" not in _warned:
         print(f"[Inbox VK] Авторизация недоступна: {message}", flush=True)
         _warned.add("vk:auth")
-    if state.get("vk_auth_warning_sent"):
-        return
-    try:
-        _telegram_call(telegram_token, "sendMessage", {
-            "chat_id": chat_id,
-            "text": "⚠️ ВК: предложки временно недоступны. " + message +
-                    " Личные сообщения групп продолжают проверяться, если доступны ключи групп.",
-        })
-        state["vk_auth_warning_sent"] = True
-        _save_state(state)
-    except Exception:
-        # Retry the notification on the next poll if Telegram is unavailable.
-        pass
 
 
 def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
@@ -757,7 +744,7 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
             raise VKAuthError("Выполни вход администратора через tools/connect_vk_admin.py.")
         vk_auth_failed = False
     except VKAuthError as exc:
-        _warn_vk_auth_once(state, telegram_token, telegram_chat_id, str(exc))
+        _log_vk_auth_failure(str(exc))
         vk_auth_failed = True
     for group_key, config in VK_GROUPS.items():
         group_state = _vk_group_state(state, group_key)
@@ -805,10 +792,12 @@ def poll_inbox(telegram_token: str, telegram_chat_id: str) -> None:
                 ))
                 if state.pop("vk_auth_warning_sent", False):
                     _save_state(state)
-                _warned.discard("vk:auth")
+                if "vk:auth" in _warned:
+                    print("[Inbox VK] Доступ к предложкам восстановлен.", flush=True)
+                    _warned.discard("vk:auth")
         except VKAuthError as exc:
             vk_auth_failed = True
-            _warn_vk_auth_once(state, telegram_token, telegram_chat_id, str(exc))
+            _log_vk_auth_failure(str(exc))
         except Exception as exc:
             print(f"[Inbox VK · {config['label']}] Не удалось получить новые обращения: {exc}", flush=True)
     for group_key, config in OK_GROUPS.items():

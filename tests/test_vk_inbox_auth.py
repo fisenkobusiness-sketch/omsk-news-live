@@ -22,7 +22,7 @@ class VKAuthTests(unittest.TestCase):
         for key, value in {
             "SECRETS": directory, "OAUTH_FILE": directory / "oauth.json",
             "LEGACY_FILE": directory / "legacy.txt", "LOCK_FILE": directory / "lock",
-            "_FAILURE": None,
+            "_FAILURE": None, "_REJECTED": None,
         }.items():
             self.stack.enter_context(patch.object(auth, key, value))
         self.stack.enter_context(patch.dict(os.environ, {"VK_INBOX_USER_TOKEN": ""}))
@@ -63,6 +63,49 @@ class VKAuthTests(unittest.TestCase):
             with self.assertRaises(auth.VKAuthError):
                 auth.with_vk_inbox_token(operation)
         self.assertEqual(operation.call_count, 2)
+
+    def test_rejected_refresh_cools_down_then_recovers(self):
+        operation = Mock(side_effect=[auth.VKAPIError("wall.get", 5, "expired"),
+                                      auth.VKAPIError("wall.get", 5, "rejected"), "recovered"])
+        with patch.object(auth, "get_vk_inbox_token", side_effect=["old", "new", "new", "new"]), \
+             patch.object(auth.time, "monotonic", return_value=100) as clock:
+            with self.assertRaises(auth.VKAuthError):
+                auth.with_vk_inbox_token(operation)
+            with self.assertRaisesRegex(auth.VKAuthError, "отложена"):
+                auth.with_vk_inbox_token(operation)
+            self.assertEqual(operation.call_count, 2)
+            clock.return_value = 100 + auth.REJECTED_RETRY_SECONDS + 1
+            self.assertEqual(auth.with_vk_inbox_token(operation), "recovered")
+            self.assertIsNone(auth._REJECTED)
+
+    def test_new_credentials_bypass_rejection_cooldown(self):
+        operation = Mock(side_effect=[auth.VKAPIError("wall.get", 5, "expired"),
+                                      auth.VKAPIError("wall.get", 5, "rejected"), "ok"])
+        with patch.object(auth, "get_vk_inbox_token", side_effect=["old", "bad", "replacement"]):
+            with self.assertRaises(auth.VKAuthError):
+                auth.with_vk_inbox_token(operation)
+            self.assertEqual(auth.with_vk_inbox_token(operation), "ok")
+            self.assertEqual(operation.call_count, 3)
+
+    def test_real_refresh_flow_recovers_without_repeated_rotation(self):
+        auth.save_record(self.record(int(time.time()) + 3600))
+        def respond(url, *, params, data, timeout):
+            response = Mock(status_code=200)
+            response.json.return_value = {"state": params["state"], "access_token": "new",
+                                          "refresh_token": "refresh-new", "expires_in": 3600}
+            return response
+        operation = Mock(side_effect=[auth.VKAPIError("wall.get", 5, "expired"),
+                                      auth.VKAPIError("wall.get", 5, "rejected"), "ok"])
+        with patch.object(auth.requests, "post", side_effect=respond) as post, \
+             patch.object(auth.time, "monotonic", return_value=100) as clock:
+            with self.assertRaises(auth.VKAuthError):
+                auth.with_vk_inbox_token(operation)
+            with self.assertRaises(auth.VKAuthError):
+                auth.with_vk_inbox_token(operation)
+            clock.return_value += auth.REJECTED_RETRY_SECONDS + 1
+            self.assertEqual(auth.with_vk_inbox_token(operation), "ok")
+            self.assertEqual(post.call_count, 1)
+        self.assertEqual(json.loads(auth.OAUTH_FILE.read_text())["refresh_token"], "refresh-new")
 
     def test_concurrent_refresh_uses_already_updated_token(self):
         auth.save_record({**self.record(int(time.time()) + 3600), "access_token": "new"})
@@ -126,14 +169,13 @@ class VKAuthTests(unittest.TestCase):
                 auth.validate_suggestions("new", ["group"])
         self.assertEqual(json.loads(auth.OAUTH_FILE.read_text())["access_token"], "old")
 
-    def test_one_notification_per_outage(self):
-        state = {}
-        with patch.object(service, "_telegram_call") as send, patch.object(service, "_save_state"), \
-             patch.object(service, "_warned", set()):
-            service._warn_vk_auth_once(state, "bot", "chat", "Повторный вход")
-            service._warn_vk_auth_once(state, "bot", "chat", "Повторный вход")
-            self.assertEqual(send.call_count, 1)
-            self.assertTrue(state["vk_auth_warning_sent"])
+    def test_auth_failure_only_logs_and_never_sends_chat_warning(self):
+        with patch.object(service, "_telegram_call") as send, \
+             patch.object(service, "_warned", set()), patch("builtins.print") as log:
+            service._log_vk_auth_failure("Повторный вход")
+            service._log_vk_auth_failure("Повторный вход")
+            send.assert_not_called()
+            self.assertEqual(log.call_count, 1)
 
 
 if __name__ == "__main__":

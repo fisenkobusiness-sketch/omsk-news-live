@@ -39,7 +39,10 @@ from editorial_rules import is_excluded_topic, is_promotional, sports_match_rela
 from analysis import similar as content_similar  # noqa: E402
 from ad_classifier import record_feedback as record_ad_feedback  # noqa: E402
 from editorial_quality import calculate_editorial_quality
-from editorial_audience import editorial_audience_for, local_life_evidence  # noqa: E402
+from editorial_audience import (  # noqa: E402
+    animal_rescue_evidence, editorial_audience_for, eyewitness_media_evidence,
+    local_incident_evidence, local_life_evidence,
+)
 from medical_editorial_policy import medical_editorial_decision  # noqa: E402
 from media_review import city_photo_topic, fast_traffic_media_review, has_event_detail  # noqa: E402
 from community_inbox import handle_callback as handle_inbox_callback, poll_inbox  # noqa: E402
@@ -250,15 +253,17 @@ def is_actionable(topic: Any) -> bool:
         or prediction.get("editorial_exclusion_reason") == "below_priority_threshold"
     )
 
+    animal_rescue = animal_rescue_evidence(topic)
+    public_event = local_incident_evidence(topic) or eyewitness_media_evidence(topic)
     return (
         0 <= age_seconds <= 180 * 60
         and prediction.get("eligible") is True
-        and (not below_editorial_threshold or strong_viral_signal)
+        and (not below_editorial_threshold or strong_viral_signal or animal_rescue or public_event)
         and medical_editorial_decision(topic) != "review"
         and not is_excluded_topic(topic)
         and not is_promotional(topic)
         and not source_is_promotional(topic)
-        and bool(audience_model_scores(topic))
+        and (bool(audience_model_scores(topic)) or animal_rescue or public_event)
         and audience_label(topic) in ("Голос Омска", "Жесть Омска", "Подходит обоим пабликам")
         and has_source_link(topic)
     )
@@ -364,16 +369,40 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
         and not is_promotional(topic)
         and not is_excluded_topic(topic)
     )
+    animal_rescue_override = (
+        animal_rescue_evidence(topic)
+        and audience_label(topic) in ("Голос Омска", "Подходит обоим пабликам")
+        and medical_editorial_decision(topic) != "review"
+        and not is_promotional(topic)
+        and not source_is_promotional(topic)
+        and not is_excluded_topic(topic)
+    )
+    public_event_allowed = (
+        isinstance(signals.get("local_relevance"), (int, float))
+        and signals["local_relevance"] >= 50
+        and medical_editorial_decision(topic) != "review"
+        and not is_promotional(topic)
+        and not source_is_promotional(topic)
+        and not is_excluded_topic(topic)
+    )
+    incident_override = public_event_allowed and local_incident_evidence(topic)
+    eyewitness_override = public_event_allowed and eyewitness_media_evidence(topic)
     fast_media = (fast_traffic_media_review(topic) and not is_promotional(topic)
                   and not is_excluded_topic(topic) and medical_editorial_decision(topic) != "review")
     assessment["fast_media_override"] = fast_media
     assessment["local_life_override"] = local_life_override
+    assessment["animal_rescue_override"] = animal_rescue_override
+    assessment["incident_override"] = incident_override
+    assessment["eyewitness_override"] = eyewitness_override
     assessment["recent_source_count"] = recent
     assessment["early_signal_override"] = early_signal_override
     assessment["eligible"] = (
         assessment["score"] >= MIN_EDITORIAL_QUALITY_SCORE
         or early_signal_override
         or local_life_override
+        or animal_rescue_override
+        or incident_override
+        or eyewitness_override
         or fast_media
         or city_photo_topic(topic)
     )
@@ -381,6 +410,12 @@ def editorial_quality(topic: dict[str, Any]) -> dict[str, Any]:
         assessment["reason"] = "фото Омска для ручного отбора"
     elif fast_media:
         assessment["reason"] = "срочно проверить фото или видео дорожной обстановки"
+    elif animal_rescue_override:
+        assessment["reason"] = "местная история о спасении животного с фото или видео"
+    elif incident_override:
+        assessment["reason"] = "конкретное местное происшествие для ручного отбора"
+    elif eyewitness_override:
+        assessment["reason"] = "местная история с фото или видео очевидцев"
     elif local_life_override:
         assessment["reason"] = "интересная местная история с конкретной необычной деталью"
     elif early_signal_override:
@@ -435,6 +470,9 @@ def audit_editorial_quality(topic: dict[str, Any], assessment: dict[str, Any]) -
         "components": assessment["components"],
         "early_signal_override": assessment["early_signal_override"],
         "local_life_override": assessment.get("local_life_override", False),
+        "animal_rescue_override": assessment.get("animal_rescue_override", False),
+        "incident_override": assessment.get("incident_override", False),
+        "eyewitness_override": assessment.get("eyewitness_override", False),
         "fast_media_override": assessment.get("fast_media_override", False),
         "recent_source_count": assessment["recent_source_count"],
         "priority_score": prediction.get("priority_score"),

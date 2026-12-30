@@ -27,9 +27,11 @@ API_URL = "https://api.vk.com/method"
 API_VERSION = "5.199"
 DEFAULT_REDIRECT = "https://oauth.vk.com/blank.html"
 REFRESH_EARLY = 60
+REJECTED_RETRY_SECONDS = 300
 HTTP_TIMEOUT = 20
 _LOCAL_LOCK = threading.RLock()
 _FAILURE: tuple[str, float, str] | None = None
+_REJECTED: tuple[str, float] | None = None
 T = TypeVar("T")
 
 
@@ -228,11 +230,20 @@ def get_vk_inbox_token(*, force_refresh: bool = False, rejected_token: str = "")
 
 
 def with_vk_inbox_token(operation: Callable[[str], T]) -> T:
+    global _REJECTED
     token = get_vk_inbox_token()
     if not token:
         raise VKAuthError("Не настроен пользовательский ключ ВК.")
+    fingerprint = hashlib.sha256(token.encode()).hexdigest()
+    with _LOCAL_LOCK:
+        if _REJECTED and _REJECTED[0] == fingerprint and _REJECTED[1] > time.monotonic():
+            raise VKAuthError("Повторная проверка ключа ВК отложена после отказа API.")
     try:
-        return operation(token)
+        result = operation(token)
+        with _LOCAL_LOCK:
+            if _REJECTED and _REJECTED[0] == fingerprint:
+                _REJECTED = None
+        return result
     except VKAPIError as exc:
         if exc.vk_error_code != 5:
             raise
@@ -242,9 +253,16 @@ def with_vk_inbox_token(operation: Callable[[str], T]) -> T:
     except VKAuthError as exc:
         raise VKAuthError(f"{exc} Ответ API: {rejection}") from None
     try:
-        return operation(renewed)
+        result = operation(renewed)
+        with _LOCAL_LOCK:
+            _REJECTED = None
+        return result
     except VKAPIError as exc:
         if exc.vk_error_code == 5:
+            # VK can reject a newly issued token. Avoid rotating it on every poll.
+            with _LOCAL_LOCK:
+                _REJECTED = (hashlib.sha256(renewed.encode()).hexdigest(),
+                             time.monotonic() + REJECTED_RETRY_SECONDS)
             raise VKAuthError("ВК отклонил обновлённый ключ. Выполни вход администратора заново.") from None
         raise
 
