@@ -102,6 +102,18 @@ class VKAuthTests(unittest.TestCase):
         self.assertEqual(query["code_challenge_method"], ["s256"])
         self.assertNotEqual(query["code_challenge"], ["v" * 64])
         self.assertEqual(query["scope"], ["wall"])
+        self.assertNotIn("app_id", query)
+
+    def test_validation_reports_vk_reason_without_token(self):
+        response = Mock(status_code=200)
+        response.json.return_value = {"error": {"error_code": 5,
+                                               "error_msg": "access_token expired: secret"}}
+        with patch.object(auth.requests, "post", return_value=response):
+            with self.assertRaises(auth.VKAccessCheckError) as caught:
+                auth.validate_suggestions("secret", ["group"])
+        self.assertEqual(caught.exception.vk_error_code, 5)
+        self.assertIn("expired", str(caught.exception))
+        self.assertNotIn("secret", str(caught.exception))
 
     def test_validation_denial_does_not_replace_credentials(self):
         auth.save_record(self.record(1))
