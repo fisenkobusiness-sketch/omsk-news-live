@@ -133,20 +133,30 @@ def sports_match_relation(left_title: Any, right_title: Any) -> bool | None:
 
 
 def is_promotional(value: Any) -> bool:
+    """Evaluate clustered sources independently so one promo cannot suppress news."""
+    if isinstance(value, dict):
+        members = value.get("members")
+        if isinstance(members, list) and members:
+            decisions = []
+            for member in members:
+                if not isinstance(member, dict):
+                    continue
+                post = member.get("post") if isinstance(member.get("post"), dict) else member
+                text = " ".join(
+                    str(post.get(key) or "") for key in ("text", "title", "headline", "summary")
+                ).strip()
+                if not text:
+                    continue
+                url = str(post.get("url") or post.get("source_url") or "")
+                decisions.append(bool(assess_advertising(text, source_url=url, title=text)["excluded"]))
+            if decisions:
+                return all(decisions)
     text = topic_text(value)
     source_url = ""
     title = ""
     if isinstance(value, dict):
         title = str(value.get("title") or value.get("headline") or value.get("text") or "")
         source_url = str(value.get("source_url") or value.get("primary_url") or value.get("url") or "")
-        if not source_url:
-            members = value.get("members", [])
-            if isinstance(members, list):
-                source_url = next(
-                    (str(member.get("url") or member.get("source_url")) for member in members
-                     if isinstance(member, dict) and (member.get("url") or member.get("source_url"))),
-                    "",
-                )
     return bool(assess_advertising(text, source_url=source_url, title=title)["excluded"])
 
 
