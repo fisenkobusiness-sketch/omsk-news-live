@@ -21,6 +21,7 @@ from community_inbox.service import VK_GROUPS  # noqa: E402
 SECRETS = ROOT / ".secrets"
 APP_ID_FILE = SECRETS / "vk_app_id.txt"
 APP_SECRET_FILE = SECRETS / "vk_app_secret.txt"
+VK_ID_CLIENT_ID_FILE = SECRETS / "vk_id_client_id.txt"
 TOKEN_FILE = SECRETS / "vk_inbox_user_token.txt"
 REDIRECT_URI = "https://oauth.vk.com/blank.html"
 OAUTH_AUTHORIZE = "https://oauth.vk.com/authorize"
@@ -32,6 +33,37 @@ def read_required(path: Path, label: str) -> str:
     if not value:
         raise RuntimeError(f"Заполни локальный файл {path} ({label}).")
     return value
+
+
+def vk_id_client_id(argument: str | None = None) -> str:
+    """VK ID and legacy VK applications can have different IDs."""
+    value = (argument or os.getenv("VK_ID_CLIENT_ID", "")).strip()
+    if not value:
+        value = read_required(VK_ID_CLIENT_ID_FILE, "ID приложения VK ID")
+    if not value.isdigit():
+        raise RuntimeError("ID приложения VK ID должен состоять из цифр.")
+    return value
+
+
+def check_current_access() -> int:
+    try:
+        token = auth.get_vk_inbox_token()
+        if not token:
+            raise RuntimeError("Пользовательский ключ ВК не настроен.")
+        print("Проверяю доступ к предложкам без изменений в сообществах…", flush=True)
+        groups = [g["screen_name"] for g in VK_GROUPS.values()]
+        try:
+            auth.validate_suggestions(token, groups)
+        except auth.VKAccessCheckError as exc:
+            if exc.vk_error_code != 5 or not auth.OAUTH_FILE.exists():
+                raise
+            token = auth.get_vk_inbox_token(force_refresh=True, rejected_token=token)
+            auth.validate_suggestions(token, groups)
+    except (OSError, RuntimeError) as exc:
+        print(f"Проверка ВК не прошла: {exc}", flush=True)
+        return 1
+    print("✅ Доступ к предложкам проверен.", flush=True)
+    return 0
 
 
 def authorization_code(value: str, expected_state: str) -> str:
@@ -161,16 +193,20 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--legacy", action="store_true", help="Вход существующего приложения VK")
     mode.add_argument("--vk-id", action="store_true", help="Вход через отдельное приложение VK ID")
+    mode.add_argument("--check", action="store_true", help="Проверить текущий доступ к предложкам")
+    parser.add_argument("--client-id", help="ID приложения VK ID")
     parser.add_argument("--redirect-uri", default=os.getenv("VK_ID_REDIRECT_URI", auth.DEFAULT_REDIRECT))
     args = parser.parse_args()
+    if args.client_id and not args.vk_id:
+        parser.error("--client-id используется вместе с --vk-id")
+    if args.check:
+        return check_current_access()
     if not args.vk_id:
         return legacy_main()
     try:
         if os.getenv("VK_INBOX_USER_TOKEN", "").strip():
             raise auth.VKAuthError("Удали VK_INBOX_USER_TOKEN из настроек запуска перед подключением VK ID.")
-        client_id = read_required(APP_ID_FILE, "ID приложения")
-        if not client_id.isdigit():
-            raise auth.VKAuthError("ID приложения должен состоять из цифр.")
+        client_id = vk_id_client_id(args.client_id)
         state = secrets.token_urlsafe(24)
         verifier = secrets.token_urlsafe(64)
         url = auth.authorization_url(client_id, args.redirect_uri, state, verifier)
@@ -189,7 +225,7 @@ def main() -> int:
                 print("Сохранённый вход не изменён.", flush=True)
                 return 1
         auth.install_record(record)
-    except (auth.VKAuthError, OSError, ValueError, EOFError) as exc:
+    except (RuntimeError, OSError, ValueError, EOFError) as exc:
         print(f"Не удалось подключить VK ID: {exc}", flush=True)
         print("Прежние данные входа сохранены. Если приложение не поддерживает wall, "
               "проверь его настройки. Старый вход доступен через --legacy до настройки VK ID.", flush=True)
